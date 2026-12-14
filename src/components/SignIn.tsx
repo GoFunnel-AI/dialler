@@ -4,8 +4,8 @@ import { useCrm, COMPANY_DOMAIN } from "../state/CrmContext";
 
 export function SignIn({ reason }: { reason?: string }) {
   const { signIn } = useCrm();
-  const [email, setEmail] = useState("raff@licenseandscale.com");
-  const [password, setPassword] = useState("whisperflow");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   function onSubmit(event: FormEvent) {
