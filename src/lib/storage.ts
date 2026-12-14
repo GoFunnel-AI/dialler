@@ -1,0 +1,69 @@
+import { createSeed } from "../data/seed";
+import { anchorToday, diffCivil, shiftISO } from "./format";
+import { CRM_VERSION, type Activity, type CrmState, type Lead, type Opportunity, type Task } from "../types";
+
+export const STORAGE_KEY = "license-scale-crm-v1";
+
+function shiftActivity(activity: Activity, days: number): Activity {
+  return { ...activity, at: shiftISO(activity.at, days) };
+}
+
+function shiftLead(lead: Lead, days: number): Lead {
+  return {
+    ...lead,
+    createdAt: shiftISO(lead.createdAt, days),
+    files: lead.files.map((file) => ({ ...file, addedAt: shiftISO(file.addedAt, days) })),
+  };
+}
+
+function shiftTask(task: Task, days: number): Task {
+  return {
+    ...task,
+    dueAt: shiftISO(task.dueAt, days),
+    completedAt: task.completedAt ? shiftISO(task.completedAt, days) : undefined,
+  };
+}
+
+function shiftOpp(opp: Opportunity, days: number): Opportunity {
+  return { ...opp, setAt: shiftISO(opp.setAt, days), demoAt: shiftISO(opp.demoAt, days) };
+}
+
+function realign(state: CrmState, now = new Date()): CrmState {
+  const today = anchorToday(now);
+  const days = diffCivil(state.anchor || today, today);
+  if (!days) return { ...state, anchor: today };
+  return {
+    ...state,
+    anchor: today,
+    leads: state.leads.map((lead) => shiftLead(lead, days)),
+    activities: state.activities.map((activity) => shiftActivity(activity, days)),
+    tasks: state.tasks.map((task) => shiftTask(task, days)),
+    opportunities: state.opportunities.map((opp) => shiftOpp(opp, days)),
+  };
+}
+
+export function loadState(): CrmState {
+  try {
+    if (typeof localStorage === "undefined") return createSeed();
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CrmState;
+      if (parsed?.version === CRM_VERSION && Array.isArray(parsed.leads) && parsed.leads.length > 0) {
+        return realign(parsed);
+      }
+    }
+  } catch {
+    /* fall through to a fresh example dataset */
+  }
+  return createSeed();
+}
+
+export function saveState(state: CrmState) {
+  if (typeof localStorage === "undefined") return;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+export function freshState(): CrmState {
+  if (typeof localStorage !== "undefined") localStorage.removeItem(STORAGE_KEY);
+  return createSeed();
+}

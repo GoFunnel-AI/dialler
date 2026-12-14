@@ -1,0 +1,359 @@
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ChevronDown, CircleCheck, Mail, MessageSquare, PhoneIncoming, PhoneMissed, PhoneOutgoing, StickyNote, Video, Voicemail } from "lucide-react";
+import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
+import { formatDayYear, formatDuration, formatRowWhen, formatTime, sameETDay } from "../lib/format";
+import { rangeBounds } from "../lib/metrics";
+import type { Activity, ActivityKind, Lead } from "../types";
+import { useCrm } from "../state/CrmContext";
+import { Avatar, Menu, MenuItem } from "./ui";
+
+const TABS = [
+  { id: "all", label: "All" },
+  { id: "important", label: "Important" },
+  { id: "conversations", label: "Conversations" },
+  { id: "notes", label: "Notes & summaries" },
+  { id: "log", label: "Log" },
+] as const;
+
+function tabOk(activity: Activity, tab: string): boolean {
+  if (tab === "important") {
+    if (activity.kind === "note" || activity.kind === "meeting" || activity.kind === "status" || activity.kind === "task") return true;
+    if (activity.kind === "call" && activity.outcome === "answered" && (activity.durationSec ?? 0) >= 120) return true;
+    if ((activity.kind === "sms" || activity.kind === "email") && activity.direction === "inbound") return true;
+    return false;
+  }
+  if (tab === "conversations") return activity.kind === "sms" || activity.kind === "email" || activity.kind === "call";
+  if (tab === "notes") return activity.kind === "note" || activity.kind === "meeting";
+  if (tab === "log") return activity.kind === "status" || activity.kind === "task";
+  return true;
+}
+
+function inWindow(iso: string, window: string, now: Date): boolean {
+  const t = new Date(iso).getTime();
+  if (window === "today") {
+    const range = rangeBounds("today", now);
+    return t >= range.start.getTime() && t < range.end.getTime();
+  }
+  if (window === "7") return t >= now.getTime() - 7 * 86400000;
+  if (window === "30") return t >= now.getTime() - 30 * 86400000;
+  if (window === "month") {
+    const range = rangeBounds("mtd", now);
+    return t >= range.start.getTime() && t < range.end.getTime();
+  }
+  return true;
+}
+
+function teammate(items: Activity[], lead: Lead): string {
+  const outbound = [...items].reverse().find((item) => item.user !== lead.name);
+  return outbound?.user || lead.closer || lead.setter;
+}
+
+function callCopy(activity: Activity, leadName: string): string {
+  if (activity.outcome === "voicemail") return `Left voicemail for ${leadName}`;
+  if (activity.outcome === "answered" && activity.direction === "inbound") return `Inbound call from ${leadName}`;
+  if (activity.outcome === "answered") return `Called ${leadName}`;
+  return `Attempted to call ${leadName}`;
+}
+
+function CallIcon({ activity }: { activity: Activity }) {
+  if (activity.outcome === "voicemail") return <Voicemail size={16} className="text-slate-500" />;
+  if (activity.outcome === "answered" && activity.direction === "inbound") return <PhoneIncoming size={16} className="text-emerald-600" />;
+  if (activity.outcome === "answered") return <PhoneOutgoing size={16} className="text-emerald-600" />;
+  return <PhoneMissed size={16} className="text-rose-500" />;
+}
+
+export function ActivityFeed({
+  leadId,
+  kinds,
+  showLead = false,
+  toolbar = false,
+}: {
+  leadId?: string;
+  kinds?: ActivityKind[];
+  showLead?: boolean;
+  toolbar?: boolean;
+}) {
+  const { state, highlightId } = useCrm();
+  const [tab, setTab] = useState("all");
+  const [q, setQ] = useState("");
+  const [kind, setKind] = useState("all");
+  const [user, setUser] = useState("all");
+  const [contact, setContact] = useState("all");
+  const [window, setWindow] = useState("all");
+  const now = new Date();
+  const lead = leadId ? state.leads.find((item) => item.id === leadId) : undefined;
+
+  const source = useMemo(() => {
+    return state.activities
+      .filter((activity) => (leadId ? activity.leadId === leadId : true))
+      .filter((activity) => (kinds ? kinds.includes(activity.kind) : true))
+      .sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  }, [kinds, leadId, state.activities]);
+
+  const users = useMemo(() => {
+    const names = new Set<string>([CURRENT_USER, ...SETTERS, ...CLOSERS]);
+    for (const activity of source) if (activity.user && activity.user !== lead?.name) names.add(activity.user);
+    return [...names];
+  }, [lead?.name, source]);
+
+  const contacts = leadId ? state.contacts.filter((item) => item.leadId === leadId) : [];
+
+  const filtered = source.filter((activity) => {
+    if (toolbar && !tabOk(activity, tab)) return false;
+    if (kind !== "all" && activity.kind !== kind) return false;
+    if (user !== "all" && activity.user !== user) return false;
+    if (contact !== "all" && activity.contactId !== contact) return false;
+    if (!inWindow(activity.at, window, now)) return false;
+    if (!q.trim()) return true;
+    const blob = `${activity.user} ${activity.body ?? ""} ${activity.subject ?? ""} ${activity.preview ?? ""} ${activity.title ?? ""}`.toLowerCase();
+    return blob.includes(q.trim().toLowerCase());
+  });
+
+  const rows = toolbar && lead ? groupSms(filtered, lead) : filtered.map((activity) => ({ type: "item" as const, at: activity.at, activity }));
+  const visible = leadId ? rows : rows.slice(0, 250);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {toolbar && (
+        <div className="shrink-0 border-b border-slate-200 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+              {TABS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`rounded-md px-2 py-1 text-[13px] ${tab === item.id ? "font-medium text-blue-700 underline decoration-2 underline-offset-8" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full max-w-xs">
+              <input
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+                placeholder="Search keywords, people, and activities"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[13px] outline-none focus:border-blue-500 focus:bg-white"
+              />
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-slate-600">
+            <FilterMenu
+              label="All activities"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { id: "all", label: "All activities" },
+                { id: "call", label: "Calls" },
+                { id: "email", label: "Emails" },
+                { id: "sms", label: "SMS" },
+                { id: "note", label: "Notes" },
+                { id: "meeting", label: "Meetings" },
+                { id: "task", label: "Tasks" },
+                { id: "status", label: "Status changes" },
+              ]}
+            />
+            <FilterMenu
+              label="All users"
+              value={user}
+              onChange={setUser}
+              options={[{ id: "all", label: "All users" }, ...users.map((name) => ({ id: name, label: name }))]}
+            />
+            <FilterMenu
+              label="All contacts"
+              value={contact}
+              onChange={setContact}
+              options={[{ id: "all", label: "All contacts" }, ...contacts.map((item) => ({ id: item.id, label: item.name }))]}
+            />
+            <FilterMenu
+              label="All time"
+              value={window}
+              onChange={setWindow}
+              options={[
+                { id: "all", label: "All time" },
+                { id: "today", label: "Today" },
+                { id: "7", label: "Last 7 days" },
+                { id: "30", label: "Last 30 days" },
+                { id: "month", label: "This month" },
+              ]}
+            />
+          </div>
+        </div>
+      )}
+      <div className="thin-scroll min-h-0 flex-1 overflow-auto px-4 py-3">
+        {visible.length === 0 && <p className="py-8 text-center text-slate-500">No activity matches.</p>}
+        <ul className="space-y-2">
+          {visible.map((row) =>
+            row.type === "sms" && lead ? (
+              <li key={`sms-${row.at}`}>
+                <SmsCard lead={lead} items={row.items} highlight={row.items.some((item) => item.id === highlightId)} />
+              </li>
+            ) : row.type === "item" ? (
+              <li key={row.activity.id}>
+                <ActivityRow activity={row.activity} showLead={showLead} highlight={row.activity.id === highlightId} />
+              </li>
+            ) : null,
+          )}
+        </ul>
+        {!leadId && rows.length > 250 && <p className="py-3 text-center text-[12px] text-slate-400">Showing the latest 250.</p>}
+      </div>
+    </div>
+  );
+}
+
+function groupSms(activities: Activity[], _lead: Lead): ({ type: "sms"; at: string; items: Activity[] } | { type: "item"; at: string; activity: Activity })[] {
+  const sms = activities.filter((activity) => activity.kind === "sms");
+  const rest = activities.filter((activity) => activity.kind !== "sms");
+  const rows: ({ type: "sms"; at: string; items: Activity[] } | { type: "item"; at: string; activity: Activity })[] = rest.map((activity) => ({
+    type: "item",
+    at: activity.at,
+    activity,
+  }));
+  if (sms.length) {
+    const ordered = [...sms].sort((a, b) => +new Date(a.at) - +new Date(b.at));
+    rows.push({ type: "sms", at: sms[0]!.at, items: ordered });
+  }
+  rows.sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  return rows;
+}
+
+function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; highlight: boolean }) {
+  const who = teammate(items, lead);
+  const latest = items[items.length - 1]!;
+  const shown = items.length > 6 ? items.slice(-6) : items;
+  return (
+    <article className={`rounded-xl border border-slate-200 px-3 py-3 ${highlight ? "flash-in" : ""}`}>
+      <div className="flex items-center gap-2">
+        <MessageSquare size={16} className="shrink-0 text-teal-600" />
+        <p className="min-w-0 flex-1 truncate font-medium text-slate-900">
+          SMS with {who} and {lead.name}
+        </p>
+        <Avatar name={who} size={22} />
+        <time className="w-[4.8rem] shrink-0 whitespace-nowrap text-right text-[11px] text-slate-500" dateTime={latest.at} title={`${formatDayYear(latest.at)} ${formatTime(latest.at)}`}>
+          {formatRowWhen(latest.at)}
+        </time>
+      </div>
+      {items.length > shown.length && <p className="mt-2 text-[12px] text-slate-400">{items.length - shown.length} earlier messages</p>}
+      <div className="mt-2 space-y-2">
+        {shown.map((item) => {
+          const inbound = item.direction === "inbound" || item.user === lead.name;
+          const speaker = inbound ? lead.name : item.user;
+          return (
+            <div key={item.id} className="rounded-lg bg-slate-50 px-3 py-2">
+              <div className="text-[12px] text-slate-500">
+                {speaker} · {formatTime(item.at)}
+              </div>
+              <p className="mt-1 whitespace-pre-wrap text-[13px] leading-5 text-slate-800">{item.body}</p>
+            </div>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+function ActivityRow({ activity, showLead, highlight }: { activity: Activity; showLead: boolean; highlight: boolean }) {
+  const { state } = useCrm();
+  const navigate = useNavigate();
+  const lead = state.leads.find((item) => item.id === activity.leadId);
+  const leadName = lead?.name ?? "Lead";
+  const future = activity.kind === "meeting" && new Date(activity.at).getTime() > Date.now() && !sameETDay(activity.at);
+  let icon = <StickyNote size={16} className="text-slate-400" />;
+  let title = activity.title || activity.body || activity.kind;
+  let preview = "";
+  if (activity.kind === "email") {
+    icon = <Mail size={16} className="text-slate-400" />;
+    title = activity.subject || "Email";
+    preview = activity.preview || activity.body || "";
+  } else if (activity.kind === "call") {
+    icon = <CallIcon activity={activity} />;
+    title = callCopy(activity, leadName);
+    preview = activity.durationSec != null ? formatDuration(activity.durationSec) : "";
+  } else if (activity.kind === "sms") {
+    icon = <MessageSquare size={16} className="text-teal-600" />;
+    title = activity.direction === "inbound" ? `SMS from ${leadName}` : `SMS to ${leadName}`;
+    preview = activity.body || "";
+  } else if (activity.kind === "task") {
+    icon = <CircleCheck size={16} className="text-orange-500" />;
+    title = `Task completed: ${activity.title || "Follow up"}`;
+  } else if (activity.kind === "meeting") {
+    icon = <Video size={16} className="text-slate-500" />;
+    title = `${future ? "Upcoming: " : ""}${activity.title || "Meeting"}`;
+  } else if (activity.kind === "note") {
+    icon = <StickyNote size={16} className="text-amber-500" />;
+    title = activity.body || "Note";
+  } else if (activity.kind === "status") {
+    icon = <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-400" />;
+    title = activity.body || "Status change";
+  }
+
+  return (
+    <div
+      className={`flex items-start gap-3 rounded-lg px-2 py-2 ${highlight ? "flash-in" : ""} ${showLead ? "cursor-pointer hover:bg-slate-50" : ""}`}
+      onClick={showLead ? () => navigate(`/leads/${activity.leadId}?list=activities`) : undefined}
+      onKeyDown={
+        showLead
+          ? (event) => {
+              if (event.key === "Enter") navigate(`/leads/${activity.leadId}?list=activities`);
+            }
+          : undefined
+      }
+      role={showLead ? "link" : undefined}
+      tabIndex={showLead ? 0 : undefined}
+    >
+      <span className="mt-0.5 flex w-4 shrink-0 justify-center">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <p className="truncate font-medium text-slate-900">{title}</p>
+          {activity.kind === "call" && preview && <span className="shrink-0 text-slate-500">· {preview}</span>}
+        </div>
+        {activity.kind !== "call" && preview && <p className="truncate text-slate-500">{preview}</p>}
+        {showLead && <p className="truncate text-[12px] text-slate-400">{leadName}</p>}
+      </div>
+      <Avatar name={activity.user || leadName} size={22} />
+      <time className="w-[4.8rem] shrink-0 whitespace-nowrap pt-0.5 text-right text-[11px] text-slate-500" dateTime={activity.at} title={`${formatDayYear(activity.at)} ${formatTime(activity.at)}`}>
+        {formatRowWhen(activity.at)}
+      </time>
+    </div>
+  );
+}
+
+function FilterMenu({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { id: string; label: string }[];
+  onChange: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = options.find((option) => option.id === value)?.label ?? label;
+  return (
+    <Menu
+      open={open}
+      onClose={() => setOpen(false)}
+      menuClassName="left-0 top-full mt-1 max-h-64 w-56 overflow-auto"
+      menu={options.map((option) => (
+        <MenuItem
+          key={option.id}
+          onClick={() => {
+            onChange(option.id);
+            setOpen(false);
+          }}
+        >
+          {option.label}
+        </MenuItem>
+      ))}
+    >
+      <button type="button" className="inline-flex items-center gap-1 text-[13px] text-slate-600 hover:text-slate-900" onClick={() => setOpen((v) => !v)}>
+        {current}
+        <ChevronDown size={14} />
+      </button>
+    </Menu>
+  );
+}

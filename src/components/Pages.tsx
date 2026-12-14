@@ -1,0 +1,187 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { CURRENT_USER } from "../data/seed";
+import { SMART_VIEWS, leadsInView } from "../lib/views";
+import { useCrm } from "../state/CrmContext";
+import { ActivityFeed } from "./Timeline";
+import { PageHeader, StatusDot } from "./ui";
+
+export function ContactsPage() {
+  const { state } = useCrm();
+  const rows = [...state.contacts].sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader title="Contacts" meta={String(rows.length)} />
+      <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+        <table className="w-full text-left">
+          <thead className="sticky top-0 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <tr>
+              {["Name", "Title", "Lead", "Email", "Phone"].map((col) => (
+                <th key={col} className="px-4 py-2">
+                  {col}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((contact) => {
+              const lead = state.leads.find((item) => item.id === contact.leadId);
+              return (
+                <tr key={contact.id} className="border-b border-slate-100">
+                  <td className="px-4 py-2.5 font-medium">{contact.name}</td>
+                  <td className="px-4 py-2.5 text-slate-600">{contact.title}</td>
+                  <td className="px-4 py-2.5">
+                    {lead ? (
+                      <Link className="text-blue-700 hover:underline" to={`/leads/${lead.id}?list=leads`}>
+                        {lead.name}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-600">{contact.email}</td>
+                  <td className="px-4 py-2.5 text-slate-600">{contact.phone || "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function ActivitiesPage() {
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader title="Activities" />
+      <ActivityFeed showLead />
+    </div>
+  );
+}
+
+export function ConversationsPage() {
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader title="Conversations" />
+      <ActivityFeed kinds={["sms", "email"]} showLead />
+    </div>
+  );
+}
+
+const WORKFLOWS = [
+  { name: "Speed to lead", trigger: "Lead is created", action: "Text the setter and keep the lead in 01. Speed To Lead." },
+  { name: "No-show recovery", trigger: "Opportunity is marked No Show", action: "Create a follow-up task and draft an SMS." },
+  { name: "Lead magnet nurture", trigger: "Lead magnet opt-in", action: "Send the BizOps checklist email." },
+  { name: "Neglected deal nudge", trigger: "No activity for 5 days on an open demo", action: "Notify the owner." },
+];
+
+export function WorkflowsPage() {
+  return (
+    <div className="h-full overflow-auto">
+      <PageHeader title="Workflows" meta="Example" />
+      <div className="mx-auto max-w-3xl px-6 py-6">
+        <p className="text-slate-600">These workflows are examples. They describe the motion. They don't send anything.</p>
+        <div className="mt-4 grid gap-3">
+          {WORKFLOWS.map((flow) => (
+            <article key={flow.name} className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-semibold text-slate-900">{flow.name}</h2>
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Example</span>
+              </div>
+              <p className="mt-2 text-slate-600">
+                <span className="font-medium text-slate-800">When. </span>
+                {flow.trigger}
+              </p>
+              <p className="mt-1 text-slate-600">
+                <span className="font-medium text-slate-800">Then. </span>
+                {flow.action}
+              </p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AllViewsPage() {
+  const { state } = useCrm();
+  return (
+    <div className="h-full overflow-auto">
+      <PageHeader title="Smart views" meta={String(SMART_VIEWS.length)} />
+      <ul className="mx-auto max-w-2xl divide-y divide-slate-100 px-6">
+        {SMART_VIEWS.map((view) => {
+          const count = leadsInView(view, state).length;
+          return (
+            <li key={view.id}>
+              <Link to={`/views/${view.id}`} className="flex items-center gap-3 py-3 hover:bg-slate-50">
+                <StatusDot kind={view.dot} />
+                <span className="flex-1 font-medium text-slate-900">{view.name}</span>
+                <span className="tabular-nums text-slate-500">{count}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export function SettingsPage() {
+  const { reset } = useCrm();
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className="h-full overflow-auto">
+      <PageHeader title="Settings" />
+      <div className="mx-auto max-w-xl space-y-4 px-6 py-6">
+        <section className="rounded-xl border border-slate-200 p-4">
+          <h2 className="font-semibold">Signed in as</h2>
+          <p className="mt-1 text-slate-700">{CURRENT_USER}</p>
+          <p className="text-[12px] text-slate-500">Sales Director · License & Scale</p>
+        </section>
+        <section className="rounded-xl border border-slate-200 p-4">
+          <h2 className="font-semibold">Time</h2>
+          <p className="mt-1 text-slate-700">US Eastern (America/New_York)</p>
+          <p className="text-[12px] text-slate-500">Every clock time in this CRM is shown in that zone.</p>
+        </section>
+        <section className="rounded-xl border border-slate-200 p-4">
+          <h2 className="font-semibold">Example data</h2>
+          <p className="mt-1 text-slate-600">Edits stay in this browser. Reset puts the original example records back.</p>
+          {!confirm ? (
+            <button type="button" onClick={() => setConfirm(true)} className="mt-3 rounded-lg border border-slate-300 px-3 py-1.5 text-[13px] font-medium">
+              Reset example data
+            </button>
+          ) : (
+            <div className="mt-3 flex items-center gap-2">
+              <span className="text-slate-700">Replace your edits with the original example data?</span>
+              <button type="button" onClick={() => { reset(); setConfirm(false); }} className="rounded-lg bg-slate-900 px-3 py-1.5 text-[13px] font-medium text-white">
+                Reset
+              </button>
+              <button type="button" onClick={() => setConfirm(false)} className="rounded-lg px-3 py-1.5 text-[13px] text-slate-600">
+                Cancel
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function HelpPage() {
+  return (
+    <div className="h-full overflow-auto">
+      <PageHeader title="Help" />
+      <div className="mx-auto max-w-xl space-y-4 px-6 py-6 text-[14px] leading-6 text-slate-700">
+        <p>
+          License & Scale CRM is a placeholder workspace for Raff Talbot. The people, campaigns, and timelines are example data. Nothing here is a live customer record.
+        </p>
+        <p>Open a lead from Inbox, Leads, or a pinned smart view. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
+        <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost.</p>
+        <p>Reports is the Setter Power Dialing view: dials, connects, pickup, conversations over 2 minutes, sets, set rate, show rate, speed to lead, talk time, and dials per hour. Today, week to date, and month to date are US Eastern. Green is on target, amber is within 20%, red is behind.</p>
+        <p>Press / to jump to search.</p>
+      </div>
+    </div>
+  );
+}

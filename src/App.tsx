@@ -1,0 +1,59 @@
+import { Component, type ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Shell } from "./components/Shell";
+import { LeadList } from "./components/LeadList";
+import { LeadPage } from "./components/LeadPage";
+import { Pipeline } from "./components/Pipeline";
+import { Reports } from "./components/Reports";
+import { ActivitiesPage, AllViewsPage, ContactsPage, ConversationsPage, HelpPage, SettingsPage, WorkflowsPage } from "./components/Pages";
+import { CrmProvider } from "./state/CrmContext";
+
+class AppError extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-8">
+          <h1 className="text-lg font-semibold">Something went wrong</h1>
+          <p className="mt-2 text-slate-600">{this.state.error.message}</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <CrmProvider>
+        <AppError>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route index element={<Navigate to="/inbox" replace />} />
+              <Route path="inbox" element={<LeadList listKey="inbox" />} />
+              <Route path="leads" element={<LeadList listKey="leads" />} />
+              <Route path="leads/:leadId" element={<LeadPage />} />
+              <Route path="views" element={<AllViewsPage />} />
+              <Route path="views/:viewId" element={<LeadList />} />
+              <Route path="opportunities" element={<Pipeline />} />
+              <Route path="contacts" element={<ContactsPage />} />
+              <Route path="activities" element={<ActivitiesPage />} />
+              <Route path="conversations" element={<ConversationsPage />} />
+              <Route path="workflows" element={<WorkflowsPage />} />
+              <Route path="reports" element={<Reports />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="help" element={<HelpPage />} />
+              <Route path="*" element={<Navigate to="/inbox" replace />} />
+            </Route>
+          </Routes>
+        </AppError>
+      </CrmProvider>
+    </BrowserRouter>
+  );
+}

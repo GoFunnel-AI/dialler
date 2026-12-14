@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { colorFor, initials } from "../lib/people";
+import type { DotKind } from "../lib/views";
+import type { LeadStatus, OppStatus } from "../types";
+
+export function Avatar({
+  name,
+  size = 28,
+  rounded = "full",
+}: {
+  name: string;
+  size?: number;
+  rounded?: "full" | "lg";
+}) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center font-semibold text-white ${rounded === "full" ? "rounded-full" : "rounded-lg"}`}
+      style={{ width: size, height: size, background: colorFor(name), fontSize: size < 32 ? 10 : 12 }}
+      aria-hidden
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
+export function StatusDot({ kind }: { kind: DotKind }) {
+  if (kind === "warn") {
+    return (
+      <svg width="10" height="10" viewBox="0 0 10 10" className="shrink-0 text-red-500" aria-hidden>
+        <path fill="currentColor" d="M5 .8 9.2 9.2H.8Z" />
+      </svg>
+    );
+  }
+  const cls = kind === "red" ? "bg-red-500" : kind === "green" ? "bg-emerald-400" : "bg-slate-400";
+  return <span className={`h-2 w-2 shrink-0 rounded-full ${cls}`} />;
+}
+
+export function leadStatusClass(status: LeadStatus): string {
+  if (status === "Qualified") return "bg-emerald-100 text-emerald-800";
+  if (status === "Potential") return "bg-sky-100 text-sky-800";
+  if (status === "Bad Fit") return "bg-rose-100 text-rose-800";
+  return "bg-slate-200 text-slate-700";
+}
+
+export function oppChipClass(status: OppStatus): string {
+  if (status === "Demo Completed") return "bg-[#f5d90a] text-[#3f3200]";
+  if (status === "Demo Booked") return "bg-sky-100 text-sky-800";
+  if (status === "No Show") return "bg-rose-100 text-rose-700";
+  if (status === "Won") return "bg-emerald-100 text-emerald-800";
+  if (status === "Lost") return "bg-rose-50 text-rose-700 ring-1 ring-rose-200";
+  return "bg-slate-200 text-slate-700";
+}
+
+export function OppChip({ status }: { status: OppStatus }) {
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium ${oppChipClass(status)}`}>{status}</span>;
+}
+
+export function useDismiss(open: boolean, onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) closeRef.current();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return ref;
+}
+
+export function Menu({
+  open,
+  onClose,
+  children,
+  menu,
+  className = "",
+  menuClassName = "left-0 top-full mt-1",
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
+  menu: ReactNode;
+  className?: string;
+  menuClassName?: string;
+}) {
+  const ref = useDismiss(open, onClose);
+  return (
+    <div ref={ref} className={`relative ${className}`}>
+      {children}
+      {open && (
+        <div className={`absolute z-30 min-w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${menuClassName}`}>
+          {menu}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="block w-full px-3 py-1.5 text-left text-[13px] text-slate-700 hover:bg-slate-50">
+      {children}
+    </button>
+  );
+}
+
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-[10vh]" onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="w-full max-w-lg rounded-xl bg-white shadow-xl"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+          <h2 className="text-[15px] font-semibold text-slate-900">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100">
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function PageHeader({ title, meta, dot }: { title: string; meta?: string; dot?: DotKind }) {
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-6 py-4">
+      {dot && <StatusDot kind={dot} />}
+      <h1 className="text-[18px] font-semibold text-slate-900">{title}</h1>
+      {meta && <span className="text-slate-400">{meta}</span>}
+    </div>
+  );
+}
+
+const fieldBtn = "block w-full whitespace-normal break-words text-left";
+
+export function EditableText({
+  value,
+  placeholder,
+  onSave,
+  className = "",
+}: {
+  value: string;
+  placeholder: string;
+  onSave: (value: string) => void;
+  className?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  if (!editing) {
+    return (
+      <button type="button" className={`${fieldBtn} ${className} ${value ? "" : "text-slate-400"}`} onClick={() => setEditing(true)}>
+        {value || placeholder}
+      </button>
+    );
+  }
+  return (
+    <input
+      autoFocus
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        onSave(draft.trim());
+        setEditing(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          onSave(draft.trim());
+          setEditing(false);
+        }
+        if (event.key === "Escape") {
+          setDraft(value);
+          setEditing(false);
+        }
+      }}
+      className="w-full rounded border border-blue-500 px-1.5 py-0.5 text-[13px] outline-none"
+    />
+  );
+}
+
+export function EditableSelect({
+  value,
+  options,
+  onSave,
+  placeholder = "Add",
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onSave: (value: string) => void;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const label = options.find((option) => option.value === value)?.label || value;
+  return (
+    <Menu
+      open={open}
+      onClose={close}
+      menu={options.map((option) => (
+        <MenuItem
+          key={option.value || "blank"}
+          onClick={() => {
+            onSave(option.value);
+            setOpen(false);
+          }}
+        >
+          {option.label}
+        </MenuItem>
+      ))}
+    >
+      <button type="button" className={`${fieldBtn} ${label ? "text-slate-800" : "text-slate-400"}`} onClick={() => setOpen((v) => !v)}>
+        {label || placeholder}
+      </button>
+    </Menu>
+  );
+}
+
+export const actionBtn =
+  "inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50";

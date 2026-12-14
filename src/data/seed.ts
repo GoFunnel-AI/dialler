@@ -1,0 +1,1100 @@
+/**
+ * Example CRM data for License & Scale.
+ * This file is the only data source. A live CRM client can replace `createSeed()`
+ * later; screens read the same types.
+ */
+import {
+  anchorToday,
+  atOffset,
+  civilInET,
+  diffCivil,
+  firstName,
+  partsET,
+  slugify,
+  weekdayIndex,
+} from "../lib/format";
+import {
+  CRM_VERSION,
+  SERVICES,
+  type Activity,
+  type Contact,
+  type CrmState,
+  type Lead,
+  type LeadStatus,
+  type Opportunity,
+  type OppStatus,
+  type Source,
+  type Task,
+} from "../types";
+
+export const CURRENT_USER = "Raff Talbot";
+
+export const SETTERS = [
+  "James Boon",
+  "Natalie Borovska",
+  "Junior Samuels",
+  "David Pedzai",
+  "Hamza",
+] as const;
+
+export type SetterName = (typeof SETTERS)[number];
+
+export const CLOSERS = [
+  "Harry Mundi",
+  "Orlando Ncube",
+  "Peter Bennett",
+  "Daniel Graham",
+  "Kur Arob",
+] as const;
+
+const PROFILE: Record<
+  SetterName,
+  { dials: number; connectRate: number; convoRate: number; speedMin: number; hours: number[] }
+> = {
+  "James Boon": { dials: 14, connectRate: 0.43, convoRate: 0.55, speedMin: 5, hours: [9, 10] },
+  "Natalie Borovska": { dials: 11, connectRate: 0.36, convoRate: 0.5, speedMin: 12, hours: [9, 10] },
+  "Junior Samuels": { dials: 8, connectRate: 0.28, convoRate: 0.45, speedMin: 26, hours: [8, 9, 11] },
+  "David Pedzai": { dials: 5, connectRate: 0.2, convoRate: 0, speedMin: 52, hours: [8, 10, 11] },
+  Hamza: { dials: 12, connectRate: 0.42, convoRate: 0.45, speedMin: 8, hours: [9, 10] },
+};
+
+/** Relative volume by day, shared with the dashboard targets. Offset 0 is today. */
+export function dayWeight(offset: number, now: Date): number {
+  if (offset < 0 || offset > 48) return 0;
+  const c = civilInET(now, offset);
+  const wd = weekdayIndex(c.y, c.m, c.d);
+  if (offset === 0) return 1;
+  if (wd === 6) return 0.08;
+  if (wd === 0) return offset <= 7 ? 0.55 : 0.18;
+  if (offset <= 7) return 0.4;
+  if (offset <= 14) return 0.2;
+  if (offset <= 31) return 0.1;
+  return 0.04;
+}
+
+const NAMES = [
+  "Gaurav Malhotra",
+  "Priya Shah",
+  "Marcus Hale",
+  "Elena Vasquez",
+  "Jordan Blake",
+  "Amira Hassan",
+  "Colin Wright",
+  "Sofia Rossi",
+  "Noah Patel",
+  "Hannah Brooks",
+  "Diego Alvarez",
+  "Claire Nguyen",
+  "Owen Carter",
+  "Fatima Rahman",
+  "Liam O'Connor",
+  "Maya Chen",
+  "Andre Williams",
+  "Grace Kim",
+  "Samuel Okonkwo",
+  "Ruby Ellis",
+  "Hassan Ali",
+  "Chloe Martin",
+  "Ethan Brooks",
+  "Aisha Khan",
+  "Benjamin Clarke",
+  "Nora Lindstrom",
+  "Caleb Foster",
+  "Isabella Romero",
+  "Malik Johnson",
+  "Harper Quinn",
+  "Yusuf Demir",
+  "Olivia Grant",
+  "Theo Moreau",
+  "Sienna Walsh",
+  "Aaron Goldberg",
+  "Leila Haddad",
+  "Patrick Byrne",
+  "Naomi Adler",
+  "Victor Lang",
+  "Freya Olsen",
+  "Jamal Wright",
+  "Camille Dubois",
+  "Henry Zhao",
+  "Tara Singh",
+  "Dominic Reyes",
+  "Elise Berger",
+  "Omar Farouk",
+  "Paige Donovan",
+  "Felix Kruger",
+  "Ananya Iyer",
+  "Connor Walsh",
+  "Mei Lin",
+  "Robert Hale",
+  "Yasmin Costa",
+  "Luke Brennan",
+  "Ingrid Solberg",
+  "Andrej Novak",
+  "Keisha Brown",
+  "Thomas Adler",
+  "Bianca Ferreira",
+];
+
+const CREATED_OFFSET = [
+  55, 0, 0, 0, 0, 0, 3, 4, 5, 6, 2, 1, 5, 7, 9, 10, 12, 4, 10, 16, 22, 30, 12, 18, 40, 9, 25, 14, 34,
+  36, 40, 29, 45, 20, 22, 18, 26, 15, 21, 28, 19, 33, 24, 31, 17, 23, 27, 16, 19, 42, 11, 27, 35, 8, 22,
+  14, 38, 18, 25, 13,
+];
+
+const PAID = [
+  {
+    campaign: "DMC | Cold | US | direct VSL | image",
+    adSet: "DMC | Cold | US | direct VSL | broad | image",
+    ads: ["ad01_brand_red_built_for_you", "ad04_operator_desk_static", "ad07_red_stamp_offer"],
+  },
+  {
+    campaign: "DMC | Cold | US | direct VSL | video",
+    adSet: "DMC | Cold | US | direct VSL | lookalike | video",
+    ads: ["ad02_founder_cutdown_15s", "ad11_vsl_hook_whiteboard"],
+  },
+  {
+    campaign: "LNS | Warm | US | webinar | image",
+    adSet: "LNS | Warm | US | webinar | engagers",
+    ads: ["ad03_webinar_seat_blue", "ad09_case_study_carousel"],
+  },
+  {
+    campaign: "LNS | Retarget | US | testimonial | video",
+    adSet: "LNS | Retarget | US | testimonial | 30d",
+    ads: ["ad05_client_quote_cut", "ad12_before_after_ops"],
+  },
+];
+
+const ORGANIC_C = {
+  campaign: "Organic | SEO | blog",
+  adSet: "Organic | SEO | blog | nonbrand",
+  ads: ["seo_bizops_checklist", "seo_license_vs_agency"],
+};
+const REFERRAL_C = {
+  campaign: "Referral | Partner | US | intro",
+  adSet: "Referral | Partner | US | intro",
+  ads: ["partner_intro_card"],
+};
+const YT_C = {
+  campaign: "YT | Cold | US | pre-roll | video",
+  adSet: "YT | Cold | US | pre-roll | in-market",
+  ads: ["ad08_preroll_6s", "ad15_preroll_15s_offer"],
+};
+
+const ADDRESSES = [
+  "418 Arch Street, Philadelphia, PA 19106",
+  "900 Wilshire Boulevard, Los Angeles, CA 90017",
+  "200 Park Avenue, New York, NY 10166",
+  "233 S Wacker Drive, Chicago, IL 60606",
+  "100 Congress Avenue, Austin, TX 78701",
+  "501 Boylston Street, Boston, MA 02116",
+  "101 Market Street, San Francisco, CA 94105",
+  "600 Peachtree Street NE, Atlanta, GA 30308",
+  "1201 3rd Avenue, Seattle, WA 98101",
+  "1700 Lincoln Street, Denver, CO 80203",
+  "100 E Pratt Street, Baltimore, MD 21202",
+  "401 N Michigan Avenue, Chicago, IL 60611",
+];
+
+const BLURBS = [
+  "Runs a 12-person agency and wants the offer installed, not rebuilt.",
+  "Owner-operator. Asked about licensing BizOps after the VSL.",
+  "Scaling a local services firm. Curious about the setter desk.",
+  "Came in from a partner intro. Wants pricing before a demo.",
+  "Already has closers. Looking at the license instead of hiring.",
+  "Asked how fast a new lead gets a first dial.",
+  "Comparing the install with an in-house ops hire.",
+  "Wants the white-label version for two sister brands.",
+  "Booked after the webinar. Bringing an ops lead.",
+  "Quiet on price. Still opening the emails.",
+];
+
+const TITLES = ["Founder", "Owner", "Managing Director", "COO", "Operator", "Principal"];
+const AREAS = ["215", "310", "415", "512", "617", "702", "312", "404", "206", "303", "646", "786"];
+
+const EMAILS = [
+  {
+    subject: "Tomorrow at 2pm ET: the operator scorecard, live",
+    preview: "Hey {first}, tomorrow, 2pm Eastern. We'll walk the scorecard we use in week one of an install.",
+  },
+  {
+    subject: "The install that took a 9-person team off the tools",
+    preview: "Hey {first}, quick note on the same offer structure, with the numbers from last quarter.",
+  },
+  {
+    subject: "Re: your BizOps numbers",
+    preview: "Hey {first}, sending the one-pager we mentioned. Two pages, no deck.",
+  },
+  {
+    subject: "One hour. Last seat.",
+    preview: "Hey {first}, I'm going live in three hours. One hour on the license model.",
+  },
+  {
+    subject: "Following the demo",
+    preview: "Hey {first}, notes from the call and the two decisions we parked.",
+  },
+  {
+    subject: "Tomorrow at 4pm ET: the quiet license model, live",
+    preview: "Hey {first}, tomorrow, 4pm Eastern. How the desk runs once the offer is installed.",
+  },
+];
+
+const SMS_OUT = [
+  "Hey {first}, it's {user} from License & Scale. Can you still do Thursday at 2pm ET?",
+  "Sending the one-pager now. Two pages.",
+  "Just tried you — I'll try once more this afternoon.",
+  "If you want the install window this month, I can hold a seat until Friday.",
+  "Quick one: are you the person who owns the offer, or should I loop someone else in?",
+];
+
+const NOTES = [
+  "Asked for the license deck before looping in a partner.",
+  "Keen on BizOps. Wants pricing after the demo.",
+  "Gatekeeper said to try Thursday afternoon.",
+  "Compared us with an in-house hire. Timing is this quarter.",
+  "Wants the setter script before they commit to a date.",
+  "Decision sits with the founder. Ops lead will join the demo.",
+];
+
+const TASKS = ["Follow up", "Send the one-pager", "Confirm the demo", "Chase the no-show", "Loop in the ops lead"];
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function pick<T>(rand: () => number, arr: readonly T[]): T {
+  return arr[Math.floor(rand() * arr.length)]!;
+}
+
+function emailFor(name: string, extra = ""): string {
+  const parts = name.toLowerCase().replace(/'/g, "").split(/\s+/);
+  const first = parts[0] ?? "lead";
+  const last = parts.slice(1).join("") || "lead";
+  return `${first}.${last}${extra}@example.com`;
+}
+
+function phoneFor(i: number): string {
+  const area = AREAS[i % AREAS.length];
+  const line = String(1000 + ((i * 73) % 9000)).padStart(4, "0");
+  return `(${area}) 555-${line}`;
+}
+
+function statusFor(i: number): LeadStatus {
+  if (i === 0 || (i >= 9 && i <= 11) || (i >= 28 && i <= 32)) return "Qualified";
+  if (i >= 18 && i <= 27) return i % 2 === 0 ? "Qualified" : "Potential";
+  if (i >= 33 && i <= 37) return "Unqualified";
+  if (i >= 38 && i <= 43) return "Bad Fit";
+  if (i >= 44 && i <= 46) return "Unqualified";
+  if (i >= 47) {
+    const rest: LeadStatus[] = [
+      "Qualified",
+      "Qualified",
+      "Qualified",
+      "Qualified",
+      "Qualified",
+      "Qualified",
+      "Qualified",
+      "Potential",
+      "Potential",
+      "Potential",
+      "Potential",
+      "Potential",
+      "Potential",
+    ];
+    return rest[i - 47] ?? "Potential";
+  }
+  return "Potential";
+}
+
+function sourceFor(i: number): Source {
+  if (i === 0 || (i >= 18 && i <= 24)) return "facebook";
+  if (i >= 6 && i <= 11) return "organic";
+  if (i >= 25 && i <= 27) return "instagram";
+  if (i % 11 === 0) return "youtube";
+  if (i % 9 === 0) return "referral";
+  if (i % 5 === 0) return "instagram";
+  return "facebook";
+}
+
+function campaignFor(source: Source, i: number) {
+  if (source === "organic") return ORGANIC_C;
+  if (source === "referral") return REFERRAL_C;
+  if (source === "youtube") return YT_C;
+  return PAID[i % PAID.length]!;
+}
+
+function isSetter(name: string): name is SetterName {
+  return (SETTERS as readonly string[]).includes(name);
+}
+
+export function createSeed(now = new Date()): CrmState {
+  if (NAMES.length !== 60 || CREATED_OFFSET.length !== 60) {
+    throw new Error("Seed tables must contain 60 leads");
+  }
+  const clock = new Date(now);
+  clock.setSeconds(0, 0);
+  const rand = mulberry32(20261214);
+  const nowParts = partsET(clock);
+
+  const setterOf: string[] = new Array(60);
+  const counts: Record<string, number> = Object.fromEntries(SETTERS.map((s) => [s, 0]));
+  setterOf[0] = "David Pedzai";
+  counts["David Pedzai"] = 1;
+  SETTERS.forEach((s, idx) => {
+    setterOf[1 + idx] = s;
+    counts[s] = (counts[s] ?? 0) + 1;
+  });
+  let si = 0;
+  for (let i = 6; i < 60; i++) {
+    while ((counts[SETTERS[si % 5]!] ?? 0) >= 12) si += 1;
+    const s = SETTERS[si % 5]!;
+    setterOf[i] = s;
+    counts[s] = (counts[s] ?? 0) + 1;
+    si += 1;
+  }
+  for (const s of SETTERS) {
+    if (counts[s] !== 12) throw new Error(`Expected 12 leads for ${s}, got ${counts[s]}`);
+  }
+
+  const leads: Lead[] = [];
+  const contacts: Contact[] = [];
+  const opportunities: Opportunity[] = [];
+  const tasks: Task[] = [];
+  const activities: Activity[] = [];
+  const tally = new Map<string, number>();
+  const neglected = new Set<number>([28, 29, 30, 31, 32]);
+  const speedIdx = new Set<number>([1, 2, 3, 4, 5]);
+
+  let nLead = 0;
+  let nContact = 0;
+  let nOpp = 0;
+  let nTask = 0;
+  let nAct = 0;
+  const id = (n: number, p: string) => `${p}_${String(n).padStart(4, "0")}`;
+
+  for (let i = 0; i < 60; i++) {
+    const name = NAMES[i]!;
+    const source = sourceFor(i);
+    const camp = campaignFor(source, i);
+    const noPhone = i >= 12 && i <= 17;
+    const lead: Lead = {
+      id: id(++nLead, "lead"),
+      name,
+      status: statusFor(i),
+      owner: setterOf[i]!,
+      setter: setterOf[i]!,
+      closer: i === 0 ? "Orlando Ncube" : CLOSERS[i % CLOSERS.length]!,
+      source,
+      campaignName: camp.campaign,
+      adSetName: camp.adSet,
+      adName: camp.ads[i % camp.ads.length]!,
+      serviceInterested: SERVICES[i % SERVICES.length]!,
+      lostReason:
+        i >= 33 && i <= 37
+          ? ["Chose another firm", "Timing", "No budget", "Went quiet", "Already hired in-house"][i - 33]!
+          : i >= 38 && i <= 43
+            ? "Not a fit"
+            : i >= 44 && i <= 46
+              ? "Went quiet"
+              : "",
+      address: i !== 0 && (i % 11 === 0 || i % 13 === 0) ? "" : ADDRESSES[i % ADDRESSES.length]!,
+      url: `https://app.licenseandscale.com/lead/${slugify(name)}`,
+      description: i !== 0 && i % 8 === 0 ? "" : BLURBS[i % BLURBS.length]!,
+      createdAt: atOffset(clock, CREATED_OFFSET[i]!, 8, 5 + (i % 20)),
+      leadMagnet: i >= 18 && i <= 27,
+      lostFromHot: i >= 33 && i <= 37,
+      files: [],
+    };
+    leads.push(lead);
+    contacts.push({
+      id: id(++nContact, "con"),
+      leadId: lead.id,
+      name,
+      email: emailFor(name),
+      phone: noPhone ? "" : phoneFor(i),
+      title: TITLES[i % TITLES.length]!,
+    });
+    if (i % 7 === 0 && i !== 0 && (i < 12 || i > 17)) {
+      const last = name.split(/\s+/).slice(-1)[0] ?? "Partner";
+      contacts.push({
+        id: id(++nContact, "con"),
+        leadId: lead.id,
+        name: `Alex ${last}`,
+        email: emailFor(`Alex ${last}`, ".team"),
+        phone: phoneFor(i + 80),
+        title: "Operations",
+      });
+    }
+  }
+
+  const gaurav = leads[0]!;
+  gaurav.status = "Qualified";
+  gaurav.setter = "David Pedzai";
+  gaurav.closer = "Orlando Ncube";
+  gaurav.owner = "Orlando Ncube";
+  gaurav.source = "facebook";
+  gaurav.campaignName = "DMC | Cold | US | direct VSL | image";
+  gaurav.adSetName = "DMC | Cold | US | direct VSL | broad | image";
+  gaurav.adName = "ad01_brand_red_built_for_you";
+  gaurav.serviceInterested = "BizOps Offer";
+  gaurav.lostReason = "";
+  gaurav.address = "418 Arch Street, Philadelphia, PA 19106";
+  gaurav.description = "Runs a 14-person agency. Asked about licensing the BizOps offer after the VSL.";
+  gaurav.leadMagnet = false;
+  gaurav.lostFromHot = false;
+  gaurav.url = "https://app.licenseandscale.com/lead/gaurav-malhotra";
+
+  const leadById = new Map(leads.map((l) => [l.id, l]));
+  const primaryContact = (leadId: string) => contacts.find((c) => c.leadId === leadId)!;
+
+  function placed(leadId: string) {
+    return tally.get(leadId) ?? 0;
+  }
+
+  function pushAct(partial: Omit<Activity, "id">, force = false): boolean {
+    const lead = leadById.get(partial.leadId);
+    if (!lead) return false;
+    if (!force) {
+      if (placed(partial.leadId) >= 15) return false;
+      if (new Date(partial.at).getTime() + 1500 < new Date(lead.createdAt).getTime()) return false;
+      const idx = leads.indexOf(lead);
+      if (neglected.has(idx) && clock.getTime() - new Date(partial.at).getTime() < 6 * 86400000) return false;
+    }
+    activities.push({ ...partial, id: id(++nAct, "act") });
+    tally.set(partial.leadId, placed(partial.leadId) + 1);
+    return true;
+  }
+
+  const used = new Set<string>();
+
+  function addOpp(
+    lead: Lead,
+    spec: {
+      status: OppStatus;
+      confidence: number;
+      value: number;
+      setOffset: number;
+      setHour: number;
+      setMinute?: number;
+      demoOffset: number;
+      demoHour: number;
+      demoMinute?: number;
+      note?: string;
+    },
+  ) {
+    const contact = primaryContact(lead.id);
+    const setAt = stamp(spec.setOffset, spec.setHour, spec.setMinute ?? 10);
+    const demoAt = stamp(spec.demoOffset, spec.demoHour, spec.demoMinute ?? 0);
+    opportunities.push({
+      id: id(++nOpp, "opp"),
+      leadId: lead.id,
+      contactId: contact.id,
+      status: spec.status,
+      confidence: spec.confidence,
+      value: spec.value,
+      note: spec.note ?? "",
+      setAt,
+      demoAt,
+    });
+    used.add(lead.id);
+    if ((spec.status === "Demo Booked" || spec.status === "Demo Completed" || spec.status === "Won") && lead.status === "Potential") {
+      lead.status = "Qualified";
+    }
+  }
+
+  function stamp(offset: number, hour: number, minute: number): string {
+    if (offset > 0 || offset < 0) return atOffset(clock, offset, hour, minute);
+    if (hour < nowParts.hour || (hour === nowParts.hour && minute < nowParts.minute)) {
+      return atOffset(clock, 0, hour, minute);
+    }
+    return new Date(clock.getTime() - 30 * 60_000).toISOString();
+  }
+
+  function take(pred: (lead: Lead, index: number) => boolean): Lead | undefined {
+    const index = leads.findIndex((lead, i) => !used.has(lead.id) && pred(lead, i));
+    if (index < 0) return undefined;
+    const lead = leads[index]!;
+    used.add(lead.id);
+    return lead;
+  }
+
+  function takePool(setter: string): Lead | undefined {
+    return take((lead, i) => {
+      if (lead.setter !== setter) return false;
+      if (i >= 1 && i <= 5) return false;
+      if (i >= 12 && i <= 17) return false;
+      if (neglected.has(i) || (i >= 33 && i <= 37)) return false;
+      if (lead.status === "Bad Fit") return false;
+      return true;
+    });
+  }
+
+  addOpp(gaurav, {
+    status: "Demo Completed",
+    confidence: 50,
+    value: 18000,
+    setOffset: 16,
+    setHour: 10,
+    demoOffset: 12,
+    demoHour: 11,
+    note: "",
+  });
+
+  [28, 29, 30, 31, 32].forEach((idx, n) => {
+    addOpp(leads[idx]!, {
+      status: n < 3 ? "Demo Booked" : "Demo Completed",
+      confidence: 40 + n * 5,
+      value: 18000,
+      setOffset: 22,
+      setHour: 10,
+      demoOffset: 14,
+      demoHour: 11,
+      note: n === 4 ? "Demo ran. No one has touched it since." : "",
+    });
+  });
+
+  [33, 34, 35, 36, 37].forEach((idx, n) => {
+    addOpp(leads[idx]!, {
+      status: "Lost",
+      confidence: 15,
+      value: 12000,
+      setOffset: 24,
+      setHour: 11,
+      demoOffset: 18,
+      demoHour: 15,
+      note: "",
+    });
+    void n;
+  });
+
+  const jamesShow = takePool("James Boon");
+  if (jamesShow) {
+    addOpp(jamesShow, {
+      status: "Demo Completed",
+      confidence: 65,
+      value: 24000,
+      setOffset: 0,
+      setHour: 8,
+      setMinute: 20,
+      demoOffset: 0,
+      demoHour: 9,
+      demoMinute: 0,
+    });
+  }
+  const jamesBooked = takePool("James Boon");
+  if (jamesBooked) {
+    addOpp(jamesBooked, {
+      status: "Demo Booked",
+      confidence: 45,
+      value: 24000,
+      setOffset: 0,
+      setHour: 10,
+      setMinute: 15,
+      demoOffset: -2,
+      demoHour: 15,
+    });
+  }
+  const natalieShow = takePool("Natalie Borovska");
+  if (natalieShow) {
+    addOpp(natalieShow, {
+      status: "Demo Completed",
+      confidence: 60,
+      value: 18000,
+      setOffset: 5,
+      setHour: 11,
+      demoOffset: 0,
+      demoHour: 9,
+      demoMinute: 30,
+    });
+  }
+  const natalieBooked = takePool("Natalie Borovska");
+  if (natalieBooked) {
+    addOpp(natalieBooked, {
+      status: "Demo Booked",
+      confidence: 50,
+      value: 24000,
+      setOffset: 0,
+      setHour: 9,
+      setMinute: 40,
+      demoOffset: -1,
+      demoHour: 14,
+    });
+  }
+  const hamzaShow = takePool("Hamza");
+  if (hamzaShow) {
+    addOpp(hamzaShow, {
+      status: "Demo Completed",
+      confidence: 70,
+      value: 36000,
+      setOffset: 0,
+      setHour: 8,
+      setMinute: 40,
+      demoOffset: 0,
+      demoHour: 9,
+      demoMinute: 10,
+    });
+  }
+  const juniorMiss = takePool("Junior Samuels");
+  if (juniorMiss) {
+    addOpp(juniorMiss, {
+      status: "No Show",
+      confidence: 30,
+      value: 18000,
+      setOffset: 6,
+      setHour: 10,
+      demoOffset: 0,
+      demoHour: 9,
+    });
+  }
+
+  const extras: { setter: string; status: OppStatus; setOffset: number; demoOffset: number; confidence: number; value: number }[] = [
+    { setter: "James Boon", status: "No Show", setOffset: 9, demoOffset: 3, confidence: 25, value: 12000 },
+    { setter: "Natalie Borovska", status: "No Show", setOffset: 12, demoOffset: 8, confidence: 20, value: 18000 },
+    { setter: "Hamza", status: "No Show", setOffset: 16, demoOffset: 11, confidence: 30, value: 24000 },
+    { setter: "David Pedzai", status: "Cancelled", setOffset: 8, demoOffset: 4, confidence: 20, value: 12000 },
+    { setter: "Junior Samuels", status: "Cancelled", setOffset: 14, demoOffset: 9, confidence: 15, value: 18000 },
+    { setter: "James Boon", status: "Won", setOffset: 20, demoOffset: 10, confidence: 90, value: 48000 },
+    { setter: "Natalie Borovska", status: "Won", setOffset: 28, demoOffset: 20, confidence: 85, value: 36000 },
+    { setter: "Hamza", status: "Won", setOffset: 11, demoOffset: 6, confidence: 90, value: 42000 },
+    { setter: "David Pedzai", status: "Demo Booked", setOffset: 3, demoOffset: -3, confidence: 35, value: 18000 },
+    { setter: "Junior Samuels", status: "Demo Booked", setOffset: 2, demoOffset: -4, confidence: 40, value: 24000 },
+    { setter: "David Pedzai", status: "Demo Completed", setOffset: 13, demoOffset: 7, confidence: 55, value: 18000 },
+    { setter: "Junior Samuels", status: "Demo Completed", setOffset: 19, demoOffset: 15, confidence: 60, value: 24000 },
+    { setter: "Hamza", status: "Demo Completed", setOffset: 1, demoOffset: 1, confidence: 50, value: 18000 },
+    { setter: "James Boon", status: "No Show", setOffset: 1, demoOffset: 1, confidence: 20, value: 12000 },
+  ];
+  for (const extra of extras) {
+    const lead = takePool(extra.setter);
+    if (!lead) continue;
+    addOpp(lead, {
+      status: extra.status,
+      confidence: extra.confidence,
+      value: extra.value,
+      setOffset: extra.setOffset,
+      setHour: 11,
+      demoOffset: extra.demoOffset,
+      demoHour: extra.demoOffset < 0 ? 15 : 10,
+    });
+  }
+
+  const pools = new Map<string, Lead[]>();
+  for (const setter of SETTERS) pools.set(setter, []);
+  leads.forEach((lead, i) => {
+    if (i === 0 || neglected.has(i)) return;
+    if (!primaryContact(lead.id).phone) return;
+    pools.get(lead.setter)?.push(lead);
+  });
+  const cursor: Record<string, number> = {};
+
+  function hoursFor(setter: SetterName, offset: number): number[] {
+    const plan = PROFILE[setter].hours;
+    if (offset !== 0) return plan;
+    const past = plan.filter((h) => h < nowParts.hour);
+    if (past.length) return past;
+    if (nowParts.hour > 0) return [nowParts.hour - 1];
+    return [0];
+  }
+
+  function nextLead(setter: string, at: string): Lead | undefined {
+    const pool = pools.get(setter) ?? [];
+    if (!pool.length) return undefined;
+    const start = cursor[setter] ?? 0;
+    for (let k = 0; k < pool.length; k++) {
+      const lead = pool[(start + k) % pool.length]!;
+      if (placed(lead.id) >= 15) continue;
+      if (new Date(at).getTime() + 1500 < new Date(lead.createdAt).getTime()) continue;
+      cursor[setter] = (start + k + 1) % pool.length;
+      return lead;
+    }
+    return undefined;
+  }
+
+  function dialMinute(hour: number): number | null {
+    let max = 49;
+    if (hour > nowParts.hour) return null;
+    if (hour === nowParts.hour) max = Math.min(49, nowParts.minute - 1);
+    if (max < 10) return max >= 0 ? max : null;
+    return 10 + Math.floor(rand() * (max - 10 + 1));
+  }
+
+  const speedLanded = new Set<string>();
+  for (const lead of leads) {
+    const idx = leads.indexOf(lead);
+    if (!speedIdx.has(idx) || !isSetter(lead.setter)) continue;
+    const profile = PROFILE[lead.setter];
+    lead.createdAt = atOffset(clock, 0, 6, 0);
+    const hour = hoursFor(lead.setter, 0)[0] ?? 9;
+    const at = stamp(0, hour, 2);
+    const ok = pushAct({
+      leadId: lead.id,
+      contactId: primaryContact(lead.id).id,
+      kind: "call",
+      at,
+      user: lead.setter,
+      direction: "outbound",
+      outcome: "attempted",
+      durationSec: 0,
+    });
+    if (ok) {
+      lead.createdAt = new Date(new Date(at).getTime() - profile.speedMin * 60_000).toISOString();
+      speedLanded.add(lead.setter);
+    }
+  }
+
+  for (let offset = 0; offset <= 48; offset++) {
+    const weight = dayWeight(offset, clock);
+    if (!weight) continue;
+    for (const setter of SETTERS) {
+      const profile = PROFILE[setter];
+      let n = Math.round(profile.dials * weight);
+      if (offset === 0 && speedLanded.has(setter)) n = Math.max(0, n - 1);
+      const hours = hoursFor(setter, offset);
+      for (let k = 0; k < n; k++) {
+        const hour = hours[k % hours.length] ?? hours[0] ?? 9;
+        const minute = offset === 0 ? dialMinute(hour) : 5 + Math.floor(rand() * 45);
+        if (minute == null) continue;
+        const at = atOffset(clock, offset, hour, minute);
+        if (new Date(at).getTime() > clock.getTime()) continue;
+        const lead = nextLead(setter, at);
+        if (!lead) continue;
+        const roll = rand();
+        let outcome: Activity["outcome"] = "attempted";
+        let durationSec = 0;
+        if (roll < profile.connectRate) {
+          outcome = "answered";
+          if (rand() < profile.convoRate) {
+            durationSec = pick(rand, [150, 210, 300, 420, 540, 720]);
+          } else {
+            durationSec = 3 + Math.floor(rand() * 50);
+          }
+        } else if (rand() < 0.22) {
+          outcome = "voicemail";
+          durationSec = 12 + Math.floor(rand() * 20);
+        }
+        pushAct({
+          leadId: lead.id,
+          contactId: primaryContact(lead.id).id,
+          kind: "call",
+          at,
+          user: setter,
+          direction: "outbound",
+          outcome,
+          durationSec,
+        });
+      }
+    }
+  }
+
+  function fillerWhen(lead: Lead, isNeglected: boolean): string | null {
+    const created = partsET(new Date(lead.createdAt));
+    const createdKey = `${created.y}-${String(created.m).padStart(2, "0")}-${String(created.d).padStart(2, "0")}`;
+    const age = Math.max(0, diffCivil(createdKey, anchorToday(clock)));
+    const minOff = isNeglected ? 8 : 0;
+    if (age < minOff) return null;
+    const offset = minOff + Math.floor(rand() * (age - minOff + 1));
+    let hour = 9 + Math.floor(rand() * 6);
+    let minute = 5 + Math.floor(rand() * 40);
+    if (offset === 0) {
+      hour = Math.min(hour, Math.max(0, nowParts.hour - 1));
+      if (nowParts.hour === 0) return null;
+      minute = Math.min(minute, 40);
+    }
+    const at = atOffset(clock, offset, hour, minute);
+    if (new Date(at).getTime() < new Date(lead.createdAt).getTime()) return null;
+    if (new Date(at).getTime() > clock.getTime()) return null;
+    return at;
+  }
+
+  for (const lead of leads) {
+    if (lead.id === gaurav.id) continue;
+    const idx = leads.indexOf(lead);
+    const isNeglected = neglected.has(idx);
+    const target = 5 + Math.floor(rand() * 8);
+    let guard = 0;
+    while (placed(lead.id) < Math.min(14, target) && guard < 30) {
+      guard += 1;
+      const at = fillerWhen(lead, isNeglected);
+      if (!at) break;
+      const contact = primaryContact(lead.id);
+      const roll = rand();
+      const user = rand() < 0.65 ? lead.setter : lead.closer;
+      if (!contact.phone || roll < 0.46) {
+        const mail = pick(rand, EMAILS);
+        const inbound = rand() < 0.14;
+        pushAct({
+          leadId: lead.id,
+          contactId: contact.id,
+          kind: "email",
+          at,
+          user: inbound ? lead.name : user,
+          direction: inbound ? "inbound" : "outbound",
+          subject: mail.subject,
+          preview: mail.preview.replaceAll("{first}", firstName(lead.name)),
+          body: mail.preview.replaceAll("{first}", firstName(lead.name)),
+        });
+      } else if (roll < 0.75) {
+        const inbound = rand() < 0.18;
+        const text = pick(rand, SMS_OUT)
+          .replaceAll("{first}", firstName(lead.name))
+          .replaceAll("{user}", firstName(user));
+        pushAct({
+          leadId: lead.id,
+          contactId: contact.id,
+          kind: "sms",
+          at,
+          user: inbound ? lead.name : user,
+          direction: inbound ? "inbound" : "outbound",
+          body: inbound ? `Got it — I'll look this afternoon. — ${firstName(lead.name)}` : text,
+        });
+      } else {
+        pushAct({
+          leadId: lead.id,
+          contactId: contact.id,
+          kind: "note",
+          at,
+          user: lead.setter,
+          body: pick(rand, NOTES),
+        });
+      }
+    }
+    let fallback = 0;
+    while (placed(lead.id) < 5 && fallback < 8) {
+      fallback += 1;
+      const base = new Date(lead.createdAt).getTime();
+      let atMs = base + fallback * 6 * 3600_000;
+      if (isNeglected) atMs = Math.min(base + (fallback + 1) * 86400000, clock.getTime() - 8 * 86400000);
+      if (atMs < base) atMs = base + 3600_000;
+      if (atMs > clock.getTime()) atMs = clock.getTime() - 5 * 60_000;
+      pushAct(
+        {
+          leadId: lead.id,
+          contactId: primaryContact(lead.id).id,
+          kind: "note",
+          at: new Date(atMs).toISOString(),
+          user: lead.setter,
+          body: pick(rand, NOTES),
+        },
+        true,
+      );
+    }
+  }
+
+  const gauravContact = primaryContact(gaurav.id);
+  const curated: Omit<Activity, "id">[] = [
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "sms",
+      at: new Date(clock.getTime() - 60_000).toISOString(),
+      user: "Orlando Ncube",
+      direction: "outbound",
+      body: "Hey Gaurav, it's Orlando from License & Scale. Really glad we got to talk. We've got an install window open this month while you're keen. Happy to help you get started.",
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "email",
+      at: atOffset(clock, 4, 9, 12),
+      user: "Orlando Ncube",
+      direction: "outbound",
+      subject: "Tomorrow at 2pm ET: the operator scorecard, live",
+      preview: "Hey Gaurav, tomorrow, 2pm Eastern. We'll walk the scorecard we use in the first week of an install.",
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "email",
+      at: atOffset(clock, 6, 15, 4),
+      user: "Orlando Ncube",
+      direction: "outbound",
+      subject: "The install that took 47 teams off custom chaos",
+      preview: "Hey Gaurav, quick note. The same offer structure, walked through with the numbers.",
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "call",
+      at: atOffset(clock, 9, 11, 18),
+      user: "David Pedzai",
+      direction: "outbound",
+      outcome: "attempted",
+      durationSec: 0,
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "note",
+      at: atOffset(clock, 11, 16, 5),
+      user: "David Pedzai",
+      body: "Wants the BizOps offer on a license, not a custom build. He'll decide with his ops lead after the demo.",
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "meeting",
+      at: atOffset(clock, 13, 14, 0),
+      user: "Orlando Ncube",
+      title: "Demo recap",
+      durationSec: 2700,
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "call",
+      at: atOffset(clock, 15, 10, 6),
+      user: "David Pedzai",
+      direction: "outbound",
+      outcome: "answered",
+      durationSec: 3,
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "email",
+      at: atOffset(clock, 20, 8, 40),
+      user: "Orlando Ncube",
+      direction: "outbound",
+      subject: "One hour. Last call.",
+      preview: "Hey Gaurav, in three hours I'm going live. One hour on the license model.",
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "email",
+      at: atOffset(clock, 26, 13, 10),
+      user: "Orlando Ncube",
+      direction: "outbound",
+      subject: "Tomorrow at 4pm ET: the quiet license model, live",
+      preview: "Hey Gaurav, tomorrow, 4pm Eastern. How the desk runs once the offer is installed.",
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "email",
+      at: atOffset(clock, 32, 9, 22),
+      user: "Orlando Ncube",
+      direction: "outbound",
+      subject: "The license desk that did $1M in a quarter",
+      preview: "Hey Gaurav, quick question. How long have you been stitching this together by hand?",
+    },
+    {
+      leadId: gaurav.id,
+      contactId: gauravContact.id,
+      kind: "task",
+      at: atOffset(clock, 38, 17, 0),
+      user: "Orlando Ncube",
+      title: "Follow Up",
+    },
+  ];
+  for (const item of curated) pushAct(item, true);
+
+  let unread = 0;
+  for (const lead of leads) {
+    if (unread >= 14) break;
+    if (lead.id === gaurav.id) continue;
+    const idx = leads.indexOf(lead);
+    if (neglected.has(idx) || speedIdx.has(idx)) continue;
+    if (!primaryContact(lead.id).phone) continue;
+    if (placed(lead.id) >= 15) continue;
+    const ageHours = (clock.getTime() - new Date(lead.createdAt).getTime()) / 3600_000;
+    if (ageHours < 72) continue;
+    const at = new Date(clock.getTime() - (25 + unread * 18) * 60_000).toISOString();
+    const ok = pushAct({
+      leadId: lead.id,
+      contactId: primaryContact(lead.id).id,
+      kind: "sms",
+      at,
+      user: lead.name,
+      direction: "inbound",
+      body: `Yes, send times that work on my side. — ${firstName(lead.name)}`,
+    });
+    if (ok) unread += 1;
+  }
+
+  const meetingTitles = ["Install consult", "Demo", "Pricing review", "Partner intro"];
+  let meetings = 0;
+  for (const lead of leads) {
+    if (meetings >= 4) break;
+    const idx = leads.indexOf(lead);
+    if (neglected.has(idx) || lead.id === gaurav.id) continue;
+    if (placed(lead.id) >= 15) continue;
+    const ageHours = (clock.getTime() - new Date(lead.createdAt).getTime()) / 3600_000;
+    if (ageHours < 48) continue;
+    const ok = pushAct({
+      leadId: lead.id,
+      contactId: primaryContact(lead.id).id,
+      kind: "meeting",
+      at: atOffset(clock, -(meetings + 1), 14, 0),
+      user: lead.closer,
+      title: meetingTitles[meetings]!,
+      durationSec: 1800,
+    });
+    if (ok) meetings += 1;
+  }
+
+  let openTasks = 0;
+  for (const lead of leads) {
+    if (openTasks >= 8) break;
+    const idx = leads.indexOf(lead);
+    if (neglected.has(idx) || !primaryContact(lead.id).phone) continue;
+    if (lead.status !== "Potential" && lead.status !== "Qualified") continue;
+    tasks.push({
+      id: id(++nTask, "task"),
+      leadId: lead.id,
+      text: TASKS[openTasks % TASKS.length]!,
+      dueAt: atOffset(clock, openTasks < 5 ? 0 : -1, 17, 0),
+      completed: false,
+      assignee: openTasks % 4 === 0 ? CURRENT_USER : lead.setter,
+    });
+    openTasks += 1;
+  }
+
+  let closed = 0;
+  for (const lead of leads) {
+    if (closed >= 6) break;
+    if (lead.id === gaurav.id || placed(lead.id) >= 15) continue;
+    const idx = leads.indexOf(lead);
+    if (neglected.has(idx)) continue;
+    const ok = pushAct({
+      leadId: lead.id,
+      contactId: primaryContact(lead.id).id,
+      kind: "task",
+      at: atOffset(clock, 3 + closed, 16, 10),
+      user: lead.owner === CURRENT_USER ? CURRENT_USER : lead.setter,
+      title: "Follow up",
+    });
+    if (ok) closed += 1;
+  }
+
+  let raff = 0;
+  for (const lead of leads) {
+    if (lead.id === gaurav.id) {
+      lead.owner = "Orlando Ncube";
+      continue;
+    }
+    lead.owner = lead.status === "Potential" ? lead.setter : lead.closer;
+  }
+  for (const lead of leads) {
+    if (raff >= 4) break;
+    if (lead.id === gaurav.id) continue;
+    if (lead.status !== "Qualified") continue;
+    lead.owner = CURRENT_USER;
+    raff += 1;
+  }
+
+  return {
+    version: CRM_VERSION,
+    anchor: anchorToday(clock),
+    leads,
+    contacts,
+    opportunities,
+    tasks,
+    activities,
+  };
+}
