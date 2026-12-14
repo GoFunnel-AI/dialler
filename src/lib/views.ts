@@ -1,12 +1,22 @@
+import { CURRENT_USER } from "../data/seed";
+import { civilInET } from "./format";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
+export type ViewGroup = "setter" | "pinned";
 
 export interface SmartView {
   id: string;
   name: string;
   dot: DotKind;
+  group?: ViewGroup;
   match: (lead: Lead, state: CrmState, now: Date) => boolean;
+}
+
+function sameETCivilDay(iso: string, now: Date): boolean {
+  const target = civilInET(new Date(iso));
+  const today = civilInET(now);
+  return target.y === today.y && target.m === today.m && target.d === today.d;
 }
 
 export function latestByLead(activities: Activity[], now = new Date()): Map<string, Activity> {
@@ -39,6 +49,26 @@ function hoursSince(iso: string, now: Date): number {
 }
 
 export const SMART_VIEWS: SmartView[] = [
+  {
+    id: "todays-sets",
+    name: "Today's Sets",
+    dot: "green",
+    group: "setter",
+    match: (lead, state, now) =>
+      leadOpps(lead, state).some((opp) => sameETCivilDay(opp.setAt, now)),
+  },
+  {
+    id: "my-future-sets",
+    name: "My Future Sets",
+    dot: "green",
+    group: "setter",
+    match: (lead, state, now) => {
+      if (lead.owner !== CURRENT_USER) return false;
+      return leadOpps(lead, state).some(
+        (opp) => opp.status === "Demo Booked" && new Date(opp.demoAt).getTime() > now.getTime(),
+      );
+    },
+  },
   {
     id: "lead-magnet",
     name: "00. Lead Magnet Opt-In Leads",

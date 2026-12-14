@@ -70,7 +70,10 @@ export function Shell() {
   const unread = unreadCount(state);
   const [pinQuery, setPinQuery] = useState("");
   const [pinSearch, setPinSearch] = useState(false);
-  const views = SMART_VIEWS.filter((view) => view.name.toLowerCase().includes(pinQuery.trim().toLowerCase()));
+  const matchQuery = (view: (typeof SMART_VIEWS)[number]) =>
+    view.name.toLowerCase().includes(pinQuery.trim().toLowerCase());
+  const setterViews = SMART_VIEWS.filter((view) => view.group === "setter").filter(matchQuery);
+  const pinnedViews = SMART_VIEWS.filter((view) => view.group !== "setter").filter(matchQuery);
 
   return (
     <div className="flex h-screen gap-3 overflow-hidden p-3 text-[13px] text-[#f5f5f7]">
@@ -88,7 +91,7 @@ export function Shell() {
           <SideLink to="/reports" active={active === "reports"} icon={<BarChart3 size={16} />} label="Reports" />
         </nav>
         <div className="mt-3 flex items-center justify-between px-3">
-          <span className="text-[10px] font-semibold tracking-[0.14em] text-slate-500">PINNED</span>
+          <span className="text-[10px] font-semibold tracking-[0.14em] text-slate-500">SETTER VIEWS</span>
           <button
             type="button"
             aria-label="Filter smart views"
@@ -108,13 +111,24 @@ export function Shell() {
           />
         )}
         <div className="sidebar-scroll min-h-0 flex-1 overflow-auto px-2 pb-2">
-          {views.map((view) => (
+          {setterViews.map((view) => (
             <Link key={view.id} to={`/views/${view.id}`} title={view.name} className={navClass(active === `view:${view.id}`)}>
               <StatusDot kind={view.dot as DotKind} />
               <span className="truncate">{view.name}</span>
             </Link>
           ))}
-          {views.length === 0 && <p className="px-2 py-2 text-[12px] text-slate-500">No views match.</p>}
+          <div className="mt-3 flex items-center justify-between px-1">
+            <span className="text-[10px] font-semibold tracking-[0.14em] text-slate-500">PINNED</span>
+          </div>
+          {pinnedViews.map((view) => (
+            <Link key={view.id} to={`/views/${view.id}`} title={view.name} className={navClass(active === `view:${view.id}`)}>
+              <StatusDot kind={view.dot as DotKind} />
+              <span className="truncate">{view.name}</span>
+            </Link>
+          ))}
+          {setterViews.length === 0 && pinnedViews.length === 0 && (
+            <p className="px-2 py-2 text-[12px] text-slate-500">No views match.</p>
+          )}
         </div>
         <div className="px-2 pb-1">
           <Link to="/views" className={navClass(active === "views")}>
