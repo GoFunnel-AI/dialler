@@ -4,3 +4,13 @@ dist
 *.local
 .vite
 .vercel
+
+# Secrets and generated data — never commit
+.env*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+
+# Agent playbook state (workspace-local)
+.agents/

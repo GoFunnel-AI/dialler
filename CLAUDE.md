@@ -1,0 +1,95 @@
+# Working rules (read before any task)
+
+Short on purpose. When the owner corrects something that applies to every task, add one line here as its own small PR.
+
+## This project
+
+- What it is: **License & Scale CRM**, a browser-only placeholder for the sales workspace Raff Talbot's team uses. React + Vite + TypeScript + Tailwind. All records are example data; a user's edits live only in their browser's `localStorage`. There is no server, no customer data and no live integrations.
+- Main branch: `main` (current work on `cursor/license-scale-crm-328a` until it merges).
+- Start it locally: `npm install`, then `npm run dev` (serves on http://127.0.0.1:5173).
+- Checks: `npx tsc --noEmit` (type check), `npm run build` (prod build, runs the type check), `npm run diagnose` (seed and dashboard sanity).
+- Outside services: **none today**. The only "data source" is `src/data/seed.ts`; a real CRM client is meant to swap in there later. Before anything that would reach a real person — a call, a text, an email, Slack, a payment — add a `C` line to `.claude/risk-classes.txt` for its SDK and wrapper, and update this section.
+- Deploys: this repo is published through Cursor's app host (`vercel.json` holds the SPA rewrite). Treat the host config as class C.
+- Status file: `.agents/NEXT.md` in the main folder. From a worktree, the main folder is the first line of `git worktree list`.
+- Prompts for new chats: `.agents/prompts/` in the main folder, next to the status file. Never inside a worktree: it is deleted with it.
+
+## How we work (agent playbook)
+
+**One manager chat, one chat per task.** A task chat (a *lane*) works through one task as a stream of small changes, each
+one concern, hours not days, and merges its own PRs by class. The manager chat keeps `NEXT.md`, writes the task prompts,
+decides the merge order when two PRs touch the same files, and releases (skill `manager`). A lane never takes over another
+lane's task or edits its files; starting a reviewer agent for its own PR is fine.
+
+**Plan first.** A new screen, flow or piece of the system gets a short plan (what the owner will see, the test table, what's
+left out), and nothing is built until the owner says "continue". Small pieces of an approved plan need no "continue": decide
+from the plan and say what you decided in the PR. A question ("can we…?", "should we…?") gets an answer, not code, and
+nothing starts until the owner says go.
+
+**Each change goes through the same loop:**
+1. Start a branch from the newest `main` in your own worktree. First change of the task:
+   `git fetch origin && git worktree add --no-track -b <task>/<slice> ../<project>-<task> origin/main`
+   Every later change, in the same worktree:
+   `git -C ../<project>-<task> fetch origin && git -C ../<project>-<task> switch --no-track -c <task>/<next-slice> origin/main`
+   (no remote: drop the fetch and use `main`). Copy `.env` in the first time. Your shell goes back to the main folder after each command,
+   so start every command with `cd ../<project>-<task> &&` (or use `git -C`). Never commit from the main folder.
+2. Write the test table (skill `smoke`) before building.
+3. Build.
+4. Run the checks this change touches (type check, the test files it touches). The manager runs the full suite daily.
+5. Test it yourself in the browser (skill `smoke`): every row, one screenshot each, and look at each screenshot.
+6. First push `git push -u origin HEAD`, open the PR, take it through AI review (skills `ship-change` and `babysit`).
+7. Merge by class (`.claude/risk-classes.txt`): A and B merge themselves once every check is green; C waits until the owner
+   says "merge" in this chat.
+8. Update your row in `NEXT.md`: done, the PR, what changed.
+
+**You test, not the owner.** Never hand the owner something you haven't clicked through yourself. Same failure twice:
+change the approach, don't retry the same thing.
+
+**Say plainly what was and wasn't checked.** Fix a red test at its cause; never loosen or skip a test to make it pass.
+
+## Never touch what's live
+
+- While building: no production database, no live accounts, no real customers' data. Run your own copy of the app on its own
+  ports with its own data and fake data that looks real ("Dana Ortiz, Ortiz Roofing", not "Test 123"). Fake phone numbers
+  only from 555-0100 to 555-0199.
+- **Nothing reaches a real person without the owner's OK:** no call, text, email, Slack message or payment. Tests use the
+  service's test or sandbox mode; on a Twilio trial account, calling the owner's own verified number is fine. On a live
+  account, stop at the button: don't press Send / Call / Pay / Delete there.
+- **Keys** live only in `.env`: never in git, a commit, a PR, a screenshot or a chat. Read a key by its exact name; never
+  print its value.
+
+## Git
+
+- Never work on `main` directly and never push to it; changes reach `main` only through PRs (no GitHub: only through
+  `ship-change`'s `merge --ff-only`).
+- Never `git stash`: the stash list is shared by every worktree, so one chat's stash can pop into another's work.
+- `git status` first. Changes you didn't make belong to another chat: work in your own worktree.
+- One commit per change, plain-English subject. Commit and push before pausing ("WIP: …").
+
+## Shared machine
+
+- Other chats run at the same time. Use the port block your prompt gives you; if it has none, pick one no `NEXT.md` row
+  uses and write it in your row. Always set ports explicitly.
+- Stop only processes you started (by PID, never by name or pattern). When done: stop your servers, remove your worktree,
+  clear your row's ports. Keep the branch.
+- Temporary files go in a scratch folder, not the repo. Screenshots never go in the repo.
+
+## Don't overdo it
+
+- Build what was asked. No new features, rewrites or "nice to haves" the owner didn't ask for: list them in one line instead.
+- Before building something big, look for what already exists: the service's official SDK or integration, a maintained
+  open-source project (check its licence and last commit). Build only the gap.
+- At most 2 rounds of review-and-fix per PR. Still finding new problems after 2: cut it back to the smallest version, or
+  park it with one line on what's left. Class B's one extra fresh review comes after those rounds; if it finds a real
+  problem, treat the PR as C.
+- Keep basic work basic: the smallest check that proves it works.
+
+## Ending a chat
+
+When a chat finishes its task, or gets long, it writes the next chat's prompt to `.agents/prompts/<task>-<date>.md` in the
+main folder (what's done, what's next, branches, ports, anything not finished), adds one line to `NEXT.md` pointing at it,
+and gives the owner the line to paste: `Read .agents/prompts/<file> and do it.`
+
+## Talking to the owner
+
+Plain English, short, outcome first. Answer the question that was asked. No preambles. When you need something from the
+owner, put every ask in one list, with links and exactly what to send back.

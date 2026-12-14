@@ -1,0 +1,89 @@
+# Risk classes. The `ship-change` skill reads this file to decide how a change merges.
+#   C = waits until the owner says "merge".
+#   B = merges itself after every check + one more fresh AI review.
+#   A = merges itself after every check.
+#
+# Format: <class> <path prefix>, or <class> keyword:<word>. A keyword is a case-insensitive substring of a changed file's
+# path or of any line in that file (not only the changed lines), so a file that imports twilio is C whenever it changes.
+# In package.json and lock files, only the changed lines count for keywords.
+# A change takes the HIGHEST class of any file it touches. A file no line matches is C. When unsure, it's C.
+# This list is a floor: a change that does a C thing (reaches a person, money, sign-in, keys, deletes saved data) is C even
+# if no line below matches it.
+#
+# Fit to this project: a browser-only React + Vite + TypeScript CRM, example data only, state in localStorage.
+# Add a `C` line here BEFORE any PR that first brings in an outside service (Twilio, Stripe, Slack, email, auth).
+
+# --- C: the shape of what is persisted in localStorage.
+#     Changing these without a migration breaks every user's saved CRM state.
+C src/types.ts
+C src/lib/storage.ts
+
+# --- C: anything that would reach a real person. None today; keep the net up.
+C keyword:twilio
+C keyword:twiml
+C keyword:calls.create
+C keyword:messages.create
+C keyword:sendgrid
+C keyword:resend.emails
+C keyword:sendMail
+C keyword:chat.postMessage
+C keyword:webhook
+C keyword:statusCallback
+C keyword:cron
+
+# --- C: sign-in and accounts (none today)
+C keyword:/auth/
+C keyword:oauth
+C keyword:password
+
+# --- C: money (none today)
+C keyword:stripe
+C keyword:whop
+C keyword:payment
+C keyword:billing
+
+# --- C: keys, example-key files, bulk deletes
+C .env.example
+C keyword:secret
+C keyword:DELETE FROM
+C keyword:deleteMany
+C keyword:DROP TABLE
+C keyword:TRUNCATE
+C keyword:CREATE TABLE
+C keyword:ALTER TABLE
+C keyword:/migrations/
+
+# --- C: host and deploy config, CI
+C vercel.json
+C cursor-app.json
+C .github/
+C Dockerfile
+C deploy/
+
+# --- B: build chain and tooling
+B vite.config.ts
+B tsconfig.json
+B package.json
+B package-lock.json
+B pnpm-lock.yaml
+B yarn.lock
+B scripts/
+B keyword:.test.
+B keyword:.spec.
+
+# --- A: screens, styles, wording, example data and the local logic that drives them
+A src/App.tsx
+A src/main.tsx
+A src/index.css
+A src/components/
+A src/data/
+A src/lib/format.ts
+A src/lib/metrics.ts
+A src/lib/people.ts
+A src/lib/views.ts
+A src/state/
+A public/
+A index.html
+A README.md
+A CLAUDE.md
+A .claude/skills/
