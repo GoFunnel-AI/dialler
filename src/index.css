@@ -319,6 +319,35 @@ textarea {
   animation: flash-in 2.4s ease-out;
 }
 
+@keyframes ls-confetti-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 115vh, 0) rotate(720deg);
+    opacity: 0;
+  }
+}
+
+@keyframes ls-celebrate-pop {
+  0% {
+    transform: translate(-50%, -50%) scale(0.6);
+    opacity: 0;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
 .sidebar-scroll::-webkit-scrollbar,
 .thin-scroll::-webkit-scrollbar {
   width: 10px;

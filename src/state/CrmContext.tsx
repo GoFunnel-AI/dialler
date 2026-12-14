@@ -12,6 +12,7 @@ import type {
   Opportunity,
   Task,
 } from "../types";
+import { partsET } from "../lib/format";
 
 export const COOLDOWN_SECONDS = 300;
 export const IDLE_SIGNOUT_SECONDS = 30 * 60;
@@ -53,12 +54,21 @@ interface CrmApi {
   cooldownRemaining: (leadId: string) => number;
   needsReauth: boolean;
   clearReauth: () => void;
+  celebrate: (name: string, dialCount: number, mine?: boolean) => void;
+  clearCelebration: () => void;
 }
+
+export const DIAL_MILESTONE = 100;
 
 const CrmContext = createContext<CrmApi | null>(null);
 
 function nid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function samePartsETDay(iso: string, today: { y: number; m: number; d: number }): boolean {
+  const p = partsET(new Date(iso));
+  return p.y === today.y && p.m === today.m && p.d === today.d;
 }
 
 const TEMPLATE_WHISPERFLOW = (setter: string) =>
@@ -309,6 +319,23 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const me = current.session.signedInAs ?? CURRENT_USER;
       const until = new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString();
       const activityId = nid("act");
+      const today = partsET(new Date(nowIso));
+      const dialsToday =
+        current.activities.filter(
+          (a) => a.kind === "call" && a.user === me && samePartsETDay(a.at, today),
+        ).length + 1;
+      const hitMilestone = dialsToday > 0 && dialsToday % DIAL_MILESTONE === 0;
+      const extraNotifications: Notification[] = hitMilestone
+        ? [
+            {
+              id: nid("ntf"),
+              at: nowIso,
+              kind: "milestone",
+              title: `${me} just hit ${dialsToday} dials`,
+              body: "Celebrate with the team — keep the energy going.",
+            },
+          ]
+        : [];
       setState((prev) => ({
         ...prev,
         activities: [
@@ -328,17 +355,42 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           },
           ...prev.activities,
         ],
+        notifications: [...extraNotifications, ...prev.notifications],
         session: {
           ...prev.session,
           lastDialAt: nowIso,
           cooldowns: { ...prev.session.cooldowns, [leadId]: until },
         },
+        celebration: hitMilestone
+          ? { id: nid("celebrate"), at: nowIso, name: me, dialCount: dialsToday, mine: true }
+          : prev.celebration,
       }));
       mark(activityId);
       return { ok: true };
     },
     [mark],
   );
+
+  const celebrate = useCallback<CrmApi["celebrate"]>((name, dialCount, mine = false) => {
+    setState((prev) => ({
+      ...prev,
+      notifications: [
+        {
+          id: nid("ntf"),
+          at: new Date().toISOString(),
+          kind: "milestone",
+          title: `${name} just hit ${dialCount} dials`,
+          body: mine ? "Nice one — the whole team just saw it." : "Give them a shout in team chat.",
+        },
+        ...prev.notifications,
+      ],
+      celebration: { id: nid("celebrate"), at: new Date().toISOString(), name, dialCount, mine },
+    }));
+  }, []);
+
+  const clearCelebration = useCallback<CrmApi["clearCelebration"]>(() => {
+    setState((prev) => (prev.celebration ? { ...prev, celebration: null } : prev));
+  }, []);
 
   const sendWhisperflow = useCallback<CrmApi["sendWhisperflow"]>(
     (leadId) => {
@@ -416,6 +468,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       cooldownRemaining,
       needsReauth,
       clearReauth,
+      celebrate,
+      clearCelebration,
     }),
     [
       state,
@@ -444,6 +498,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       cooldownRemaining,
       needsReauth,
       clearReauth,
+      celebrate,
+      clearCelebration,
     ],
   );
 

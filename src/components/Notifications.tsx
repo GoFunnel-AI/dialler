@@ -6,6 +6,8 @@ import { formatRowWhen } from "../lib/format";
 import type { Notification as Ntf } from "../types";
 import { Avatar } from "./ui";
 
+const DEMO_SEEN_KEY = "ls-celebration-demo-seen";
+
 /** Interval between demo notifications (ms). */
 const DEMO_TICK_MS = 30_000;
 /** Drop notifications older than this to keep the stack from growing without bound. */
@@ -13,7 +15,14 @@ const MAX_AGE_MS = 2 * 60 * 1000;
 /** Visible cap for the stack (newest first). */
 const VISIBLE = 4;
 
-type Kind = "money" | "fire" | "new-lead";
+type Kind = "money" | "fire" | "new-lead" | "milestone";
+
+const MILESTONE_LINES: { name: string; dialCount: number }[] = [
+  { name: "James Boon", dialCount: 200 },
+  { name: "Natalie Borovska", dialCount: 100 },
+  { name: "Hamza", dialCount: 300 },
+  { name: "David Pedzai", dialCount: 100 },
+];
 
 const MONEY_LINES: { title: string; body: string; amount?: number }[] = [
   { title: "+$18,000 deal just booked", body: "Priya Shah · License Partnership", amount: 18000 },
@@ -31,7 +40,7 @@ const FIRE_LINES: { title: string; body: string }[] = [
 ];
 
 export function Notifications() {
-  const { state, claimLead, logDial, dismissNotification, pushNotification, touchDial } = useCrm();
+  const { state, claimLead, logDial, dismissNotification, pushNotification, touchDial, celebrate } = useCrm();
   const navigate = useNavigate();
   const generatedRef = useRef(false);
   const tickRef = useRef(0);
@@ -64,6 +73,15 @@ export function Notifications() {
         });
       }
     }
+
+    const seenDemo = typeof sessionStorage !== "undefined" && sessionStorage.getItem(DEMO_SEEN_KEY) === "1";
+    if (!seenDemo) {
+      if (typeof sessionStorage !== "undefined") sessionStorage.setItem(DEMO_SEEN_KEY, "1");
+      window.setTimeout(() => {
+        const me = state.session.signedInAs ?? "Raff Talbot";
+        celebrate(me, 100, true);
+      }, 1800);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -74,7 +92,7 @@ export function Notifications() {
         if (nowMs - new Date(n.at).getTime() > MAX_AGE_MS) dismissNotification(n.id);
       }
 
-      const order: Kind[] = ["money", "new-lead", "fire"];
+      const order: Kind[] = ["money", "new-lead", "milestone", "fire"];
       const kind = order[tickRef.current % order.length]!;
       tickRef.current += 1;
 
@@ -86,6 +104,16 @@ export function Notifications() {
       if (kind === "fire") {
         const pick = FIRE_LINES[tickRef.current % FIRE_LINES.length]!;
         pushNotification({ kind: "fire", title: pick.title, body: pick.body });
+        return;
+      }
+      if (kind === "milestone") {
+        const pick = MILESTONE_LINES[tickRef.current % MILESTONE_LINES.length]!;
+        pushNotification({
+          kind: "milestone",
+          title: `${pick.name} just hit ${pick.dialCount} dials`,
+          body: "Give them a shout in team chat.",
+          amount: pick.dialCount,
+        });
         return;
       }
       const lead = freshLeads[tickRef.current % Math.max(1, freshLeads.length)];
@@ -136,6 +164,7 @@ function Card({
 
   const money = notification.kind === "money";
   const fire = notification.kind === "fire" || notification.kind === "fire-booking";
+  const milestone = notification.kind === "milestone";
 
   const paneStyle = money
     ? {
@@ -149,12 +178,24 @@ function Card({
           "radial-gradient(900px 140px at 0% 0%, rgba(255, 110, 40, 0.32) 0%, transparent 60%), radial-gradient(800px 160px at 100% 100%, rgba(255, 180, 20, 0.22) 0%, transparent 65%), rgba(28,28,30,0.72)",
         boxShadow: "inset 0 1px 0 rgba(255,255,255,0.1), 0 20px 50px -14px rgba(255,100,20,0.5)",
       }
+    : milestone
+    ? {
+        background:
+          "radial-gradient(900px 140px at 0% 0%, rgba(175, 82, 222, 0.34) 0%, transparent 60%), radial-gradient(800px 160px at 100% 100%, rgba(255, 45, 85, 0.28) 0%, transparent 65%), rgba(28,28,30,0.74)",
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12), 0 20px 50px -14px rgba(175,82,222,0.5)",
+      }
     : undefined;
 
   return (
     <article
       className={`glass-pane pointer-events-auto rounded-2xl p-3 text-[13px] text-white ${
-        fire ? "ring-1 ring-[#ff9f0a]/70" : money ? "ring-1 ring-emerald-300/40" : ""
+        fire
+          ? "ring-1 ring-[#ff9f0a]/70"
+          : money
+          ? "ring-1 ring-emerald-300/40"
+          : milestone
+          ? "ring-1 ring-fuchsia-300/40"
+          : ""
       }`}
       style={paneStyle}
     >
@@ -229,6 +270,19 @@ function KindBadge({ notification, leadName }: { notification: Ntf; leadName?: s
         }}
       >
         <Flame size={18} />
+      </span>
+    );
+  }
+  if (notification.kind === "milestone") {
+    return (
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white"
+        style={{
+          background: "linear-gradient(135deg, #af52de 0%, #ff2d55 100%)",
+          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.28), 0 6px 14px -6px rgba(175,82,222,0.7)",
+        }}
+      >
+        <Trophy size={18} />
       </span>
     );
   }

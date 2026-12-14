@@ -133,13 +133,21 @@ export interface ChatMessage {
 
 export interface Notification {
   id: string;
-  kind: "new-lead" | "fire-booking" | "system" | "money" | "fire";
+  kind: "new-lead" | "fire-booking" | "system" | "money" | "fire" | "milestone";
   at: string;
   leadId?: string;
   title: string;
   body?: string;
   amount?: number;
   dismissed?: boolean;
+}
+
+export interface Celebration {
+  id: string;
+  at: string;
+  name: string;
+  dialCount: number;
+  mine: boolean;
 }
 
 export interface SessionState {
@@ -164,6 +172,7 @@ export interface CrmState {
   chat: ChatMessage[];
   notifications: Notification[];
   session: SessionState;
+  celebration: Celebration | null;
 }
 
 export const CRM_VERSION = 2;

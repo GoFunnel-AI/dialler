@@ -9,6 +9,7 @@ import { ActivitiesPage, AllViewsPage, ContactsPage, ConversationsPage, HelpPage
 import { Dialer } from "./components/Dialer";
 import { CalendarPage } from "./components/CalendarPage";
 import { SignIn } from "./components/SignIn";
+import { Celebration } from "./components/Celebration";
 import { CrmProvider, useCrm } from "./state/CrmContext";
 
 class AppError extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -37,7 +38,9 @@ function Gate() {
     return <SignIn reason={needsReauth ? "Signed out after 30 minutes with no dialing. Verify to continue." : undefined} />;
   }
   return (
-    <Routes>
+    <>
+      <Celebration />
+      <Routes>
       <Route element={<Shell />}>
         <Route index element={<Navigate to="/dialer" replace />} />
         <Route path="dialer" element={<Dialer />} />
@@ -57,7 +60,8 @@ function Gate() {
         <Route path="help" element={<HelpPage />} />
         <Route path="*" element={<Navigate to="/dialer" replace />} />
       </Route>
-    </Routes>
+      </Routes>
+    </>
   );
 }
 

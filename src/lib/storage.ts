@@ -49,7 +49,8 @@ export function loadState(): CrmState {
     if (raw) {
       const parsed = JSON.parse(raw) as CrmState;
       if (parsed?.version === CRM_VERSION && Array.isArray(parsed.leads) && parsed.leads.length > 0) {
-        return realign(parsed);
+        const hydrated: CrmState = { ...parsed, celebration: parsed.celebration ?? null };
+        return realign(hydrated);
       }
     }
   } catch {

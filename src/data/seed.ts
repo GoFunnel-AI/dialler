@@ -1173,5 +1173,6 @@ export function createSeed(now = new Date()): CrmState {
     chat,
     notifications,
     session,
+    celebration: null,
   };
 }
