@@ -159,7 +159,7 @@ export function Reports() {
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
           <section className="rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="text-[15px] font-semibold">Dials by hour · US Eastern</h2>
+            <h2 className="text-[15px] font-semibold">Dials Per Hour · US Eastern</h2>
             <p className="mt-1 text-[12px] text-slate-500">Hours from 8a to 7p. Darker cells had more dials.</p>
             <div className="mt-3 grid items-center gap-1" style={{ gridTemplateColumns: "36px repeat(12, minmax(0, 1fr))" }}>
               <span />
