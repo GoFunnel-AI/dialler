@@ -150,7 +150,7 @@ export function LeadPage() {
                   )
                 }
               >
-                <button type="button" onClick={() => setContactsOpen((v) => !v)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 text-[13px] text-slate-700">
+                <button type="button" onClick={() => setContactsOpen((v) => !v)} className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#2c2c2e] px-2 py-0.5 text-[13px] text-white/80">
                   {contacts.length}
                   <ChevronDown size={14} />
                 </button>
@@ -188,7 +188,7 @@ export function LeadPage() {
               <button type="button" className={`${actionBtn} rounded-r-none`} onClick={() => openComposer("call")}>
                 <Phone size={14} /> Call
               </button>
-              <button type="button" aria-label="Call options" className="rounded-r-lg border border-l-0 border-slate-200 bg-white px-1.5 text-slate-600 hover:bg-slate-50" onClick={() => setCallOpen((v) => !v)}>
+              <button type="button" aria-label="Call options" className="rounded-r-lg border border-l-0 border-white/10 bg-[#2c2c2e] px-1.5 text-white/70 hover:bg-[#3a3a3c]" onClick={() => setCallOpen((v) => !v)}>
                 <ChevronDown size={14} />
               </button>
             </div>
@@ -230,7 +230,7 @@ export function LeadPage() {
               </MenuItem>
             }
           >
-            <button type="button" aria-label="More" className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50" onClick={() => setMoreOpen((v) => !v)}>
+            <button type="button" aria-label="More" className="rounded-lg border border-white/10 bg-[#2c2c2e] p-1.5 text-white/70 hover:bg-[#3a3a3c]" onClick={() => setMoreOpen((v) => !v)}>
               <Ellipsis size={16} />
             </button>
           </Menu>
@@ -239,10 +239,10 @@ export function LeadPage() {
       <div className="grid min-h-0 flex-1 grid-cols-[360px_1fr]">
         <section className="thin-scroll overflow-auto border-r border-slate-200">
           <div className="flex gap-4 border-b border-slate-200 px-4">
-            <button type="button" onClick={() => setPanel("details")} className={`border-b-2 py-2 text-[13px] font-medium ${panel === "details" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"}`}>
+            <button type="button" onClick={() => setPanel("details")} className={`border-b-2 py-2 text-[13px] font-medium ${panel === "details" ? "border-white text-white" : "border-transparent text-slate-500"}`}>
               Details
             </button>
-            <button type="button" onClick={() => setPanel("files")} className={`border-b-2 py-2 text-[13px] font-medium ${panel === "files" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500"}`}>
+            <button type="button" onClick={() => setPanel("files")} className={`border-b-2 py-2 text-[13px] font-medium ${panel === "files" ? "border-white text-white" : "border-transparent text-slate-500"}`}>
               Files
             </button>
           </div>
@@ -312,7 +312,7 @@ export function LeadPage() {
                     const contact = contacts.find((item) => item.id === opp.contactId) ?? contacts[0];
                     return (
                       <div key={opp.id}>
-                        <div className="rounded-lg border border-slate-200 p-3">
+                        <div className="rounded-lg border border-white/10 bg-[#2c2c2e] p-3">
                           <div className="flex items-start gap-2">
                             <Avatar name={contact?.name || lead.name} size={32} />
                             <div className="min-w-0">
@@ -405,7 +405,7 @@ export function LeadPage() {
             </button>
             <span className="text-[12px] text-slate-400">Get a snapshot of key details and activities</span>
           </div>
-          {summary && <p className="border-b border-slate-100 bg-slate-50 px-4 py-3 text-[13px] leading-6 text-slate-700">{summaryText}</p>}
+          {summary && <p className="border-b border-white/10 bg-[#1c1c1e] px-4 py-3 text-[13px] leading-6 text-white/80">{summaryText}</p>}
           <ActivityFeed leadId={lead.id} toolbar />
         </section>
       </div>
@@ -428,7 +428,7 @@ function Section({
   children?: ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-slate-200">
+    <section className="rounded-lg border border-white/10 bg-[#1c1c1e]">
       <div className="flex items-center justify-between px-3 py-2">
         <div className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-slate-500">
           {icon}

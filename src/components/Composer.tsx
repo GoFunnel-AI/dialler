@@ -34,7 +34,7 @@ function fromDate(value: string, hour = 17): string {
 }
 
 const labelCls = "mb-1 block text-[12px] font-medium text-slate-600";
-const inputCls = "w-full rounded-lg border border-slate-200 px-3 py-2 text-[13px] outline-none focus:border-blue-500";
+const inputCls = "w-full rounded-lg border border-white/10 bg-[#1c1c1e] px-3 py-2 text-[13px] text-[#f5f5f7] outline-none focus:border-[#0a84ff]";
 
 export function Composer({
   lead,
@@ -312,7 +312,7 @@ export function Composer({
           <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-100">
             Cancel
           </button>
-          <button type="submit" className="rounded-lg bg-blue-600 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-blue-700">
+          <button type="submit" className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#409cff]">
             {mode === "task" || mode === "opportunity" || mode === "note" ? "Save" : "Log"}
           </button>
         </div>

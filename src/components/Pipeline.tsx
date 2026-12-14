@@ -21,8 +21,8 @@ export function Pipeline() {
   const dragged = useRef(false);
 
   return (
-    <div className="flex h-full flex-col bg-[#f4f6f8]">
-      <div className="bg-white">
+    <div className="flex h-full flex-col bg-black">
+      <div className="bg-black">
         <PageHeader title="Opportunities" meta={String(state.opportunities.length)} />
         <p className="-mt-2 px-6 pb-3 text-[12px] text-slate-500">Drag a card to change its status. Values are example license amounts.</p>
       </div>
@@ -34,7 +34,7 @@ export function Pipeline() {
             return (
               <section
                 key={status}
-                className={`flex min-w-0 flex-col rounded-xl bg-slate-200/60 p-2 ${over === status ? "ring-2 ring-blue-400" : ""}`}
+                className={`flex min-w-0 flex-col rounded-xl bg-[#1c1c1e] p-2 ${over === status ? "ring-2 ring-[#0a84ff]" : ""}`}
                 onDragOver={(event) => {
                   event.preventDefault();
                   setOver(status);
@@ -83,7 +83,7 @@ export function Pipeline() {
                           if (dragged.current) return;
                           navigate(`/leads/${lead.id}?list=leads`);
                         }}
-                        className="cursor-grab rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm active:cursor-grabbing"
+                        className="cursor-grab rounded-lg border border-white/10 bg-[#2c2c2e] p-2.5 active:cursor-grabbing"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">

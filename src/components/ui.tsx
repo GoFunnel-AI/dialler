@@ -39,16 +39,16 @@ export function leadStatusClass(status: LeadStatus): string {
   if (status === "Qualified") return "bg-emerald-100 text-emerald-800";
   if (status === "Potential") return "bg-sky-100 text-sky-800";
   if (status === "Bad Fit") return "bg-rose-100 text-rose-800";
-  return "bg-slate-200 text-slate-700";
+  return "bg-[#3a3a3c] text-white/70";
 }
 
 export function oppChipClass(status: OppStatus): string {
-  if (status === "Demo Completed") return "bg-[#f5d90a] text-[#3f3200]";
+  if (status === "Demo Completed") return "bg-[#ffd60a] text-[#1c1c1e]";
   if (status === "Demo Booked") return "bg-sky-100 text-sky-800";
   if (status === "No Show") return "bg-rose-100 text-rose-700";
   if (status === "Won") return "bg-emerald-100 text-emerald-800";
-  if (status === "Lost") return "bg-rose-50 text-rose-700 ring-1 ring-rose-200";
-  return "bg-slate-200 text-slate-700";
+  if (status === "Lost") return "bg-rose-100 text-rose-700";
+  return "bg-[#3a3a3c] text-white/70";
 }
 
 export function OppChip({ status }: { status: OppStatus }) {
@@ -97,7 +97,7 @@ export function Menu({
     <div ref={ref} className={`relative ${className}`}>
       {children}
       {open && (
-        <div className={`absolute z-30 min-w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-lg ${menuClassName}`}>
+        <div className={`absolute z-30 min-w-44 rounded-lg border border-white/10 bg-[#2c2c2e] py-1 shadow-2xl ${menuClassName}`}>
           {menu}
         </div>
       )}
@@ -122,12 +122,12 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-[10vh]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[10vh] backdrop-blur-sm" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-lg rounded-xl bg-white shadow-xl"
+        className="w-full max-w-lg rounded-xl border border-white/10 bg-[#2c2c2e] shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
@@ -144,7 +144,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 
 export function PageHeader({ title, meta, dot }: { title: string; meta?: string; dot?: DotKind }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-6 py-4">
+    <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black px-6 py-4">
       {dot && <StatusDot kind={dot} />}
       <h1 className="text-[18px] font-semibold text-slate-900">{title}</h1>
       {meta && <span className="text-slate-400">{meta}</span>}
@@ -194,7 +194,7 @@ export function EditableText({
           setEditing(false);
         }
       }}
-      className="w-full rounded border border-blue-500 px-1.5 py-0.5 text-[13px] outline-none"
+      className="w-full rounded-md border border-[#0a84ff] bg-[#2c2c2e] px-1.5 py-0.5 text-[13px] text-[#f5f5f7] outline-none"
     />
   );
 }
@@ -237,4 +237,4 @@ export function EditableSelect({
 }
 
 export const actionBtn =
-  "inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50";
+  "inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#2c2c2e] px-2.5 py-1.5 text-[13px] font-medium text-[#f5f5f7] hover:bg-[#3a3a3c]";

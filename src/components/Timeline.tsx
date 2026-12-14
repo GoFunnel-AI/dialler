@@ -135,7 +135,7 @@ export function ActivityFeed({
                 value={q}
                 onChange={(event) => setQ(event.target.value)}
                 placeholder="Search keywords, people, and activities"
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[13px] outline-none focus:border-blue-500 focus:bg-white"
+                className="w-full rounded-lg border border-white/10 bg-[#2c2c2e] px-3 py-1.5 text-[13px] outline-none focus:border-[#0a84ff]"
               />
             </div>
           </div>
@@ -224,7 +224,7 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
   const latest = items[items.length - 1]!;
   const shown = items.length > 6 ? items.slice(-6) : items;
   return (
-    <article className={`rounded-xl border border-slate-200 px-3 py-3 ${highlight ? "flash-in" : ""}`}>
+    <article className={`rounded-xl border border-white/10 bg-[#1c1c1e] px-3 py-3 ${highlight ? "flash-in" : ""}`}>
       <div className="flex items-center gap-2">
         <MessageSquare size={16} className="shrink-0 text-teal-600" />
         <p className="min-w-0 flex-1 truncate font-medium text-slate-900">

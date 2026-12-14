@@ -47,19 +47,19 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-white">
+    <div className="flex h-full flex-col bg-black">
       <PageHeader title={list.title} meta={query ? `${rows.length} of ${list.leads.length}` : String(list.leads.length)} dot={view?.dot} />
       <div className="flex items-center justify-end border-b border-slate-100 px-6 py-2">
         <input
           value={q}
           onChange={(event) => setQ(event.target.value)}
           placeholder="Filter this list"
-          className="w-56 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[13px] outline-none focus:border-blue-500 focus:bg-white"
+          className="w-56 rounded-lg border border-white/10 bg-[#2c2c2e] px-3 py-1.5 text-[13px] outline-none focus:border-[#0a84ff]"
         />
       </div>
       <div className="thin-scroll min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-left">
-          <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <thead className="sticky top-0 z-10 bg-[#1c1c1e] text-[11px] font-semibold uppercase tracking-wide text-white/45">
             <tr>
               <Th label="Name" onClick={() => toggle("name")} />
               <Th label="Status" onClick={() => toggle("status")} />

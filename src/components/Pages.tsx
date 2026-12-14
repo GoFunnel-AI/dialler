@@ -14,7 +14,7 @@ export function ContactsPage() {
       <PageHeader title="Contacts" meta={String(rows.length)} />
       <div className="thin-scroll min-h-0 flex-1 overflow-auto">
         <table className="w-full text-left">
-          <thead className="sticky top-0 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <thead className="sticky top-0 bg-[#1c1c1e] text-[11px] font-semibold uppercase tracking-wide text-white/45">
             <tr>
               {["Name", "Title", "Lead", "Email", "Phone"].map((col) => (
                 <th key={col} className="px-4 py-2">
@@ -84,7 +84,7 @@ export function WorkflowsPage() {
         <p className="text-slate-600">These workflows are examples. They describe the motion. They don't send anything.</p>
         <div className="mt-4 grid gap-3">
           {WORKFLOWS.map((flow) => (
-            <article key={flow.name} className="rounded-xl border border-slate-200 p-4">
+            <article key={flow.name} className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-semibold text-slate-900">{flow.name}</h2>
                 <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Example</span>
@@ -135,17 +135,17 @@ export function SettingsPage() {
     <div className="h-full overflow-auto">
       <PageHeader title="Settings" />
       <div className="mx-auto max-w-xl space-y-4 px-6 py-6">
-        <section className="rounded-xl border border-slate-200 p-4">
+        <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Signed in as</h2>
           <p className="mt-1 text-slate-700">{CURRENT_USER}</p>
           <p className="text-[12px] text-slate-500">Sales Director · License & Scale</p>
         </section>
-        <section className="rounded-xl border border-slate-200 p-4">
+        <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Time</h2>
           <p className="mt-1 text-slate-700">US Eastern (America/New_York)</p>
           <p className="text-[12px] text-slate-500">Every clock time in this CRM is shown in that zone.</p>
         </section>
-        <section className="rounded-xl border border-slate-200 p-4">
+        <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Example data</h2>
           <p className="mt-1 text-slate-600">Edits stay in this browser. Reset puts the original example records back.</p>
           {!confirm ? (
@@ -155,7 +155,7 @@ export function SettingsPage() {
           ) : (
             <div className="mt-3 flex items-center gap-2">
               <span className="text-slate-700">Replace your edits with the original example data?</span>
-              <button type="button" onClick={() => { reset(); setConfirm(false); }} className="rounded-lg bg-slate-900 px-3 py-1.5 text-[13px] font-medium text-white">
+              <button type="button" onClick={() => { reset(); setConfirm(false); }} className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white">
                 Reset
               </button>
               <button type="button" onClick={() => setConfirm(false)} className="rounded-lg px-3 py-1.5 text-[13px] text-slate-600">

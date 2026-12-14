@@ -55,12 +55,12 @@ function cardsFor(stats: SetterStats, scale: number, people: number): Card[] {
 }
 
 function heatStyle(value: number, max: number): { background: string; color: string } {
-  if (!value || !max) return { background: "#f1f5f9", color: "#94a3b8" };
+  if (!value || !max) return { background: "#2c2c2e", color: "transparent" };
   const t = value / max;
-  if (t < 0.2) return { background: "#e0e7ff", color: "#312e81" };
-  if (t < 0.45) return { background: "#c7d2fe", color: "#312e81" };
-  if (t < 0.7) return { background: "#6366f1", color: "#fff" };
-  return { background: "#312e81", color: "#fff" };
+  if (t < 0.25) return { background: "#1c3d66", color: "#d6e8ff" };
+  if (t < 0.5) return { background: "#0a84ff", color: "#fff" };
+  if (t < 0.75) return { background: "#409cff", color: "#fff" };
+  return { background: "#64d2ff", color: "#041018" };
 }
 
 export function Reports() {
@@ -82,7 +82,7 @@ export function Reports() {
   const funnelMax = Math.max(1, ...funnel.map((stage) => stage[1]));
 
   return (
-    <div className="thin-scroll h-full overflow-auto bg-[#f4f6f8]">
+    <div className="thin-scroll h-full overflow-auto bg-black">
       <div className="mx-auto max-w-[1200px] px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -91,13 +91,13 @@ export function Reports() {
               {dash.label} · US Eastern · week starts Sunday
             </p>
           </div>
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+          <div className="inline-flex rounded-lg bg-[#2c2c2e] p-0.5">
             {RANGES.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setRange(item.id)}
-                className={`rounded-md px-3 py-1.5 text-[13px] font-medium ${range === item.id ? "bg-[#0c1322] text-white" : "text-slate-600 hover:bg-slate-50"}`}
+                className={`rounded-md px-3 py-1.5 text-[13px] font-medium ${range === item.id ? "bg-[#636366] text-white" : "text-white/60 hover:text-white"}`}
               >
                 {item.label}
               </button>
@@ -205,8 +205,8 @@ export function Reports() {
                         {step != null && <span className="ml-2 text-[12px] text-slate-400">{step}% of previous</span>}
                       </span>
                     </div>
-                    <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-                      <div className="h-full rounded-full bg-[#1e3a5f]" style={{ width: `${Math.max(4, (count / funnelMax) * 100)}%` }} />
+                    <div className="h-2.5 overflow-hidden rounded-full bg-[#2c2c2e]">
+                      <div className="h-full rounded-full bg-[#0a84ff]" style={{ width: `${Math.max(4, (count / funnelMax) * 100)}%` }} />
                     </div>
                   </li>
                 );

@@ -31,7 +31,7 @@ function BrandMark() {
 
 function navClass(active: boolean) {
   return `flex items-center gap-2.5 rounded-md px-2 py-1.5 ${
-    active ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+    active ? "bg-[#3a3a3c] text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
   }`;
 }
 
@@ -73,8 +73,8 @@ export function Shell() {
   const views = SMART_VIEWS.filter((view) => view.name.toLowerCase().includes(pinQuery.trim().toLowerCase()));
 
   return (
-    <div className="flex h-screen overflow-hidden bg-white text-[13px] text-slate-800">
-      <aside className="flex h-full w-[248px] shrink-0 flex-col bg-[#0c1322] text-[13px]">
+    <div className="flex h-screen overflow-hidden bg-black text-[13px] text-[#f5f5f7]">
+      <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-white/10 bg-[#1c1c1e] text-[13px]">
         <OrgSwitcher />
         <nav className="px-2 pt-1" aria-label="Main">
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Inbox" badge={unread} />
@@ -134,7 +134,7 @@ export function Shell() {
         </main>
       </div>
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#0c1322] px-4 py-2 text-[13px] text-white shadow-lg">
+        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-[#2c2c2e]/90 px-4 py-2 text-[13px] text-white shadow-lg backdrop-blur-xl">
           {toast}
         </div>
       )}
@@ -157,7 +157,7 @@ function SideLink({
 }) {
   return (
     <NavLink to={to} className={navClass(active)}>
-      <span className="text-slate-300">{icon}</span>
+      <span className="opacity-90">{icon}</span>
       <span className="truncate">{label}</span>
       {badge ? (
         <span className="ml-auto rounded-full bg-blue-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">{badge}</span>
@@ -289,7 +289,7 @@ function TopBar() {
   }
 
   return (
-    <header className="relative flex h-14 shrink-0 items-center justify-end gap-2 border-b border-slate-200 bg-white px-4">
+    <header className="relative flex h-14 shrink-0 items-center justify-end gap-2 border-b border-white/10 bg-black/80 px-4 backdrop-blur-xl">
       <form
         className="absolute left-1/2 w-[400px] -translate-x-1/2"
         onSubmit={(event) => {
@@ -310,13 +310,13 @@ function TopBar() {
             onFocus={() => setOpen(true)}
             placeholder="Search"
             aria-label="Search leads and contacts"
-            className="w-full rounded-full border border-transparent bg-slate-100 py-1.5 pl-9 pr-10 text-[13px] outline-none focus:border-slate-300 focus:bg-white"
+            className="w-full rounded-full border border-transparent bg-[#2c2c2e] py-1.5 pl-9 pr-10 text-[13px] text-[#f5f5f7] outline-none placeholder:text-white/30 focus:border-[#0a84ff]"
           />
-          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 text-[11px] text-slate-400">
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-[#3a3a3c] px-1.5 text-[11px] text-white/50">
             /
           </kbd>
           {open && q && (
-            <div className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-lg">
+            <div className="absolute left-0 right-0 top-full z-40 mt-2 overflow-hidden rounded-xl border border-white/10 bg-[#2c2c2e] text-left shadow-2xl">
               {leadHits.length === 0 && contactHits.length === 0 && <p className="px-3 py-3 text-slate-500">No matches.</p>}
               {leadHits.length > 0 && <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Leads</p>}
               {leadHits.map((lead) => (
