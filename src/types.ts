@@ -133,11 +133,12 @@ export interface ChatMessage {
 
 export interface Notification {
   id: string;
-  kind: "new-lead" | "fire-booking" | "system";
+  kind: "new-lead" | "fire-booking" | "system" | "money" | "fire";
   at: string;
   leadId?: string;
   title: string;
   body?: string;
+  amount?: number;
   dismissed?: boolean;
 }
 
