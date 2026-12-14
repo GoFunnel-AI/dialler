@@ -19,7 +19,7 @@ class AppError extends Component<{ children: ReactNode }, { error: Error | null 
     if (this.state.error) {
       return (
         <div className="p-8">
-          <h1 className="text-lg font-semibold">Something went wrong</h1>
+          <h1 className="text-lg font-semibold">Something Went Wrong</h1>
           <p className="mt-2 text-slate-600">{this.state.error.message}</p>
         </div>
       );

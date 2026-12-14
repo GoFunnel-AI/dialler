@@ -77,7 +77,7 @@ export function Shell() {
       <aside className="glass-pane flex h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-3xl text-[13px]">
         <OrgSwitcher />
         <nav className="px-2 pt-1" aria-label="Main">
-          <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Inbox" badge={unread} />
+          <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Text/Email Responses" badge={unread} />
           <SideLink to="/opportunities" active={active === "opportunities"} icon={<CircleDollarSign size={16} />} label="Opportunities" />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
           <SideLink to="/contacts" active={active === "contacts"} icon={<BookUser size={16} />} label="Contacts" />

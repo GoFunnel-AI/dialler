@@ -152,7 +152,7 @@ export function unreadCount(state: CrmState, now = new Date()): number {
 }
 
 export function getList(key: string, state: CrmState, now = new Date()): { title: string; leads: Lead[] } {
-  if (key === "inbox") return { title: "Inbox", leads: inboxLeads(state, now) };
+  if (key === "inbox") return { title: "Text/Email Responses", leads: inboxLeads(state, now) };
   if (key === "leads" || key === "") return { title: "Leads", leads: state.leads };
   if (key.startsWith("view:")) {
     const view = SMART_VIEWS.find((v) => v.id === key.slice(5));

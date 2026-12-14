@@ -122,7 +122,7 @@ export function Reports() {
         </div>
 
         <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <h2 className="border-b border-slate-100 px-4 py-3 text-[15px] font-semibold">Setter leaderboard</h2>
+          <h2 className="border-b border-slate-100 px-4 py-3 text-[15px] font-semibold">Setter Leaderboard</h2>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-left text-[13px]">
               <thead className="text-[11px] uppercase tracking-wide text-slate-500">

@@ -70,10 +70,10 @@ export function ConversationsPage() {
 }
 
 const WORKFLOWS = [
-  { name: "Speed to lead", trigger: "Lead is created", action: "Text the setter and keep the lead in 01. Speed To Lead." },
-  { name: "No-show recovery", trigger: "Opportunity is marked No Show", action: "Create a follow-up task and draft an SMS." },
-  { name: "Lead magnet nurture", trigger: "Lead magnet opt-in", action: "Send the BizOps checklist email." },
-  { name: "Neglected deal nudge", trigger: "No activity for 5 days on an open demo", action: "Notify the owner." },
+  { name: "Speed To Lead", trigger: "Lead is created", action: "Text the setter and keep the lead in 01. Speed To Lead." },
+  { name: "No-Show Recovery", trigger: "Opportunity is marked No Show", action: "Create a follow-up task and draft an SMS." },
+  { name: "Lead Magnet Nurture", trigger: "Lead magnet opt-in", action: "Send the BizOps checklist email." },
+  { name: "Neglected Deal Nudge", trigger: "No activity for 5 days on an open demo", action: "Notify the owner." },
 ];
 
 export function WorkflowsPage() {
@@ -109,7 +109,7 @@ export function AllViewsPage() {
   const { state } = useCrm();
   return (
     <div className="h-full overflow-auto">
-      <PageHeader title="Smart views" meta={String(SMART_VIEWS.length)} />
+      <PageHeader title="Smart Views" meta={String(SMART_VIEWS.length)} />
       <ul className="mx-auto max-w-2xl divide-y divide-slate-100 px-6">
         {SMART_VIEWS.map((view) => {
           const count = leadsInView(view, state).length;
@@ -136,7 +136,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" />
       <div className="mx-auto max-w-xl space-y-4 px-6 py-6">
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-          <h2 className="font-semibold">Signed in as</h2>
+          <h2 className="font-semibold">Signed In As</h2>
           <p className="mt-1 text-slate-700">{CURRENT_USER}</p>
           <p className="text-[12px] text-slate-500">Sales Director · License & Scale</p>
         </section>
@@ -146,7 +146,7 @@ export function SettingsPage() {
           <p className="text-[12px] text-slate-500">Every clock time in this CRM is shown in that zone.</p>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-          <h2 className="font-semibold">Example data</h2>
+          <h2 className="font-semibold">Example Data</h2>
           <p className="mt-1 text-slate-600">Edits stay in this browser. Reset puts the original example records back.</p>
           {!confirm ? (
             <button type="button" onClick={() => setConfirm(true)} className="mt-3 rounded-lg border border-slate-300 px-3 py-1.5 text-[13px] font-medium">
@@ -177,7 +177,7 @@ export function HelpPage() {
         <p>
           License & Scale CRM is a placeholder workspace for Raff Talbot. The people, campaigns, and timelines are example data. Nothing here is a live customer record.
         </p>
-        <p>Open a lead from Inbox, Leads, or a pinned smart view. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
+        <p>Open a lead from Text/Email Responses, Leads, or a pinned smart view. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
         <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost.</p>
         <p>Reports is the Setter Power Dialing view: dials, connects, pickup, conversations over 2 minutes, sets, set rate, show rate, speed to lead, talk time, and dials per hour. Today, week to date, and month to date are US Eastern. Green is on target, amber is within 20%, red is behind.</p>
         <p>Press / to jump to search.</p>
