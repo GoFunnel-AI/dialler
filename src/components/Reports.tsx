@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   formatPct,
   formatSpeed,
@@ -8,7 +8,9 @@ import {
   type Pace,
 } from "../lib/format";
 import { SETTER_TARGET, buildDashboard, scaledTarget, type RangeKey, type SetterStats } from "../lib/metrics";
-import { useCrm } from "../state/CrmContext";
+import { DPL_TARGET_HIGH, DPL_TARGET_LOW, useCrm } from "../state/CrmContext";
+import { SETTERS } from "../data/seed";
+import { Avatar } from "./ui";
 
 const RANGES: { id: RangeKey; label: string }[] = [
   { id: "today", label: "Today" },
@@ -63,6 +65,14 @@ function heatStyle(value: number, max: number): { background: string; color: str
   return { background: "#64d2ff", color: "#041018" };
 }
 
+interface SetterExtras {
+  outbound: number;
+  triage: number;
+  dpl: number;
+  hoursWorked: number;
+  points: number;
+}
+
 export function Reports() {
   const { state } = useCrm();
   const [range, setRange] = useState<RangeKey>("today");
@@ -71,6 +81,56 @@ export function Reports() {
   const cards = cardsFor(dash.team, dash.scale, 5);
   const one = scaledTarget(dash.scale, 1);
   const todayName = partsET(now).weekday;
+
+  const extras = useMemo<Record<string, SetterExtras>>(() => {
+    const todayCivil = partsET(now);
+    const dayKey = (iso: string) => {
+      const p = partsET(new Date(iso));
+      return `${p.y}-${p.m}-${p.d}`;
+    };
+    const today = `${todayCivil.y}-${todayCivil.m}-${todayCivil.d}`;
+    const out: Record<string, SetterExtras> = {};
+    for (const setter of SETTERS) {
+      const calls = state.activities.filter(
+        (activity) => activity.kind === "call" && activity.user === setter && dayKey(activity.at) === today,
+      );
+      const outbound = calls.filter((activity) => activity.mode !== "triage").length;
+      const triage = calls.filter((activity) => activity.mode === "triage").length;
+      const uniqueLeads = new Set(calls.map((c) => c.leadId)).size;
+      const dpl = uniqueLeads === 0 ? 0 : calls.length / uniqueLeads;
+      const hoursSet = new Set(calls.map((c) => partsET(new Date(c.at)).hour));
+      const hoursWorked = hoursSet.size;
+      out[setter] = {
+        outbound,
+        triage,
+        dpl,
+        hoursWorked,
+        points: state.session.points[setter] ?? 0,
+      };
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.activities, state.session.points]);
+
+  const teamDpl = (() => {
+    const todayCivil = partsET(now);
+    const today = `${todayCivil.y}-${todayCivil.m}-${todayCivil.d}`;
+    const calls = state.activities.filter((activity) => {
+      if (activity.kind !== "call") return false;
+      const p = partsET(new Date(activity.at));
+      return `${p.y}-${p.m}-${p.d}` === today;
+    });
+    const uniqueLeads = new Set(calls.map((c) => c.leadId)).size;
+    return uniqueLeads === 0 ? 0 : calls.length / uniqueLeads;
+  })();
+  const dplPace: Pace =
+    teamDpl === 0
+      ? "neutral"
+      : teamDpl > DPL_TARGET_HIGH
+        ? "red"
+        : teamDpl < DPL_TARGET_LOW
+          ? "amber"
+          : "green";
 
   const funnel = [
     ["Leads", dash.funnel.leads],
@@ -121,13 +181,42 @@ export function Reports() {
           ))}
         </div>
 
+        <article
+          title="Dials per lead. Target band keeps pickup rate up and blocks power dialing."
+          className="mt-3 flex flex-wrap items-baseline gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3"
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">DPL · Today</span>
+          <span className={`text-[26px] font-semibold tabular-nums leading-none ${paceClass(dplPace)}`}>
+            {teamDpl.toFixed(1)}
+          </span>
+          <span className="text-[12px] text-slate-500">Target {DPL_TARGET_LOW.toFixed(1)}–{DPL_TARGET_HIGH.toFixed(1)} dials per lead</span>
+          <span className="ml-auto text-[11px] text-slate-500">
+            Fixes low pickup from power dialing. A dial past the band is blocked for 5 min; send the Whisperflow text instead.
+          </span>
+        </article>
+
         <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
           <h2 className="border-b border-slate-100 px-4 py-3 text-[15px] font-semibold">Setter Leaderboard</h2>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left text-[13px]">
+            <table className="w-full min-w-[1040px] text-left text-[13px]">
               <thead className="text-[11px] uppercase tracking-wide text-slate-500">
                 <tr>
-                  {["Setter", "Dials", "Connects", "Pickup", ">2 min", "Sets", "Set rate", "Show rate", "Speed", "Talk", "Dials/hr"].map((col) => (
+                  {[
+                    "Setter",
+                    "Points",
+                    "Outbound",
+                    "Triage",
+                    "Connects",
+                    "Pickup",
+                    ">2 min",
+                    "Sets",
+                    "DPL",
+                    "Set rate",
+                    "Show rate",
+                    "Hours",
+                    "Speed",
+                    "Talk",
+                  ].map((col) => (
                     <th key={col} className="px-3 py-2 font-semibold">
                       {col}
                     </th>
@@ -135,23 +224,43 @@ export function Reports() {
                 </tr>
               </thead>
               <tbody>
-                {dash.setters.map((row, index) => (
-                  <tr key={row.setter} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-medium text-slate-900">
-                      {index + 1}. {row.setter}
-                    </td>
-                    <Num n={row.dials} target={one.dials} text={String(row.dials)} />
-                    <Num n={row.connects} target={one.connects} text={String(row.connects)} />
-                    <Num n={row.pickupPct} target={one.pickupPct} text={formatPct(row.pickupPct)} />
-                    <Num n={row.convos} target={one.convos} text={String(row.convos)} />
-                    <Num n={row.sets} target={one.sets} text={String(row.sets)} />
-                    <Num n={row.setRatePct} target={one.setRatePct} text={formatPct(row.setRatePct)} />
-                    <Num n={row.showRatePct} target={one.showRatePct} text={formatPct(row.showRatePct)} />
-                    <Num n={row.speedMin} target={one.speedMin} lower text={formatSpeed(row.speedMin)} />
-                    <Num n={row.talkSec} target={one.talkSec} text={formatTalk(row.talkSec)} />
-                    <Num n={row.dialsPerHour} target={one.dialsPerHour} text={row.dialsPerHour == null ? "—" : row.dialsPerHour.toFixed(1)} />
-                  </tr>
-                ))}
+                {dash.setters.map((row, index) => {
+                  const extra = extras[row.setter] ?? { outbound: 0, triage: 0, dpl: 0, hoursWorked: 0, points: 0 };
+                  const dplPaceRow: Pace =
+                    extra.dpl === 0
+                      ? "neutral"
+                      : extra.dpl > DPL_TARGET_HIGH
+                        ? "red"
+                        : extra.dpl < DPL_TARGET_LOW
+                          ? "amber"
+                          : "green";
+                  return (
+                    <tr key={row.setter} className="border-t border-slate-100">
+                      <td className="px-3 py-2 font-medium text-slate-900">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="text-slate-500">{index + 1}.</span>
+                          <Avatar name={row.setter} size={20} />
+                          {row.setter}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 tabular-nums font-semibold text-amber-600">{extra.points}</td>
+                      <Num n={extra.outbound} target={one.dials * 0.7} text={String(extra.outbound)} />
+                      <Num n={extra.triage} target={one.dials * 0.3} text={String(extra.triage)} />
+                      <Num n={row.connects} target={one.connects} text={String(row.connects)} />
+                      <Num n={row.pickupPct} target={one.pickupPct} text={formatPct(row.pickupPct)} />
+                      <Num n={row.convos} target={one.convos} text={String(row.convos)} />
+                      <Num n={row.sets} target={one.sets} text={String(row.sets)} />
+                      <td className={`px-3 py-2 tabular-nums font-medium ${paceClass(dplPaceRow)}`}>
+                        {extra.dpl.toFixed(1)}
+                      </td>
+                      <Num n={row.setRatePct} target={one.setRatePct} text={formatPct(row.setRatePct)} />
+                      <Num n={row.showRatePct} target={one.showRatePct} text={formatPct(row.showRatePct)} />
+                      <td className="px-3 py-2 tabular-nums text-slate-700">{extra.hoursWorked}h</td>
+                      <Num n={row.speedMin} target={one.speedMin} lower text={formatSpeed(row.speedMin)} />
+                      <Num n={row.talkSec} target={one.talkSec} text={formatTalk(row.talkSec)} />
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

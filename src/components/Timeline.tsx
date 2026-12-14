@@ -307,6 +307,21 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <p className="truncate font-medium text-slate-900">{title}</p>
+          {activity.kind === "call" && activity.mode && (
+            <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 text-[10px] uppercase tracking-wide text-slate-400">
+              {activity.mode}
+            </span>
+          )}
+          {activity.syncedFrom && (
+            <span className="shrink-0 rounded-full bg-sky-100 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-sky-800">
+              synced · {activity.syncedFrom}
+            </span>
+          )}
+          {activity.fromMole && (
+            <span className="shrink-0 rounded-full bg-amber-50 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+              +5 pts
+            </span>
+          )}
           {activity.kind === "call" && preview && <span className="shrink-0 text-slate-500">· {preview}</span>}
         </div>
         {activity.kind !== "call" && preview && <p className="truncate text-slate-500">{preview}</p>}

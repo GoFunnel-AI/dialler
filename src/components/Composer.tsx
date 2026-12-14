@@ -3,7 +3,7 @@ import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { partsET, shiftCivil, zonedETISO } from "../lib/format";
 import type { Activity, Lead, OppStatus } from "../types";
 import { OPP_STATUSES } from "../types";
-import { useCrm } from "../state/CrmContext";
+import { COOLDOWN_SECONDS, TEMPLATE_WHISPERFLOW, useCrm } from "../state/CrmContext";
 import { Modal } from "./ui";
 
 export type ComposerMode = "call" | "sms" | "email" | "note" | "meeting" | "task" | "opportunity";
@@ -47,14 +47,15 @@ export function Composer({
   noteOppId?: string | null;
   onClose: () => void;
 }) {
-  const { state, addActivity, addTask, addOpportunity, updateOpportunity, updateLead, flash } = useCrm();
+  const { state, addActivity, addTask, addOpportunity, updateOpportunity, updateLead, flash, cooldownRemaining, sendWhisperflow, logDial, touchDial } = useCrm();
   const contact = state.contacts.find((item) => item.leadId === lead.id);
-  const [user, setUser] = useState(CURRENT_USER);
+  const me = state.session.signedInAs ?? CURRENT_USER;
+  const [user, setUser] = useState(me);
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState<NonNullable<Activity["outcome"]>>("attempted");
   const [minutes, setMinutes] = useState(0);
   const [seconds, setSeconds] = useState(0);
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(mode === "sms" ? TEMPLATE_WHISPERFLOW(me.split(" ")[0] ?? me) : "");
   const [subject, setSubject] = useState("");
   const [when, setWhen] = useState(tomorrowInput());
   const [due, setDue] = useState(todayInput());
@@ -62,6 +63,8 @@ export function Composer({
   const [status, setStatus] = useState<OppStatus>("Demo Booked");
   const [confidence, setConfidence] = useState(40);
   const [value, setValue] = useState(18000);
+  const cooldown = cooldownRemaining(lead.id);
+  const callBlocked = mode === "call" && cooldown > 0;
 
   function chooseOutcome(next: NonNullable<Activity["outcome"]>) {
     setOutcome(next);
@@ -81,17 +84,22 @@ export function Composer({
     event.preventDefault();
     const at = new Date().toISOString();
     if (mode === "call") {
-      addActivity({
-        leadId: lead.id,
-        contactId: contact?.id ?? "",
-        kind: "call",
-        at,
-        user,
-        direction: "outbound",
-        outcome,
-        durationSec: minutes * 60 + seconds,
-        body: body.trim() || undefined,
-      });
+      const result = logDial({ leadId: lead.id, outcome, durationSec: minutes * 60 + seconds });
+      if (!result.ok) {
+        setError(result.reason ?? "Call blocked.");
+        return;
+      }
+      if (body.trim()) {
+        addActivity({
+          leadId: lead.id,
+          contactId: contact?.id ?? "",
+          kind: "note",
+          at,
+          user,
+          body: body.trim(),
+        });
+      }
+      touchDial();
       flash("Call logged");
       onClose();
       return;
@@ -106,6 +114,7 @@ export function Composer({
         user,
         direction: "outbound",
         body: body.trim(),
+        syncedFrom: "twilio",
       });
       flash("SMS logged");
       onClose();
@@ -225,6 +234,25 @@ export function Composer({
             </select>
           </label>
         )}
+        {mode === "call" && callBlocked && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-800">
+            <p className="font-semibold">Cooldown active</p>
+            <p>
+              A dial to this lead was just logged. The next dial opens in {cooldown}s (of {COOLDOWN_SECONDS}s). Send the
+              Whisperflow text instead.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                sendWhisperflow(lead.id);
+                onClose();
+              }}
+              className="mt-2 rounded-full bg-[#0a84ff] px-3 py-1 text-[12px] font-semibold text-white"
+            >
+              Send Whisperflow text
+            </button>
+          </div>
+        )}
         {mode === "call" && (
           <>
             <div className="grid grid-cols-3 gap-2">
@@ -312,7 +340,11 @@ export function Composer({
           <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-100">
             Cancel
           </button>
-          <button type="submit" className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#409cff]">
+          <button
+            type="submit"
+            disabled={callBlocked}
+            className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#409cff] disabled:opacity-40"
+          >
             {mode === "task" || mode === "opportunity" || mode === "note" ? "Save" : "Log"}
           </button>
         </div>

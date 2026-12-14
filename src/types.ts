@@ -80,6 +80,10 @@ export interface Opportunity {
   note: string;
   setAt: string;
   demoAt: string;
+  /** False for direct bookings that haven't been confirmed by the setter. */
+  confirmed?: boolean;
+  /** How the booking came in. `direct` are the ones that live on the Unbooked calendar until confirmed. */
+  bookedVia?: "setter" | "direct" | "calendly";
 }
 
 export interface Task {
@@ -93,6 +97,8 @@ export interface Task {
 }
 
 export type ActivityKind = "sms" | "email" | "call" | "task" | "note" | "meeting" | "status";
+
+export type CallMode = "outbound" | "triage";
 
 export interface Activity {
   id: string;
@@ -108,6 +114,41 @@ export interface Activity {
   outcome?: "attempted" | "answered" | "voicemail";
   durationSec?: number;
   title?: string;
+  /** Call activities split on mode. Triage = fresh inbound (<= 48h). Outbound = older. */
+  mode?: CallMode;
+  /** True when the dial was started by clicking a mole in the gamified dialer. */
+  fromMole?: boolean;
+  /** Flag for emails/texts sent through the synced external provider (mock in this build). */
+  syncedFrom?: "gmail" | "twilio" | "helpscout";
+  /** Points awarded for this action, only set on calls started from a mole. */
+  points?: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  at: string;
+  user: string;
+  body: string;
+}
+
+export interface Notification {
+  id: string;
+  kind: "new-lead" | "fire-booking" | "system";
+  at: string;
+  leadId?: string;
+  title: string;
+  body?: string;
+  dismissed?: boolean;
+}
+
+export interface SessionState {
+  signedInAs: string | null;
+  email: string | null;
+  sessionStart: string | null;
+  lastDialAt: string | null;
+  points: Record<string, number>;
+  cooldowns: Record<string, string>;
+  claimQueue: string[];
 }
 
 export interface CrmState {
@@ -119,6 +160,9 @@ export interface CrmState {
   opportunities: Opportunity[];
   tasks: Task[];
   activities: Activity[];
+  chat: ChatMessage[];
+  notifications: Notification[];
+  session: SessionState;
 }
 
-export const CRM_VERSION = 1;
+export const CRM_VERSION = 2;

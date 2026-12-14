@@ -5,11 +5,14 @@ import {
   BarChart3,
   BookUser,
   Calendar,
+  CalendarRange,
   ChevronDown,
   CircleDollarSign,
   CircleHelp,
   GitBranch,
+  Hammer,
   Inbox,
+  LogOut,
   MessagesSquare,
   Search,
   Settings,
@@ -20,6 +23,9 @@ import { formatRowWhen } from "../lib/format";
 import { SMART_VIEWS, unreadCount, type DotKind } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
 import { Avatar, Menu, MenuItem, StatusDot } from "./ui";
+import { Notifications } from "./Notifications";
+import { ChatPanel } from "./ChatPanel";
+import { Ticker } from "./Ticker";
 
 function BrandMark() {
   return (
@@ -43,29 +49,33 @@ export function Shell() {
   const active =
     list ||
     (pathname.startsWith("/views/") ? `view:${pathname.split("/")[2] ?? ""}` : "") ||
-    (pathname === "/inbox"
-      ? "inbox"
-      : pathname === "/leads"
-        ? "leads"
-        : pathname === "/opportunities"
-          ? "opportunities"
-          : pathname === "/contacts"
-            ? "contacts"
-            : pathname === "/activities"
-              ? "activities"
-              : pathname === "/conversations"
-                ? "conversations"
-                : pathname === "/workflows"
-                  ? "workflows"
-                  : pathname === "/reports"
-                    ? "reports"
-                    : pathname === "/settings"
-                      ? "settings"
-                      : pathname === "/help"
-                        ? "help"
-                        : pathname === "/views"
-                          ? "views"
-                          : "");
+    (pathname === "/dialer"
+      ? "dialer"
+      : pathname === "/calendar"
+        ? "calendar"
+        : pathname === "/inbox"
+          ? "inbox"
+          : pathname === "/leads"
+            ? "leads"
+            : pathname === "/opportunities"
+              ? "opportunities"
+              : pathname === "/contacts"
+                ? "contacts"
+                : pathname === "/activities"
+                  ? "activities"
+                  : pathname === "/conversations"
+                    ? "conversations"
+                    : pathname === "/workflows"
+                      ? "workflows"
+                      : pathname === "/reports"
+                        ? "reports"
+                        : pathname === "/settings"
+                          ? "settings"
+                          : pathname === "/help"
+                            ? "help"
+                            : pathname === "/views"
+                              ? "views"
+                              : "");
 
   const unread = unreadCount(state);
   const [pinQuery, setPinQuery] = useState("");
@@ -80,6 +90,8 @@ export function Shell() {
       <aside className="glass-pane flex h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-3xl text-[13px]">
         <OrgSwitcher />
         <nav className="px-2 pt-1" aria-label="Main">
+          <SideLink to="/dialer" active={active === "dialer"} icon={<Hammer size={16} />} label="Dialer" />
+          <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Text/Email Responses" badge={unread} />
           <SideLink to="/opportunities" active={active === "opportunities"} icon={<CircleDollarSign size={16} />} label="Opportunities" />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
@@ -146,9 +158,12 @@ export function Shell() {
         <main className="glass-pane relative min-h-0 flex-1 overflow-hidden rounded-3xl">
           <Outlet />
         </main>
+        <Ticker />
       </div>
+      <Notifications />
+      <ChatPanel />
       {toast && (
-        <div className="glass-pane fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[13px] text-white">
+        <div className="glass-pane fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[13px] text-white">
           {toast}
         </div>
       )}
@@ -207,8 +222,11 @@ function OrgSwitcher() {
 }
 
 function UserMenu({ onReset }: { onReset: () => void }) {
+  const { state, signOut } = useCrm();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  const name = state.session.signedInAs ?? CURRENT_USER;
+  const email = state.session.email ?? `${name.split(" ")[0]?.toLowerCase()}@licenseandscale.com`;
   return (
     <Menu
       open={open}
@@ -218,8 +236,8 @@ function UserMenu({ onReset }: { onReset: () => void }) {
       menu={
         <>
           <div className="px-3 py-2">
-            <div className="font-medium text-slate-900">{CURRENT_USER}</div>
-            <div className="text-[12px] text-slate-500">Sales Director</div>
+            <div className="font-medium text-slate-900">{name}</div>
+            <div className="text-[12px] text-slate-500">{email}</div>
           </div>
           <MenuItem
             onClick={() => {
@@ -237,12 +255,20 @@ function UserMenu({ onReset }: { onReset: () => void }) {
           >
             Reset example data
           </MenuItem>
+          <MenuItem
+            onClick={() => {
+              setOpen(false);
+              signOut();
+            }}
+          >
+            <span className="inline-flex items-center gap-2"><LogOut size={12} /> Sign out</span>
+          </MenuItem>
         </>
       }
     >
       <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-white/5">
-        <Avatar name={CURRENT_USER} size={26} />
-        <span className="min-w-0 flex-1 truncate font-medium text-white">{CURRENT_USER}</span>
+        <Avatar name={name} size={26} />
+        <span className="min-w-0 flex-1 truncate font-medium text-white">{name}</span>
         <ChevronDown size={14} className="text-slate-400" />
       </button>
     </Menu>

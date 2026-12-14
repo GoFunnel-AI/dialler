@@ -23,6 +23,7 @@ import {
   type LeadStatus,
   type Opportunity,
   type OppStatus,
+  type SessionState,
   type Source,
   type Task,
 } from "../types";
@@ -1088,6 +1089,79 @@ export function createSeed(now = new Date()): CrmState {
     raff += 1;
   }
 
+  // Tag every call activity with outbound vs triage based on how fresh the lead was at dial time.
+  const leadCreatedAt = new Map(leads.map((l) => [l.id, new Date(l.createdAt).getTime()]));
+  for (const activity of activities) {
+    if (activity.kind !== "call") continue;
+    const createdMs = leadCreatedAt.get(activity.leadId) ?? 0;
+    const ageHours = (new Date(activity.at).getTime() - createdMs) / 3600_000;
+    activity.mode = ageHours <= 48 ? "triage" : "outbound";
+  }
+
+  // Default every existing opportunity to "confirmed via setter" so only new direct bookings are unbooked.
+  for (const opp of opportunities) {
+    opp.confirmed = true;
+    opp.bookedVia = "setter";
+  }
+  // Seed a handful of unconfirmed direct bookings: one is on the morning of today (fire glow),
+  // the others sit further out so the Unbooked calendar isn't empty.
+  const directCandidates = leads.filter((l) => !used.has(l.id) && l.status !== "Bad Fit" && l.status !== "Unqualified").slice(0, 4);
+  const directSpecs: { offset: number; hour: number; minute: number }[] = [
+    { offset: 0, hour: 15, minute: 0 },
+    { offset: 0, hour: 16, minute: 30 },
+    { offset: -1, hour: 10, minute: 0 },
+    { offset: -3, hour: 14, minute: 0 },
+  ];
+  directCandidates.forEach((lead, idx) => {
+    const spec = directSpecs[idx] ?? directSpecs[0]!;
+    const contact = primaryContact(lead.id);
+    const setAt = new Date(clock.getTime() - (2 + idx) * 3600_000).toISOString();
+    const demoAt = atOffset(clock, spec.offset, spec.hour, spec.minute);
+    opportunities.push({
+      id: id(++nOpp, "opp"),
+      leadId: lead.id,
+      contactId: contact.id,
+      status: "Demo Booked",
+      confidence: 35,
+      value: 18000,
+      note: "Booked directly from the landing page; needs setter confirmation.",
+      setAt,
+      demoAt,
+      confirmed: false,
+      bookedVia: "direct",
+    });
+  });
+
+  // A short seed of claim notifications so the top-right queue is populated on first load.
+  const freshClaimLeads = [...leads]
+    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+    .slice(0, 3);
+  const notifications = freshClaimLeads.map<import("../types").Notification>((lead, i) => ({
+    id: id(++nAct, "ntf"),
+    kind: "new-lead",
+    at: new Date(clock.getTime() - (i + 1) * 60_000).toISOString(),
+    leadId: lead.id,
+    title: `New lead: ${lead.name}`,
+    body: `${lead.source} · ${lead.serviceInterested}`,
+  }));
+
+  // Starter team chat so the side panel isn't empty.
+  const chat: import("../types").ChatMessage[] = [
+    { id: id(++nAct, "chat"), at: new Date(clock.getTime() - 40 * 60_000).toISOString(), user: "Natalie Borovska", body: "Fresh Meta drop is live, triage coming in hot." },
+    { id: id(++nAct, "chat"), at: new Date(clock.getTime() - 22 * 60_000).toISOString(), user: "James Boon", body: "Just set one off the organic page. Owner was warm from the VSL." },
+    { id: id(++nAct, "chat"), at: new Date(clock.getTime() - 9 * 60_000).toISOString(), user: "Hamza", body: "Who's picking up the direct booking at 3pm ET? Unbooked list has it." },
+  ];
+
+  const session: SessionState = {
+    signedInAs: null,
+    email: null,
+    sessionStart: null,
+    lastDialAt: null,
+    points: { "James Boon": 45, "Natalie Borovska": 30, "Junior Samuels": 10, "David Pedzai": 20, Hamza: 35 },
+    cooldowns: {},
+    claimQueue: freshClaimLeads.map((l) => l.id),
+  };
+
   return {
     version: CRM_VERSION,
     anchor: anchorToday(clock),
@@ -1096,5 +1170,8 @@ export function createSeed(now = new Date()): CrmState {
     opportunities,
     tasks,
     activities,
+    chat,
+    notifications,
+    session,
   };
 }
