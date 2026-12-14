@@ -73,8 +73,8 @@ export function Shell() {
   const views = SMART_VIEWS.filter((view) => view.name.toLowerCase().includes(pinQuery.trim().toLowerCase()));
 
   return (
-    <div className="flex h-screen overflow-hidden bg-black text-[13px] text-[#f5f5f7]">
-      <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-white/10 bg-[#1c1c1e] text-[13px]">
+    <div className="flex h-screen gap-3 overflow-hidden p-3 text-[13px] text-[#f5f5f7]">
+      <aside className="glass-pane flex h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-3xl text-[13px]">
         <OrgSwitcher />
         <nav className="px-2 pt-1" aria-label="Main">
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Inbox" badge={unread} />
@@ -127,14 +127,14 @@ export function Shell() {
           <UserMenu onReset={reset} />
         </div>
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         <TopBar />
-        <main className="min-h-0 flex-1 overflow-hidden">
+        <main className="glass-pane relative min-h-0 flex-1 overflow-hidden rounded-3xl">
           <Outlet />
         </main>
       </div>
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-[#2c2c2e]/90 px-4 py-2 text-[13px] text-white shadow-lg backdrop-blur-xl">
+        <div className="glass-pane fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[13px] text-white">
           {toast}
         </div>
       )}
@@ -289,7 +289,7 @@ function TopBar() {
   }
 
   return (
-    <header className="relative flex h-14 shrink-0 items-center justify-end gap-2 border-b border-white/10 bg-black/80 px-4 backdrop-blur-xl">
+    <header className="glass-pane relative flex h-14 shrink-0 items-center justify-end gap-2 rounded-3xl px-4">
       <form
         className="absolute left-1/2 w-[400px] -translate-x-1/2"
         onSubmit={(event) => {

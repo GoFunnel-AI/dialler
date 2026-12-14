@@ -97,7 +97,7 @@ export function Menu({
     <div ref={ref} className={`relative ${className}`}>
       {children}
       {open && (
-        <div className={`absolute z-30 min-w-44 rounded-lg border border-white/10 bg-[#2c2c2e] py-1 shadow-2xl ${menuClassName}`}>
+        <div className={`glass-pane absolute z-30 min-w-44 rounded-2xl py-1 ${menuClassName}`}>
           {menu}
         </div>
       )}
@@ -127,7 +127,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-lg rounded-xl border border-white/10 bg-[#2c2c2e] shadow-2xl"
+        className="glass-pane w-full max-w-lg rounded-3xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
@@ -237,4 +237,4 @@ export function EditableSelect({
 }
 
 export const actionBtn =
-  "inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#2c2c2e] px-2.5 py-1.5 text-[13px] font-medium text-[#f5f5f7] hover:bg-[#3a3a3c]";
+  "pill-button inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-[#f5f5f7]";
