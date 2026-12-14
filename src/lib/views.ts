@@ -3,15 +3,34 @@ import { civilInET } from "./format";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
-export type ViewGroup = "setter" | "pinned";
+export type ViewGroup = "setter" | "speed" | "nurture" | "working" | "webinar" | "revival" | "rga";
+export type SortDir = "asc" | "desc";
+export type SortBy = "name" | "created" | "demo" | "last";
 
 export interface SmartView {
   id: string;
   name: string;
   dot: DotKind;
-  group?: ViewGroup;
-  match: (lead: Lead, state: CrmState, now: Date) => boolean;
+  group: ViewGroup;
+  sortBy?: SortBy;
+  sortDir?: SortDir;
+  match: (lead: Lead, state: CrmState, now: Date, me: string) => boolean;
 }
+
+export interface SmartGroup {
+  id: ViewGroup;
+  label: string;
+}
+
+export const GROUPS: SmartGroup[] = [
+  { id: "setter", label: "Setter Views" },
+  { id: "speed", label: "Speed To Lead" },
+  { id: "nurture", label: "My Callback / Nurture" },
+  { id: "working", label: "Working Lists" },
+  { id: "webinar", label: "Webinar Intensive" },
+  { id: "revival", label: "Revival" },
+  { id: "rga", label: "RGA · Signed Clients" },
+];
 
 function sameETCivilDay(iso: string, now: Date): boolean {
   const target = civilInET(new Date(iso));
@@ -36,17 +55,28 @@ export function primaryOpp(leadId: string, opportunities: Opportunity[]): Opport
     .sort((a, b) => +new Date(b.setAt) - +new Date(a.setAt))[0];
 }
 
-function hasPhone(lead: Lead, state: CrmState): boolean {
-  return state.contacts.some((c) => c.leadId === lead.id && c.phone.trim().length > 0);
+function leadOpps(leadId: string, state: CrmState): Opportunity[] {
+  return state.opportunities.filter((o) => o.leadId === leadId);
 }
 
-function leadOpps(lead: Lead, state: CrmState): Opportunity[] {
-  return state.opportunities.filter((o) => o.leadId === lead.id);
+function hasCallBy(leadId: string, state: CrmState): boolean {
+  return state.activities.some((a) => a.leadId === leadId && a.kind === "call");
 }
 
 function hoursSince(iso: string, now: Date): number {
   return (now.getTime() - new Date(iso).getTime()) / 3600_000;
 }
+
+const PAID_SOURCES = new Set(["facebook", "instagram", "youtube"]);
+const ORGANIC_OR_PAID = new Set([...PAID_SOURCES, "organic"]);
+
+const RGA_CLOSERS: { id: string; name: string }[] = [
+  { id: "rga-harry-mundi", name: "Harry Mundi" },
+  { id: "rga-orlando-ncube", name: "Orlando Ncube" },
+  { id: "rga-peter-bennett", name: "Peter Bennett" },
+  { id: "rga-daniel-graham", name: "Daniel Graham" },
+  { id: "rga-kur-arob", name: "Kur Arob" },
+];
 
 export const SMART_VIEWS: SmartView[] = [
   {
@@ -54,103 +84,282 @@ export const SMART_VIEWS: SmartView[] = [
     name: "Today's Sets",
     dot: "green",
     group: "setter",
-    match: (lead, state, now) =>
-      leadOpps(lead, state).some((opp) => sameETCivilDay(opp.setAt, now)),
+    sortBy: "demo",
+    sortDir: "asc",
+    match: (lead, state, now, me) =>
+      lead.setter === me && leadOpps(lead.id, state).some((opp) => sameETCivilDay(opp.setAt, now)),
   },
   {
     id: "my-future-sets",
     name: "My Future Sets",
     dot: "green",
     group: "setter",
-    match: (lead, state, now) => {
-      if (lead.owner !== CURRENT_USER) return false;
-      return leadOpps(lead, state).some(
+    sortBy: "demo",
+    sortDir: "asc",
+    match: (lead, state, now, me) => {
+      if (lead.setter !== me && lead.owner !== me) return false;
+      return leadOpps(lead.id, state).some(
         (opp) => opp.status === "Demo Booked" && new Date(opp.demoAt).getTime() > now.getTime(),
       );
     },
   },
   {
-    id: "lead-magnet",
-    name: "00. Lead Magnet Opt-In Leads",
-    dot: "neutral",
-    match: (lead) => lead.leadMagnet,
+    id: "my-non-dispositioned",
+    name: "My Non-Dispositioned",
+    dot: "warn",
+    group: "setter",
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, state, _now, me) =>
+      state.activities.some(
+        (a) => a.leadId === lead.id && a.kind === "call" && a.user === me && (!a.outcome || a.outcome === "attempted"),
+      ),
+  },
+
+  {
+    id: "speed-to-lead-all",
+    name: "Speed To Lead [All Funnels]",
+    dot: "green",
+    group: "speed",
+    sortBy: "created",
+    sortDir: "desc",
+    match: (lead, _state, now) => hoursSince(lead.createdAt, now) <= 24,
   },
   {
-    id: "dialler-14",
-    name: "dialler 14 day old + list",
+    id: "opt-in-leads",
+    name: "Opt-In Leads",
     dot: "neutral",
-    match: (lead, state, now) => {
-      const ageH = hoursSince(lead.createdAt, now);
-      if (ageH < 14 * 24) return false;
-      if (!hasPhone(lead, state)) return false;
-      if (lead.status !== "Potential" && lead.status !== "Qualified") return false;
-      return !leadOpps(lead, state).some((o) => o.status === "Won" || o.status === "Lost");
+    group: "speed",
+    sortBy: "created",
+    sortDir: "desc",
+    match: (lead) => lead.leadMagnet === true,
+  },
+
+  {
+    id: "my-callback-nurture",
+    name: "My Callback / Nurture",
+    dot: "neutral",
+    group: "nurture",
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, _state, now, me) => {
+      if (!lead.nurtureTaggedAt) return false;
+      if (lead.owner !== me && lead.setter !== me) return false;
+      return hoursSince(lead.nurtureTaggedAt, now) < 7 * 24;
     },
   },
   {
-    id: "no-shows",
-    name: "06. No Shows & Cancels",
+    id: "shared-nurture",
+    name: "Shared Nurture",
+    dot: "neutral",
+    group: "nurture",
+    sortBy: "last",
+    sortDir: "asc",
+    match: (lead, _state, now) => {
+      if (!lead.nurtureTaggedAt) return false;
+      return hoursSince(lead.nurtureTaggedAt, now) >= 7 * 24;
+    },
+  },
+
+  {
+    id: "direct-bookings-no-triage",
+    name: "Direct Bookings (No Triage)",
     dot: "red",
-    match: (lead, state) => leadOpps(lead, state).some((o) => o.status === "No Show" || o.status === "Cancelled"),
+    group: "working",
+    sortBy: "demo",
+    sortDir: "asc",
+    match: (lead, state) =>
+      leadOpps(lead.id, state).some((opp) => opp.bookedVia === "direct") && !hasCallBy(lead.id, state),
   },
   {
-    id: "speed-to-lead",
-    name: "01. Speed To Lead",
+    id: "organic-under-7",
+    name: "Organic Leads (<7 Days)",
     dot: "green",
+    group: "working",
+    sortBy: "created",
+    sortDir: "desc",
     match: (lead, _state, now) =>
-      hoursSince(lead.createdAt, now) <= 48 && (lead.status === "Potential" || lead.status === "Qualified"),
+      lead.source === "organic" && hoursSince(lead.createdAt, now) < 7 * 24,
   },
   {
-    id: "organic-7",
-    name: "07. Organic Leads (<7 Days)",
+    id: "paid-under-7",
+    name: "Paid Leads (<7 Days)",
     dot: "green",
-    match: (lead, _state, now) => lead.source === "organic" && hoursSince(lead.createdAt, now) < 7 * 24,
+    group: "working",
+    sortBy: "created",
+    sortDir: "desc",
+    match: (lead, _state, now) =>
+      PAID_SOURCES.has(lead.source) && hoursSince(lead.createdAt, now) < 7 * 24,
   },
   {
-    id: "no-phone",
-    name: "13. New Leads - No Phone",
-    dot: "warn",
-    match: (lead, state, now) =>
-      !hasPhone(lead, state) && hoursSince(lead.createdAt, now) < 21 * 24 && lead.status === "Potential",
+    id: "ns-ca-rs",
+    name: "NS/CA/RS",
+    dot: "red",
+    group: "working",
+    sortBy: "demo",
+    sortDir: "asc",
+    match: (lead, state) =>
+      leadOpps(lead.id, state).some(
+        (o) => o.status === "No Show" || o.status === "Cancelled" || o.status === "Rescheduled",
+      ),
   },
   {
-    id: "setter-seg",
-    name: "12. Setter Segmentations",
+    id: "organic-paid-7-30",
+    name: "Organic/Paid (7-30 Days)",
     dot: "warn",
-    match: (lead, state) => {
-      if (lead.status !== "Potential" && lead.status !== "Qualified") return false;
-      if (!lead.setter) return false;
-      return !leadOpps(lead, state).some((o) => o.status === "Won" || o.status === "Lost" || o.status === "Cancelled");
+    group: "working",
+    sortBy: "created",
+    sortDir: "desc",
+    match: (lead, _state, now) => {
+      if (!ORGANIC_OR_PAID.has(lead.source)) return false;
+      const h = hoursSince(lead.createdAt, now);
+      return h >= 7 * 24 && h <= 30 * 24;
     },
   },
   {
-    id: "junior",
-    name: "11-23 Junior Leads",
+    id: "seven-frt-lifetime",
+    name: "7FRT Lifetime",
     dot: "neutral",
-    match: (lead) => lead.setter === "Junior Samuels",
+    group: "working",
+    sortBy: "created",
+    sortDir: "asc",
+    match: (lead) => lead.program === "7FRT Lifetime",
   },
   {
-    id: "lost-hot",
-    name: "06. Lost from Hot List",
+    id: "show-no-close-14",
+    name: "Show No Close (14 Days+)",
     dot: "warn",
-    match: (lead) => lead.lostFromHot,
-  },
-  {
-    id: "neglected",
-    name: "05. Neglected Deals (Team)",
-    dot: "warn",
+    group: "working",
+    sortBy: "demo",
+    sortDir: "desc",
     match: (lead, state, now) => {
-      const open = leadOpps(lead, state).some((o) => o.status === "Demo Booked" || o.status === "Demo Completed");
-      if (!open) return false;
-      const last = latestByLead(state.activities, now).get(lead.id);
-      if (!last) return true;
-      return now.getTime() - new Date(last.at).getTime() >= 5 * 86400000;
+      const opps = leadOpps(lead.id, state);
+      if (opps.some((o) => o.status === "Won" || o.status === "Lost")) return false;
+      return opps.some(
+        (o) => o.status === "Demo Completed" && hoursSince(o.demoAt, now) >= 14 * 24,
+      );
     },
   },
+  {
+    id: "text-email-response",
+    name: "Text/Email Response",
+    dot: "green",
+    group: "working",
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, state, now) =>
+      state.activities.some(
+        (a) =>
+          a.leadId === lead.id &&
+          (a.kind === "sms" || a.kind === "email") &&
+          a.direction === "inbound" &&
+          hoursSince(a.at, now) <= 48,
+      ),
+  },
+  {
+    id: "text-email-opened",
+    name: "Text/Email Opened",
+    dot: "neutral",
+    group: "working",
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, state) =>
+      state.activities.some((a) => a.leadId === lead.id && a.signal === "email-open"),
+  },
+
+  {
+    id: "webinar-direct-bookings",
+    name: "Webinar [Direct Bookings]",
+    dot: "green",
+    group: "webinar",
+    sortBy: "demo",
+    sortDir: "asc",
+    match: (lead, state) =>
+      lead.isWebinar === true && leadOpps(lead.id, state).some((o) => o.bookedVia === "direct"),
+  },
+  {
+    id: "webinar-nb",
+    name: "Webinar [NB]",
+    dot: "warn",
+    group: "webinar",
+    sortBy: "created",
+    sortDir: "desc",
+    match: (lead, state) => lead.isWebinar === true && leadOpps(lead.id, state).length === 0,
+  },
+  {
+    id: "webinar-optin-ns",
+    name: "Webinar [Opt-In/NS]",
+    dot: "neutral",
+    group: "webinar",
+    sortBy: "created",
+    sortDir: "desc",
+    match: (lead, state) => {
+      if (!lead.isWebinar) return false;
+      const opps = leadOpps(lead.id, state);
+      if (opps.length === 0) return true;
+      return opps.some((o) => o.status === "No Show");
+    },
+  },
+
+  {
+    id: "revival-30-90",
+    name: "30-90+ Day Engagement Revival",
+    dot: "warn",
+    group: "revival",
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, state, now) => {
+      const ageDays = (now.getTime() - new Date(lead.createdAt).getTime()) / (24 * 3600_000);
+      if (ageDays <= 30) return false;
+      const windowStart = now.getTime() - 30 * 24 * 3600_000;
+      return state.activities.some((a) => {
+        if (a.leadId !== lead.id) return false;
+        if (new Date(a.at).getTime() < windowStart) return false;
+        if (a.signal === "email-open" || a.signal === "webinar-registered") return true;
+        if ((a.kind === "sms" || a.kind === "email") && a.direction === "inbound") return true;
+        return false;
+      });
+    },
+  },
+
+  ...RGA_CLOSERS.map<SmartView>((closer) => ({
+    id: closer.id,
+    name: `${closer.name} Signed Clients`,
+    dot: "green",
+    group: "rga" as ViewGroup,
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, state) =>
+      lead.closer === closer.name &&
+      state.opportunities.some((o) => o.leadId === lead.id && o.status === "Won"),
+  })),
 ];
 
-export function leadsInView(view: SmartView, state: CrmState, now = new Date()): Lead[] {
-  return state.leads.filter((lead) => view.match(lead, state, now));
+export function leadsInView(view: SmartView, state: CrmState, now = new Date(), me = CURRENT_USER): Lead[] {
+  return state.leads.filter((lead) => view.match(lead, state, now, me));
+}
+
+export function viewCount(view: SmartView, state: CrmState, now = new Date(), me = CURRENT_USER): number {
+  return leadsInView(view, state, now, me).length;
+}
+
+/** Return the detection for the Revival "signal" shown on the lead row. */
+export function revivalSignal(leadId: string, state: CrmState, now = new Date()): { label: string; at: string } | null {
+  const windowStart = now.getTime() - 30 * 24 * 3600_000;
+  let best: { label: string; at: string } | null = null;
+  for (const a of state.activities) {
+    if (a.leadId !== leadId) continue;
+    const t = new Date(a.at).getTime();
+    if (t < windowStart) continue;
+    let label: string | null = null;
+    if (a.signal === "email-open") label = "Email opened";
+    else if (a.signal === "webinar-registered") label = "Registered for webinar";
+    else if (a.kind === "sms" && a.direction === "inbound") label = "Text reply";
+    else if (a.kind === "email" && a.direction === "inbound") label = "Email reply";
+    if (!label) continue;
+    if (!best || new Date(best.at).getTime() < t) best = { label, at: a.at };
+  }
+  return best;
 }
 
 export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
@@ -181,13 +390,13 @@ export function unreadCount(state: CrmState, now = new Date()): number {
   return ids.size;
 }
 
-export function getList(key: string, state: CrmState, now = new Date()): { title: string; leads: Lead[] } {
-  if (key === "inbox") return { title: "Text/Email Responses", leads: inboxLeads(state, now) };
+export function getList(key: string, state: CrmState, now = new Date(), me = CURRENT_USER): { title: string; leads: Lead[]; view?: SmartView } {
+  if (key === "inbox") return { title: "My Responses", leads: inboxLeads(state, now) };
   if (key === "leads" || key === "") return { title: "Leads", leads: state.leads };
   if (key.startsWith("view:")) {
     const view = SMART_VIEWS.find((v) => v.id === key.slice(5));
     if (!view) return { title: "Leads", leads: [] };
-    return { title: view.name, leads: leadsInView(view, state, now) };
+    return { title: view.name, leads: leadsInView(view, state, now, me), view };
   }
   return { title: "Leads", leads: state.leads };
 }

@@ -23,6 +23,8 @@ import {
   type LeadStatus,
   type Opportunity,
   type OppStatus,
+  type ProgramName,
+  type RgaCallType,
   type SessionState,
   type Source,
   type Task,
@@ -1098,10 +1100,245 @@ export function createSeed(now = new Date()): CrmState {
     activity.mode = ageHours <= 48 ? "triage" : "outbound";
   }
 
+  // --- Setter planning doc seed ---
+  const nowMs = clock.getTime();
+
+  // Nurture / Callback tags for My Callback/Nurture (fresh) and Shared Nurture (older than 7 days).
+  const freshRaff = leads.filter((l) => l.owner === CURRENT_USER).slice(0, 3);
+  freshRaff.forEach((l, i) => {
+    l.nurtureTaggedAt = new Date(nowMs - (2 + i * 2) * 24 * 3600_000).toISOString();
+  });
+  const sharedOld = leads.filter((l) => !freshRaff.includes(l) && l.status !== "Bad Fit" && l.status !== "Unqualified").slice(0, 4);
+  sharedOld.forEach((l, i) => {
+    l.nurtureTaggedAt = new Date(nowMs - (10 + i * 4) * 24 * 3600_000).toISOString();
+  });
+
+  // Webinar leads: direct bookings, no bookings, opt-in/no-show mix.
+  const webinarPool = leads.filter(
+    (l) => !freshRaff.includes(l) && !sharedOld.includes(l) && !used.has(l.id) && l.status !== "Bad Fit",
+  );
+  const webinarDirect = webinarPool.slice(0, 3);
+  const webinarNB = webinarPool.slice(3, 8);
+  const webinarOptNS = webinarPool.slice(8, 12);
+  [...webinarDirect, ...webinarNB, ...webinarOptNS].forEach((l) => {
+    l.isWebinar = true;
+  });
+  webinarDirect.forEach((lead, i) => {
+    const contact = primaryContact(lead.id);
+    opportunities.push({
+      id: id(++nOpp, "opp"),
+      leadId: lead.id,
+      contactId: contact.id,
+      status: "Demo Booked",
+      confidence: 40,
+      value: 24000,
+      note: "Direct booking from the webinar replay page.",
+      setAt: new Date(nowMs - (3 + i) * 3600_000).toISOString(),
+      demoAt: atOffset(clock, -(i + 1), 11 + i, 0),
+      confirmed: true,
+      bookedVia: "direct",
+    });
+  });
+  webinarOptNS.forEach((lead, i) => {
+    if (i % 2 === 0) {
+      const contact = primaryContact(lead.id);
+      opportunities.push({
+        id: id(++nOpp, "opp"),
+        leadId: lead.id,
+        contactId: contact.id,
+        status: "No Show",
+        confidence: 15,
+        value: 18000,
+        note: "Opted in via webinar; no-showed the demo.",
+        setAt: new Date(nowMs - (24 + i) * 3600_000).toISOString(),
+        demoAt: new Date(nowMs - 6 * 3600_000).toISOString(),
+        confirmed: true,
+        bookedVia: "setter",
+      });
+    }
+  });
+
+  // Rescheduled opps so NS/CA/RS has rows for every letter.
+  const rescheduleTargets = leads.filter((l) => leadOpps(l.id).length === 0).slice(0, 2);
+  rescheduleTargets.forEach((lead, i) => {
+    const contact = primaryContact(lead.id);
+    opportunities.push({
+      id: id(++nOpp, "opp"),
+      leadId: lead.id,
+      contactId: contact.id,
+      status: "Rescheduled",
+      confidence: 25,
+      value: 18000,
+      note: "Prospect asked to move the call.",
+      setAt: new Date(nowMs - (5 + i) * 3600_000).toISOString(),
+      demoAt: atOffset(clock, -(i + 1), 13, 0),
+      confirmed: true,
+      bookedVia: "setter",
+    });
+  });
+
+  // Direct Bookings (No Triage): find leads with NO call activity, strip any existing opps,
+  // then add a direct booking so these show up on this list.
+  const noCallLeads = leads.filter(
+    (l) => !activities.some((a) => a.leadId === l.id && a.kind === "call") && !freshRaff.includes(l) && !sharedOld.includes(l),
+  );
+  const directNoTriageCandidates = noCallLeads.slice(0, 3);
+  directNoTriageCandidates.forEach((lead, i) => {
+    // Clear any existing opps so the match stays clean and it's unambiguously direct-no-triage.
+    for (let idx = opportunities.length - 1; idx >= 0; idx--) {
+      if (opportunities[idx]!.leadId === lead.id) opportunities.splice(idx, 1);
+    }
+    const contact = primaryContact(lead.id);
+    opportunities.push({
+      id: id(++nOpp, "opp"),
+      leadId: lead.id,
+      contactId: contact.id,
+      status: "Demo Booked",
+      confidence: 30,
+      value: 18000,
+      note: "Direct booking — no setter triage yet.",
+      setAt: new Date(nowMs - (6 + i) * 3600_000).toISOString(),
+      demoAt: atOffset(clock, -(i + 1), 10, 0),
+      confirmed: true,
+      bookedVia: "direct",
+    });
+  });
+
+  // Make Raff own a handful of leads as setter so Today's Sets / My Future Sets have rows.
+  const raffLeads = leads.filter((l) => !directNoTriageCandidates.includes(l) && !freshRaff.includes(l)).slice(0, 4);
+  raffLeads.forEach((lead, i) => {
+    lead.setter = CURRENT_USER;
+    if (lead.status === "Potential") lead.owner = CURRENT_USER;
+    const contact = primaryContact(lead.id);
+    // Set today → Today's Sets. Future demo → My Future Sets.
+    opportunities.push({
+      id: id(++nOpp, "opp"),
+      leadId: lead.id,
+      contactId: contact.id,
+      status: "Demo Booked",
+      confidence: 40,
+      value: 22000,
+      note: "Set by Raff today, demo scheduled.",
+      setAt: new Date(nowMs - (1 + i) * 30 * 60_000).toISOString(),
+      demoAt: atOffset(clock, -(i + 1), 15, 30),
+      confirmed: true,
+      bookedVia: "setter",
+    });
+    // Add a non-dispositioned triage call so My Non-Dispositioned populates for Raff.
+    if (i < 3) {
+      activities.push({
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "call",
+        at: new Date(nowMs - (10 + i * 20) * 60_000).toISOString(),
+        user: CURRENT_USER,
+        direction: "outbound",
+        outcome: "attempted",
+        durationSec: 0,
+        mode: "triage",
+      });
+    }
+  });
+
+  // 7FRT Lifetime program leads (working list + RGA cross-ref).
+  const sevenFrtLeads = leads
+    .filter((l) => !freshRaff.includes(l) && !sharedOld.includes(l) && !webinarPool.slice(0, 12).includes(l))
+    .slice(0, 4);
+  sevenFrtLeads.forEach((l) => {
+    l.program = "7FRT Lifetime";
+  });
+
+  // Signed Clients per closer: 2 per CLOSER, Won opp, program, rgaCallType.
+  const signedPool = leads.filter(
+    (l) =>
+      !sevenFrtLeads.includes(l) &&
+      !freshRaff.includes(l) &&
+      !sharedOld.includes(l) &&
+      !directNoTriageCandidates.includes(l) &&
+      !webinarDirect.includes(l) &&
+      !webinarNB.includes(l) &&
+      !webinarOptNS.includes(l) &&
+      !rescheduleTargets.includes(l),
+  );
+  const programCycle: ProgramName[] = ["Launch & Land", "License & Scale", "BizOps Install"];
+  const rgaCycle: RgaCallType[] = ["Implementation", "Upsell", "Referral check-in"];
+  let signedIdx = 0;
+  CLOSERS.forEach((closerName, cIdx) => {
+    for (let k = 0; k < 2; k++) {
+      const lead = signedPool[signedIdx++];
+      if (!lead) return;
+      lead.closer = closerName;
+      lead.owner = closerName;
+      lead.status = "Qualified";
+      lead.program = programCycle[(cIdx * 2 + k) % programCycle.length]!;
+      lead.rgaCallType = rgaCycle[(cIdx + k) % rgaCycle.length]!;
+      const contact = primaryContact(lead.id);
+      opportunities.push({
+        id: id(++nOpp, "opp"),
+        leadId: lead.id,
+        contactId: contact.id,
+        status: "Won",
+        confidence: 100,
+        value: 36000,
+        note: `${lead.program} · signed ${k === 0 ? "last month" : "this quarter"}`,
+        setAt: new Date(nowMs - (30 + signedIdx * 2) * 24 * 3600_000).toISOString(),
+        demoAt: new Date(nowMs - (28 + signedIdx * 2) * 24 * 3600_000).toISOString(),
+        confirmed: true,
+        bookedVia: "setter",
+      });
+    }
+  });
+
+  // Email-open signals for Text/Email Opened (lightweight activity entries with signal="email-open").
+  const openedPool = leads.filter((l) => !sevenFrtLeads.includes(l)).slice(14, 22);
+  openedPool.forEach((lead, i) => {
+    const contact = primaryContact(lead.id);
+    activities.push({
+      id: id(++nAct, "act"),
+      leadId: lead.id,
+      contactId: contact.id,
+      kind: "email",
+      at: new Date(nowMs - (1 + i) * 3600_000).toISOString(),
+      user: lead.owner || CURRENT_USER,
+      direction: "outbound",
+      subject: "Checking in · 3-step install plan",
+      preview: "Just sharing the two-pager we talked about on the demo…",
+      signal: "email-open",
+      syncedFrom: "gmail",
+    });
+  });
+
+  // Webinar-registered signals for Revival on >30-day-old leads.
+  const revivalPool = leads
+    .filter((l) => (nowMs - new Date(l.createdAt).getTime()) / (24 * 3600_000) > 30)
+    .slice(0, 6);
+  revivalPool.forEach((lead, i) => {
+    const contact = primaryContact(lead.id);
+    activities.push({
+      id: id(++nAct, "act"),
+      leadId: lead.id,
+      contactId: contact.id,
+      kind: i % 2 === 0 ? "email" : "sms",
+      at: new Date(nowMs - (i + 1) * 12 * 3600_000).toISOString(),
+      user: lead.owner || CURRENT_USER,
+      direction: i < 4 ? "inbound" : "outbound",
+      body: i < 4 ? "Yes, let's pick this up — ping me tomorrow?" : "Thanks for registering for Thursday's webinar.",
+      subject: i < 4 ? "Re: catching up" : "Webinar registration confirmed",
+      signal: i < 4 ? undefined : "webinar-registered",
+      syncedFrom: i % 2 === 0 ? "gmail" : "twilio",
+    });
+  });
+
+  function leadOpps(leadId: string): Opportunity[] {
+    return opportunities.filter((o) => o.leadId === leadId);
+  }
+
   // Default every existing opportunity to "confirmed via setter" so only new direct bookings are unbooked.
+  // Preserve explicit confirmed / bookedVia values that the setter-planning seed already set.
   for (const opp of opportunities) {
-    opp.confirmed = true;
-    opp.bookedVia = "setter";
+    if (opp.confirmed === undefined) opp.confirmed = true;
+    if (opp.bookedVia === undefined) opp.bookedVia = "setter";
   }
   // Seed a handful of unconfirmed direct bookings: one is on the morning of today (fire glow),
   // the others sit further out so the Unbooked calendar isn't empty.
@@ -1141,8 +1378,7 @@ export function createSeed(now = new Date()): CrmState {
     kind: "new-lead",
     at: new Date(clock.getTime() - (i + 1) * 60_000).toISOString(),
     leadId: lead.id,
-    title: `New lead: ${lead.name}`,
-    body: `${lead.source} · ${lead.serviceInterested}`,
+    title: `New Lead: ${lead.name}`,
   }));
 
   // Starter team chat so the side panel isn't empty.

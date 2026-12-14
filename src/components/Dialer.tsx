@@ -118,7 +118,7 @@ export function Dialer() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto p-6">
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-semibold tracking-tight">Whack-A-Lead Dialer</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight">Whakamole</h1>
         <span className="pill-button flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] text-white">
           <Trophy size={13} className="text-amber-400" /> {myPoints} pts today
         </span>

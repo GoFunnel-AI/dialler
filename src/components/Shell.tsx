@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarRange,
   ChevronDown,
+  ChevronRight,
   CircleDollarSign,
   CircleHelp,
   GitBranch,
@@ -20,12 +21,11 @@ import {
 } from "lucide-react";
 import { CURRENT_USER } from "../data/seed";
 import { formatRowWhen } from "../lib/format";
-import { SMART_VIEWS, unreadCount, type DotKind } from "../lib/views";
+import { GROUPS, SMART_VIEWS, unreadCount, viewCount, type DotKind, type ViewGroup } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
 import { Avatar, Menu, MenuItem, StatusDot } from "./ui";
 import { Notifications } from "./Notifications";
 import { ChatPanel } from "./ChatPanel";
-import { Ticker } from "./Ticker";
 
 function BrandMark() {
   return (
@@ -78,21 +78,46 @@ export function Shell() {
                               : "");
 
   const unread = unreadCount(state);
+  const me = state.session.signedInAs ?? CURRENT_USER;
   const [pinQuery, setPinQuery] = useState("");
   const [pinSearch, setPinSearch] = useState(false);
-  const matchQuery = (view: (typeof SMART_VIEWS)[number]) =>
-    view.name.toLowerCase().includes(pinQuery.trim().toLowerCase());
-  const setterViews = SMART_VIEWS.filter((view) => view.group === "setter").filter(matchQuery);
-  const pinnedViews = SMART_VIEWS.filter((view) => view.group !== "setter").filter(matchQuery);
+  const COLLAPSED_KEY = "ls-sidebar-collapsed-groups";
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(COLLAPSED_KEY);
+      if (!raw) return {};
+      return JSON.parse(raw) as Record<string, boolean>;
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
+  }, [collapsed]);
+  function toggleGroup(id: ViewGroup) {
+    setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
+  const query = pinQuery.trim().toLowerCase();
+  const viewsByGroup = useMemo(() => {
+    const map = new Map<ViewGroup, (typeof SMART_VIEWS)[number][]>();
+    for (const g of GROUPS) map.set(g.id, []);
+    for (const view of SMART_VIEWS) {
+      if (query && !view.name.toLowerCase().includes(query)) continue;
+      map.get(view.group)?.push(view);
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
 
   return (
     <div className="flex h-screen gap-3 overflow-hidden p-3 text-[13px] text-[#f5f5f7]">
       <aside className="glass-pane flex h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-3xl text-[13px]">
         <OrgSwitcher />
         <nav className="px-2 pt-1" aria-label="Main">
-          <SideLink to="/dialer" active={active === "dialer"} icon={<Hammer size={16} />} label="Dialer" />
+          <SideLink to="/dialer" active={active === "dialer"} icon={<Hammer size={16} />} label="Whakamole" />
           <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
-          <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Text/Email Responses" badge={unread} />
+          <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="My Responses" badge={unread} />
           <SideLink to="/opportunities" active={active === "opportunities"} icon={<CircleDollarSign size={16} />} label="Opportunities" />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
           <SideLink to="/contacts" active={active === "contacts"} icon={<BookUser size={16} />} label="Contacts" />
@@ -103,7 +128,7 @@ export function Shell() {
           <SideLink to="/reports" active={active === "reports"} icon={<BarChart3 size={16} />} label="Reports" />
         </nav>
         <div className="mt-3 flex items-center justify-between px-3">
-          <span className="text-[10px] font-semibold tracking-[0.14em] text-slate-500">SETTER VIEWS</span>
+          <span className="text-[10px] font-semibold tracking-[0.14em] text-slate-500">SMART LISTS</span>
           <button
             type="button"
             aria-label="Filter smart views"
@@ -123,22 +148,51 @@ export function Shell() {
           />
         )}
         <div className="sidebar-scroll min-h-0 flex-1 overflow-auto px-2 pb-2">
-          {setterViews.map((view) => (
-            <Link key={view.id} to={`/views/${view.id}`} title={view.name} className={navClass(active === `view:${view.id}`)}>
-              <StatusDot kind={view.dot as DotKind} />
-              <span className="truncate">{view.name}</span>
-            </Link>
-          ))}
-          <div className="mt-3 flex items-center justify-between px-1">
-            <span className="text-[10px] font-semibold tracking-[0.14em] text-slate-500">PINNED</span>
-          </div>
-          {pinnedViews.map((view) => (
-            <Link key={view.id} to={`/views/${view.id}`} title={view.name} className={navClass(active === `view:${view.id}`)}>
-              <StatusDot kind={view.dot as DotKind} />
-              <span className="truncate">{view.name}</span>
-            </Link>
-          ))}
-          {setterViews.length === 0 && pinnedViews.length === 0 && (
+          {GROUPS.map((group) => {
+            const views = viewsByGroup.get(group.id) ?? [];
+            if (views.length === 0) return null;
+            const isCollapsed = !!collapsed[group.id];
+            const groupCount = views.reduce((n, v) => n + viewCount(v, state, undefined, me), 0);
+            return (
+              <div key={group.id} className="mt-2 first:mt-1">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={!isCollapsed}
+                  className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 hover:text-white"
+                >
+                  {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                  <span className="flex-1 truncate">{group.label}</span>
+                  {groupCount > 0 && (
+                    <span className="rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                      {groupCount}
+                    </span>
+                  )}
+                </button>
+                {!isCollapsed &&
+                  views.map((view) => {
+                    const n = viewCount(view, state, undefined, me);
+                    return (
+                      <Link
+                        key={view.id}
+                        to={`/views/${view.id}`}
+                        title={view.name}
+                        className={navClass(active === `view:${view.id}`)}
+                      >
+                        <StatusDot kind={view.dot as DotKind} />
+                        <span className="min-w-0 flex-1 truncate">{view.name}</span>
+                        {n > 0 && (
+                          <span className="ml-auto rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                            {n}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+              </div>
+            );
+          })}
+          {query && [...viewsByGroup.values()].every((v) => v.length === 0) && (
             <p className="px-2 py-2 text-[12px] text-slate-500">No views match.</p>
           )}
         </div>
@@ -158,7 +212,6 @@ export function Shell() {
         <main className="glass-pane relative min-h-0 flex-1 overflow-hidden rounded-3xl">
           <Outlet />
         </main>
-        <Ticker />
       </div>
       <Notifications />
       <ChatPanel />

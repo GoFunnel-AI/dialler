@@ -167,7 +167,7 @@ export function SettingsPage() {
           </span>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-          <h2 className="font-semibold">Dialer numbers · auto-rotation</h2>
+          <h2 className="font-semibold">Whakamole numbers · auto-rotation</h2>
           <ul className="mt-1 grid gap-1 text-[13px] text-slate-700">
             {ROTATION_NUMBERS.map((num, i) => (
               <li key={num} className="flex items-center justify-between">
@@ -228,12 +228,12 @@ export function HelpPage() {
         <p>
           License & Scale CRM is a placeholder workspace for Raff Talbot. The people, campaigns, and timelines are example data. Nothing here is a live customer record.
         </p>
-        <p>Open a lead from Text/Email Responses, Leads, or a pinned smart view. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
+        <p>Open a lead from My Responses, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
         <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost.</p>
         <p>Reports is the Setter Power Dialing view: dials, connects, pickup, conversations over 2 minutes, sets, set rate, show rate, speed to lead, talk time, dials per hour, DPL (dials ÷ leads dialed, target 2.5–3.5), outbound vs triage split, hours worked and daily points. Today, week to date and month to date are US Eastern. Green is on target, amber within 20%, red behind.</p>
-        <p>Dialer is a whack-a-mole game: a mole pops on the dirt when a new lead arrives, click it to claim, score 5 points and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead.</p>
+        <p>Whakamole is the setter home: a mole pops on the dirt when a new lead arrives, click it to claim, score 5 points and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead. Every 100 dials fires a confetti celebration and broadcasts to the whole team.</p>
         <p>Calendar shows your demos, the team view, and Unbooked for direct bookings that need confirmation; a demo booked today that is still unconfirmed shows a fire glow.</p>
-        <p>Top-right notifications are the Apple-style claim stack. The side chat sits on a button at the bottom right; a live ticker runs along the bottom of every screen.</p>
+        <p>Top-right notifications are the Apple-style claim stack. The side chat sits on a button at the bottom right.</p>
         <p>Signed out after 30 minutes with no dialing. The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>
         <p>Press / to jump to search.</p>
       </div>

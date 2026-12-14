@@ -6,10 +6,17 @@ export const OPP_STATUSES = [
   "Demo Completed",
   "No Show",
   "Cancelled",
+  "Rescheduled",
   "Won",
   "Lost",
 ] as const;
 export type OppStatus = (typeof OPP_STATUSES)[number];
+
+export const PROGRAMS = ["Launch & Land", "License & Scale", "BizOps Install", "7FRT Lifetime"] as const;
+export type ProgramName = (typeof PROGRAMS)[number];
+
+export const RGA_CALL_TYPES = ["Implementation", "Upsell", "Referral check-in"] as const;
+export type RgaCallType = (typeof RGA_CALL_TYPES)[number];
 
 export const SOURCES = ["facebook", "instagram", "organic", "youtube", "referral"] as const;
 export type Source = (typeof SOURCES)[number];
@@ -59,6 +66,14 @@ export interface Lead {
   leadMagnet: boolean;
   lostFromHot: boolean;
   files: LeadFile[];
+  /** ISO timestamp the setter tagged this lead as nurture/callback. Clears after 7 days to Shared Nurture. */
+  nurtureTaggedAt?: string;
+  /** Came in from a webinar opt-in. */
+  isWebinar?: boolean;
+  /** Program the signed client is in, for RGA lists. */
+  program?: ProgramName;
+  /** Recommended next call for signed clients. */
+  rgaCallType?: RgaCallType;
 }
 
 export interface Contact {
@@ -122,6 +137,8 @@ export interface Activity {
   syncedFrom?: "gmail" | "twilio" | "helpscout";
   /** Points awarded for this action, only set on calls started from a mole. */
   points?: number;
+  /** Lightweight signal flag for Revival/Opened filters (events we don't log as full activities). */
+  signal?: "email-open" | "webinar-registered";
 }
 
 export interface ChatMessage {

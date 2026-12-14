@@ -4,7 +4,6 @@ import { DollarSign, Flame, Phone, Trophy, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { formatRowWhen } from "../lib/format";
 import type { Notification as Ntf } from "../types";
-import { Avatar } from "./ui";
 
 const DEMO_SEEN_KEY = "ls-celebration-demo-seen";
 
@@ -68,8 +67,7 @@ export function Notifications() {
         pushNotification({
           kind: "new-lead",
           leadId: lead.id,
-          title: `New lead: ${lead.name}`,
-          body: `${lead.source} · ${lead.serviceInterested}`,
+          title: `New Lead: ${lead.name}`,
         });
       }
     }
@@ -121,8 +119,7 @@ export function Notifications() {
         pushNotification({
           kind: "new-lead",
           leadId: lead.id,
-          title: `New lead: ${lead.name}`,
-          body: `${lead.source} · ${lead.serviceInterested}`,
+          title: `New Lead: ${lead.name}`,
         });
       }
     }, DEMO_TICK_MS);
@@ -165,6 +162,9 @@ function Card({
   const money = notification.kind === "money";
   const fire = notification.kind === "fire" || notification.kind === "fire-booking";
   const milestone = notification.kind === "milestone";
+  const newLead = notification.kind === "new-lead";
+  const lead = notification.leadId ? state.leads.find((l) => l.id === notification.leadId) : undefined;
+  const source = lead?.source ? lead.source.charAt(0).toUpperCase() + lead.source.slice(1) : "";
 
   const paneStyle = money
     ? {
@@ -200,7 +200,7 @@ function Card({
       style={paneStyle}
     >
       <div className="flex items-start gap-3">
-        <KindBadge notification={notification} leadName={state.leads.find((l) => l.id === notification.leadId)?.name} />
+        <KindBadge notification={notification} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <p className="truncate font-semibold">{notification.title}</p>
@@ -213,8 +213,16 @@ function Card({
               <X size={14} />
             </button>
           </div>
-          {notification.body && <p className="truncate text-[12px] text-slate-400">{notification.body}</p>}
-          <p className="mt-0.5 text-[11px] text-slate-500">{formatRowWhen(notification.at)}</p>
+          {newLead ? (
+            <p className="truncate text-[12px] text-slate-400">
+              {formatRowWhen(notification.at)}{source ? ` · ${source}` : ""}
+            </p>
+          ) : (
+            <>
+              {notification.body && <p className="truncate text-[12px] text-slate-400">{notification.body}</p>}
+              <p className="mt-0.5 text-[11px] text-slate-500">{formatRowWhen(notification.at)}</p>
+            </>
+          )}
           {notification.leadId && notification.kind === "new-lead" && (
             <div className="mt-2 flex gap-2">
               <button
@@ -246,7 +254,20 @@ function Card({
   );
 }
 
-function KindBadge({ notification, leadName }: { notification: Ntf; leadName?: string }) {
+function KindBadge({ notification }: { notification: Ntf; leadName?: string }) {
+  if (notification.kind === "new-lead") {
+    return (
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white"
+        style={{
+          background: "linear-gradient(135deg, #ff6b00 0%, #ff2d55 100%)",
+          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.25), 0 6px 14px -6px rgba(255,80,40,0.7)",
+        }}
+      >
+        <Flame size={18} />
+      </span>
+    );
+  }
   if (notification.kind === "money") {
     return (
       <span
@@ -285,9 +306,6 @@ function KindBadge({ notification, leadName }: { notification: Ntf; leadName?: s
         <Trophy size={18} />
       </span>
     );
-  }
-  if (notification.leadId) {
-    return <Avatar name={leadName ?? "LS"} size={36} rounded="lg" />;
   }
   return null;
 }

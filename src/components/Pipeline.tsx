@@ -10,9 +10,11 @@ const TINT: Record<OppStatus, string> = {
   "Demo Completed": "bg-amber-400",
   "No Show": "bg-rose-500",
   Cancelled: "bg-slate-400",
+  Rescheduled: "bg-violet-500",
   Won: "bg-emerald-500",
   Lost: "bg-rose-700",
 };
+
 
 export function Pipeline() {
   const { state, updateOpportunity, flash } = useCrm();
@@ -27,7 +29,7 @@ export function Pipeline() {
         <p className="-mt-2 px-6 pb-3 text-[12px] text-slate-500">Drag a card to change its status. Values are example license amounts.</p>
       </div>
       <div className="thin-scroll min-h-0 flex-1 overflow-auto p-4">
-        <div className="grid h-full min-h-[70vh] grid-cols-6 gap-3">
+        <div className="grid h-full min-h-[70vh] grid-cols-7 gap-3">
           {OPP_STATUSES.map((status) => {
             const cards = state.opportunities.filter((opp) => opp.status === status);
             const sum = cards.reduce((total, opp) => total + opp.value, 0);
