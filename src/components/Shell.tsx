@@ -23,6 +23,7 @@ import { useCrm } from "../state/CrmContext";
 import { Avatar, Menu, MenuItem, StatusDot } from "./ui";
 import { Notifications } from "./Notifications";
 import { ChatPanel } from "./ChatPanel";
+import { TopTicker } from "./TopTicker";
 
 function BrandMark() {
   return (
@@ -370,9 +371,9 @@ function TopBar() {
   }
 
   return (
-    <header className="glass-pane relative flex h-14 shrink-0 items-center justify-end gap-2 rounded-3xl px-4">
+    <header className="glass-pane relative flex h-14 shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
-        className="absolute left-1/2 w-[400px] -translate-x-1/2"
+        className="relative w-[360px] max-w-[42%] shrink-0"
         onSubmit={(event) => {
           event.preventDefault();
           const first = leadHits[0]?.id ?? contactHits[0]?.leadId;
@@ -425,9 +426,10 @@ function TopBar() {
           )}
         </div>
       </form>
+      <TopTicker />
       <span
         title="These records are example data, not a live CRM."
-        className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800"
+        className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800"
       >
         <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
         Example data

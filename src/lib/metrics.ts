@@ -126,13 +126,88 @@ export interface SetterStats {
   activeHours: number;
 }
 
+export interface WeeklyHeatmap {
+  /** [weekday 0=Sun..6=Sat][hour index 0=8a..11=7p] */
+  dials: number[][];
+  pickups: number[][];
+  bookings: number[][];
+}
+
+export type HeatmapSetterKey = "All Setters" | string;
+
 export interface Dashboard {
   label: string;
   scale: number;
   team: SetterStats;
   setters: SetterStats[];
-  heatmap: number[][];
-  heatMax: number;
+  /** Keyed by "All Setters" or setter name. */
+  heatmaps: Record<HeatmapSetterKey, WeeklyHeatmap>;
+}
+
+/** 0-indexed [0..1) deterministic noise so the example heatmap is stable across renders. */
+function seededNoise(a: number, b: number, c: number, salt = 1): number {
+  let h = Math.imul(a * 73856093 ^ b * 19349663 ^ c * 83492791 ^ salt * 2971215073, 2654435761);
+  h = (h ^ (h >>> 13)) >>> 0;
+  return ((h & 0xffff) / 0xffff);
+}
+
+const HEAT_HOUR_WEIGHT = [0.42, 0.78, 1.1, 1.2, 1.0, 1.15, 1.2, 1.12, 1.0, 0.86, 0.66, 0.42];
+const HEAT_DAY_WEIGHT = [0.12, 1.0, 1.1, 1.0, 1.05, 0.9, 0.28];
+const HEAT_SETTER_WEIGHT: Record<string, number> = {
+  "James Boon": 1.22,
+  "Natalie Borovska": 1.1,
+  "Junior Samuels": 0.9,
+  "David Pedzai": 0.72,
+  Hamza: 1.15,
+};
+const HEAT_BASE_DIALS_PER_HOUR = 38;
+
+function buildSetterHeatmap(setter: string, salt: number): WeeklyHeatmap {
+  const setterMult = HEAT_SETTER_WEIGHT[setter] ?? 1;
+  const dials: number[][] = [];
+  const pickups: number[][] = [];
+  const bookings: number[][] = [];
+  for (let d = 0; d < 7; d++) {
+    const dialRow: number[] = [];
+    const pickupRow: number[] = [];
+    const bookingRow: number[] = [];
+    for (let h = 0; h < 12; h++) {
+      const noiseD = 0.82 + seededNoise(d, h, salt, 1) * 0.36;
+      const rawDials = HEAT_BASE_DIALS_PER_HOUR * HEAT_HOUR_WEIGHT[h]! * HEAT_DAY_WEIGHT[d]! * setterMult * noiseD;
+      const dialCount = Math.max(0, Math.round(rawDials));
+      const pickupRate = 0.24 + seededNoise(d, h, salt, 2) * 0.08;
+      const pickupCount = Math.max(0, Math.round(dialCount * pickupRate));
+      const bookingRate = 0.12 + seededNoise(d, h, salt, 3) * 0.14;
+      const bookingCount = Math.min(3, Math.max(0, Math.round(pickupCount * bookingRate)));
+      dialRow.push(dialCount);
+      pickupRow.push(pickupCount);
+      bookingRow.push(bookingCount);
+    }
+    dials.push(dialRow);
+    pickups.push(pickupRow);
+    bookings.push(bookingRow);
+  }
+  return { dials, pickups, bookings };
+}
+
+function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
+  const dials: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
+  const pickups: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
+  const bookings: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
+  for (const m of maps) {
+    for (let d = 0; d < 7; d++) {
+      for (let h = 0; h < 12; h++) {
+        dials[d]![h]! += m.dials[d]![h]!;
+        pickups[d]![h]! += m.pickups[d]![h]!;
+        bookings[d]![h]! += m.bookings[d]![h]!;
+      }
+    }
+  }
+  return { dials, pickups, bookings };
+}
+
+export function heatmapMax(map: WeeklyHeatmap, metric: "dials" | "pickups" | "bookings"): number {
+  return Math.max(0, ...map[metric].flat());
 }
 
 function median(values: number[]): number | null {
@@ -215,23 +290,32 @@ export function buildDashboard(state: CrmState, key: RangeKey, now = new Date())
     bookingsPerHour: teamDialerHours > 0 ? teamBase.sets / teamDialerHours : null,
     activeHours,
   };
-  const heatmap = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
-  for (const activity of state.activities) {
-    if (!isDial(activity) || !inRange(activity.at, range.start, range.end)) continue;
-    const p = partsET(new Date(activity.at));
-    if (p.hour < 8 || p.hour > 19) continue;
-    const wd = weekdayIndex(p.y, p.m, p.d);
-    heatmap[wd]![p.hour - 8] += 1;
-  }
-  const heatMax = Math.max(0, ...heatmap.flat());
+  // Weekly heatmaps per setter + team (example data; stable across renders).
+  const salt = weeklyHeatmapSalt(now);
+  const perSetter: Record<string, WeeklyHeatmap> = {};
+  SETTERS.forEach((setter, idx) => {
+    perSetter[setter] = buildSetterHeatmap(setter, salt + idx);
+  });
+  const heatmaps: Record<HeatmapSetterKey, WeeklyHeatmap> = {
+    "All Setters": sumHeatmaps(Object.values(perSetter)),
+    ...perSetter,
+  };
   return {
     label: range.label,
     scale: weightScale(key, now),
     team,
     setters,
-    heatmap,
-    heatMax,
+    heatmaps,
   };
+}
+
+function weeklyHeatmapSalt(now: Date): number {
+  const p = partsET(now);
+  const monday = new Date(Date.UTC(p.y, p.m - 1, p.d));
+  const dow = monday.getUTCDay();
+  const diff = (dow + 6) % 7;
+  monday.setUTCDate(monday.getUTCDate() - diff);
+  return monday.getUTCFullYear() * 10000 + (monday.getUTCMonth() + 1) * 100 + monday.getUTCDate();
 }
 
 export function scaledTarget(scale: number, setters: number = SETTERS.length) {

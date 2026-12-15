@@ -465,6 +465,15 @@ textarea {
   100% { transform: translateY(0); }
 }
 
+@keyframes ls-ticker-marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.ticker-marquee {
+  animation: ls-ticker-marquee 22s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ls-summit-enter,
   .ls-summit-exit,
@@ -474,7 +483,8 @@ textarea {
   .ls-kick-flash,
   .ls-impact-shake,
   .ls-cloud-drift,
-  .ls-slide-down-small {
+  .ls-slide-down-small,
+  .ticker-marquee {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

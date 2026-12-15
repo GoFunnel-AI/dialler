@@ -13,7 +13,9 @@ import {
   RATE_METRICS,
   SETTER_TARGET,
   buildDashboard,
+  heatmapMax,
   scaledTarget,
+  type HeatmapSetterKey,
   type RangeKey,
   type RateKey,
   type SetterStats,
@@ -103,6 +105,8 @@ export function Reports() {
   const { state } = useCrm();
   const [range, setRange] = useState<RangeKey>("today");
   const [rateKey, setRateKey] = useState<RateKey>("dialsPerHour");
+  const [heatMetric, setHeatMetric] = useState<"dials" | "pickups" | "bookings">("dials");
+  const [heatSetter, setHeatSetter] = useState<HeatmapSetterKey>("All Setters");
   const now = new Date();
   const dash = buildDashboard(state, range, now);
   const headline = headlineStats(dash.team, dash.scale, 5);
@@ -292,36 +296,14 @@ export function Reports() {
         </section>
 
         <div className="mt-4 grid gap-4">
-          <section className="rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="text-[15px] font-semibold">Dials Per Hour · US Eastern</h2>
-            <p className="mt-1 text-[12px] text-slate-500">Hours from 8a to 7p. Darker cells had more dials.</p>
-            <div className="mt-3 grid items-center gap-1" style={{ gridTemplateColumns: "36px repeat(12, minmax(0, 1fr))" }}>
-              <span />
-              {HOURS.map((hour) => (
-                <span key={hour} className="text-center text-[10px] text-slate-400">
-                  {hour}
-                </span>
-              ))}
-              {DAYS.map((day, row) => (
-                <div key={day} className="contents">
-                  <span className={`text-[11px] ${day === todayName ? "font-semibold text-slate-900" : "text-slate-400"}`}>{day}</span>
-                  {dash.heatmap[row]!.map((value, col) => {
-                    const style = heatStyle(value, dash.heatMax);
-                    return (
-                      <span
-                        key={`${day}-${col}`}
-                        title={`${day} ${HOURS[col]}: ${value} dials`}
-                        className="flex h-7 items-center justify-center rounded text-[10px] tabular-nums"
-                        style={style}
-                      >
-                        {value || ""}
-                      </span>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </section>
+          <HeatmapCard
+            dashHeatmaps={dash.heatmaps}
+            metric={heatMetric}
+            setterKey={heatSetter}
+            onMetricPick={setHeatMetric}
+            onSetterPick={setHeatSetter}
+            todayName={todayName}
+          />
         </div>
       </div>
     </div>
@@ -349,6 +331,167 @@ function paceBarColor(pace: Pace): string {
 }
 
 const RATE_OPTIONS: RateKey[] = ["dialsPerHour", "pickupsPerHour", "bookingsPerHour"];
+
+type HeatMetric = "dials" | "pickups" | "bookings";
+const HEAT_METRIC_LABEL: Record<HeatMetric, { title: string; noun: string; option: string }> = {
+  dials: { title: "Dials Per Hour", noun: "dials", option: "Dials Per Hour" },
+  pickups: { title: "Pickups Per Hour", noun: "pickups", option: "Pickups Per Hour" },
+  bookings: { title: "Bookings Per Hour", noun: "bookings", option: "Bookings Per Hour" },
+};
+const HEAT_METRIC_OPTIONS: HeatMetric[] = ["dials", "pickups", "bookings"];
+
+function GlassSelect<T extends string>({
+  value,
+  label,
+  options,
+  onPick,
+  renderOption,
+  minMenuWidth = 200,
+}: {
+  value: T;
+  label: string;
+  options: readonly T[];
+  onPick: (v: T) => void;
+  renderOption?: (v: T) => string;
+  minMenuWidth?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/[0.1]"
+      >
+        {label}
+        <ChevronDown size={12} />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          className="glass-menu absolute right-0 top-full z-20 mt-1 rounded-xl py-1.5"
+          style={{ minWidth: minMenuWidth }}
+        >
+          {options.map((opt) => {
+            const isSelected = opt === value;
+            return (
+              <button
+                key={opt}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onPick(opt);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] transition ${
+                  isSelected
+                    ? "bg-white/[0.08] text-white"
+                    : "text-slate-200 hover:bg-white/[0.06] hover:text-white"
+                }`}
+              >
+                <span className="min-w-0 flex-1 truncate">{renderOption ? renderOption(opt) : opt}</span>
+                {isSelected && <Check size={14} className="text-sky-300" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HeatmapCard({
+  dashHeatmaps,
+  metric,
+  setterKey,
+  onMetricPick,
+  onSetterPick,
+  todayName,
+}: {
+  dashHeatmaps: Record<string, import("../lib/metrics").WeeklyHeatmap>;
+  metric: HeatMetric;
+  setterKey: HeatmapSetterKey;
+  onMetricPick: (m: HeatMetric) => void;
+  onSetterPick: (k: HeatmapSetterKey) => void;
+  todayName: string;
+}) {
+  const setterOptions = useMemo<HeatmapSetterKey[]>(
+    () => ["All Setters", ...SETTERS],
+    [],
+  );
+  const activeHeatmap = dashHeatmaps[setterKey] ?? dashHeatmaps["All Setters"]!;
+  const grid = activeHeatmap[metric];
+  const max = heatmapMax(activeHeatmap, metric);
+  const meta = HEAT_METRIC_LABEL[metric];
+  const scopeLabel = setterKey === "All Setters" ? "Team" : setterKey;
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-[15px] font-semibold">
+            {meta.title} · US Eastern
+          </h2>
+          <p className="mt-1 text-[12px] text-slate-500">
+            {scopeLabel}. Hours from 8a to 7p. Darker cells had more {meta.noun}.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <GlassSelect<HeatMetric>
+            value={metric}
+            label={HEAT_METRIC_LABEL[metric].option}
+            options={HEAT_METRIC_OPTIONS}
+            onPick={onMetricPick}
+            renderOption={(m) => HEAT_METRIC_LABEL[m].option}
+          />
+          <GlassSelect<HeatmapSetterKey>
+            value={setterKey}
+            label={setterKey}
+            options={setterOptions}
+            onPick={onSetterPick}
+            minMenuWidth={200}
+          />
+        </div>
+      </div>
+      <div
+        className="mt-3 grid items-center gap-1"
+        style={{ gridTemplateColumns: "36px repeat(12, minmax(0, 1fr))" }}
+      >
+        <span />
+        {HOURS.map((hour) => (
+          <span key={hour} className="text-center text-[10px] text-slate-400">
+            {hour}
+          </span>
+        ))}
+        {DAYS.map((day, row) => (
+          <div key={day} className="contents">
+            <span
+              className={`text-[11px] ${day === todayName ? "font-semibold text-slate-900" : "text-slate-400"}`}
+            >
+              {day}
+            </span>
+            {grid[row]!.map((value, col) => {
+              const style = heatStyle(value, max);
+              return (
+                <span
+                  key={`${day}-${col}`}
+                  title={`${day} ${HOURS[col]}: ${value} ${meta.noun}`}
+                  className="flex h-7 items-center justify-center rounded text-[10px] tabular-nums"
+                  style={style}
+                >
+                  {value || ""}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 function PerHourTile({
   value,
