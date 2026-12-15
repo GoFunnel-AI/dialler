@@ -70,7 +70,7 @@ export function ConversationsPage() {
 }
 
 const WORKFLOWS = [
-  { name: "Speed To Lead", trigger: "Lead is created", action: "Text the setter and keep the lead in 01. Speed To Lead." },
+  { name: "Speed To Lead", trigger: "Lead is created", action: "Text the setter and keep the lead in Speed To Lead." },
   { name: "No-Show Recovery", trigger: "Opportunity is marked No Show", action: "Create a follow-up task and draft an SMS." },
   { name: "Lead Magnet Nurture", trigger: "Lead magnet opt-in", action: "Send the BizOps checklist email." },
   { name: "Neglected Deal Nudge", trigger: "No activity for 5 days on an open demo", action: "Notify the owner." },

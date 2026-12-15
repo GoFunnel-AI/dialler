@@ -127,7 +127,7 @@ export const SMART_VIEWS: SmartView[] = [
   },
   {
     id: "opt-in-leads",
-    name: "Opt-In Leads",
+    name: "Resource Opt-Ins",
     dot: "neutral",
     group: "speed",
     sortBy: "created",
