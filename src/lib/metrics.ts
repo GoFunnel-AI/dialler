@@ -21,11 +21,47 @@ export const SETTER_TARGET = {
   showRatePct: 55,
   speedMin: 15,
   talkSec: 18 * 60,
-  dialsPerHour: 6,
+  dialsPerHour: 45,
+  pickupsPerHour: 13,
+  bookingsPerHour: 1,
 };
 
 /** A "Conversation" is a pickup that lasted at least this long (seconds). */
 export const CONVO_MIN_SECONDS = 240;
+
+export type RateKey = "dialsPerHour" | "pickupsPerHour" | "bookingsPerHour";
+
+export interface RateMeta {
+  key: RateKey;
+  label: string;
+  short: string;
+  target: number;
+  hint: string;
+}
+
+export const RATE_METRICS: Record<RateKey, RateMeta> = {
+  dialsPerHour: {
+    key: "dialsPerHour",
+    label: "Dials Per Hour",
+    short: "Dials/hr",
+    target: SETTER_TARGET.dialsPerHour,
+    hint: "Outbound dials divided by hours actively dialing today.",
+  },
+  pickupsPerHour: {
+    key: "pickupsPerHour",
+    label: "Pickups Per Hour",
+    short: "Pickups/hr",
+    target: SETTER_TARGET.pickupsPerHour,
+    hint: "Answered calls divided by hours actively dialing today.",
+  },
+  bookingsPerHour: {
+    key: "bookingsPerHour",
+    label: "Bookings Per Hour",
+    short: "Bookings/hr",
+    target: SETTER_TARGET.bookingsPerHour,
+    hint: "Demos booked divided by hours actively dialing today.",
+  },
+};
 
 export function rangeBounds(key: RangeKey, now: Date): { start: Date; end: Date; label: string } {
   const today = civilInET(now, 0);
@@ -83,7 +119,10 @@ export interface SetterStats {
   showRatePct: number | null;
   speedMin: number | null;
   talkSec: number;
+  dialerHours: number;
   dialsPerHour: number | null;
+  pickupsPerHour: number | null;
+  bookingsPerHour: number | null;
   activeHours: number;
 }
 
@@ -115,6 +154,10 @@ function statsFor(state: CrmState, setter: string | null, start: Date, end: Date
     const p = partsET(new Date(dial.at));
     hours.add(`${p.y}-${p.m}-${p.d}-${p.hour}`);
   }
+  const dialerHoursMap = state.summit?.dialerHours ?? {};
+  const dialerHours = setter == null
+    ? Object.values(dialerHoursMap).reduce((sum, hr) => sum + (hr || 0), 0)
+    : dialerHoursMap[setter] ?? 0;
   const opps = state.opportunities.filter((opp) => setter == null || leadSetter(state, opp.leadId) === setter);
   const sets = opps.filter((opp) => inRange(opp.setAt, start, end));
   const due = opps.filter((opp) => inRange(opp.demoAt, start, end));
@@ -151,7 +194,10 @@ function statsFor(state: CrmState, setter: string | null, start: Date, end: Date
     showRatePct: demosDue ? (shows.length / demosDue) * 100 : null,
     speedMin: median(speedSamples),
     talkSec,
-    dialsPerHour: hours.size ? dials.length / hours.size : null,
+    dialerHours,
+    dialsPerHour: dialerHours > 0 ? dials.length / dialerHours : null,
+    pickupsPerHour: dialerHours > 0 ? connects.length / dialerHours : null,
+    bookingsPerHour: dialerHours > 0 ? sets.length / dialerHours : null,
     activeHours: hours.size,
   };
 }
@@ -161,9 +207,12 @@ export function buildDashboard(state: CrmState, key: RangeKey, now = new Date())
   const setters = SETTERS.map((setter) => statsFor(state, setter, range.start, range.end));
   const teamBase = statsFor(state, null, range.start, range.end);
   const activeHours = setters.reduce((sum, row) => sum + row.activeHours, 0);
+  const teamDialerHours = teamBase.dialerHours;
   const team: SetterStats = {
     ...teamBase,
-    dialsPerHour: activeHours ? teamBase.dials / activeHours : null,
+    dialsPerHour: teamDialerHours > 0 ? teamBase.dials / teamDialerHours : null,
+    pickupsPerHour: teamDialerHours > 0 ? teamBase.connects / teamDialerHours : null,
+    bookingsPerHour: teamDialerHours > 0 ? teamBase.sets / teamDialerHours : null,
     activeHours,
   };
   const heatmap = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
@@ -197,6 +246,8 @@ export function scaledTarget(scale: number, setters: number = SETTERS.length) {
     speedMin: SETTER_TARGET.speedMin,
     talkSec: SETTER_TARGET.talkSec * scale * setters,
     dialsPerHour: SETTER_TARGET.dialsPerHour,
+    pickupsPerHour: SETTER_TARGET.pickupsPerHour,
+    bookingsPerHour: SETTER_TARGET.bookingsPerHour,
   };
 }
 

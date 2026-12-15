@@ -52,6 +52,14 @@ export function loadState(): CrmState {
         const hydrated: CrmState = {
           ...parsed,
           celebration: parsed.celebration ?? null,
+          conversations: Array.isArray(parsed.conversations) && parsed.conversations.length > 0
+            ? parsed.conversations
+            : [
+                { id: "chan-general", kind: "channel", name: "#general" },
+                { id: "chan-setters", kind: "channel", name: "#setters" },
+                { id: "chan-closers", kind: "channel", name: "#closers" },
+                { id: "chan-wins", kind: "channel", name: "#wins" },
+              ],
           summit: parsed.summit ?? {
             dailyTarget: 10,
             anchor: parsed.anchor ?? anchorToday(),
@@ -59,8 +67,27 @@ export function loadState(): CrmState {
             lastAt: {},
             streak: {},
             log: [],
+            dialerHours: {
+              "James Boon": 0.4,
+              "Natalie Borovska": 0.3,
+              "Junior Samuels": 0.25,
+              "David Pedzai": 0.2,
+              Hamza: 0.35,
+            },
           },
         };
+        if (!hydrated.summit.dialerHours) {
+          hydrated.summit = {
+            ...hydrated.summit,
+            dialerHours: {
+              "James Boon": 0.4,
+              "Natalie Borovska": 0.3,
+              "Junior Samuels": 0.25,
+              "David Pedzai": 0.2,
+              Hamza: 0.35,
+            },
+          };
+        }
         return realign(hydrated);
       }
     }

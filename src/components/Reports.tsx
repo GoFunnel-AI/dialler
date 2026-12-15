@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
 import {
   formatPct,
   formatSpeed,
@@ -7,10 +8,19 @@ import {
   partsET,
   type Pace,
 } from "../lib/format";
-import { CONVO_MIN_SECONDS, SETTER_TARGET, buildDashboard, scaledTarget, type RangeKey, type SetterStats } from "../lib/metrics";
+import {
+  CONVO_MIN_SECONDS,
+  RATE_METRICS,
+  SETTER_TARGET,
+  buildDashboard,
+  scaledTarget,
+  type RangeKey,
+  type RateKey,
+  type SetterStats,
+} from "../lib/metrics";
 import { DPL_TARGET_HIGH, DPL_TARGET_LOW, useCrm } from "../state/CrmContext";
 import { SETTERS } from "../data/seed";
-import { Avatar } from "./ui";
+import { Avatar, useDismiss } from "./ui";
 
 const RANGES: { id: RangeKey; label: string }[] = [
   { id: "today", label: "Today" },
@@ -92,11 +102,14 @@ interface SetterExtras {
 export function Reports() {
   const { state } = useCrm();
   const [range, setRange] = useState<RangeKey>("today");
+  const [rateKey, setRateKey] = useState<RateKey>("dialsPerHour");
   const now = new Date();
   const dash = buildDashboard(state, range, now);
   const headline = headlineStats(dash.team, dash.scale, 5);
   const one = scaledTarget(dash.scale, 1);
   const todayName = partsET(now).weekday;
+  const rateMeta = RATE_METRICS[rateKey];
+  const teamRate = dash.team[rateKey];
 
   const extras = useMemo<Record<string, SetterExtras>>(() => {
     const todayCivil = partsET(now);
@@ -176,10 +189,17 @@ export function Reports() {
           <Legend color="bg-rose-500" label="Behind" />
           <span>Speed to lead is on target when it is at or under {SETTER_TARGET.speedMin} min.</span>
         </div>
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           {headline.map((stat) => (
             <HeadlineTile key={stat.label} stat={stat} />
           ))}
+          <PerHourTile
+            value={teamRate}
+            target={rateMeta.target}
+            dialerHours={dash.team.dialerHours}
+            rateKey={rateKey}
+            onPick={setRateKey}
+          />
         </div>
 
         <article
@@ -211,6 +231,7 @@ export function Reports() {
                     "Conv 4m+",
                     "Sets",
                     "DPL",
+                    rateMeta.short,
                     "Set rate",
                     "Show rate",
                     "Hours",
@@ -252,6 +273,11 @@ export function Reports() {
                       <td className={`px-3 py-2 tabular-nums font-medium ${paceClass(dplPaceRow)}`}>
                         {extra.dpl.toFixed(1)}
                       </td>
+                      <Num
+                        n={row[rateKey]}
+                        target={rateMeta.target}
+                        text={row[rateKey] == null ? "—" : (row[rateKey] as number).toFixed(1)}
+                      />
                       <Num n={row.setRatePct} target={one.setRatePct} text={formatPct(row.setRatePct)} />
                       <Num n={row.showRatePct} target={one.showRatePct} text={formatPct(row.showRatePct)} />
                       <td className="px-3 py-2 tabular-nums text-slate-700">{extra.hoursWorked}h</td>
@@ -320,6 +346,104 @@ function paceBarColor(pace: Pace): string {
   if (pace === "amber") return "#f59e0b";
   if (pace === "red") return "#f43f5e";
   return "#64748b";
+}
+
+const RATE_OPTIONS: RateKey[] = ["dialsPerHour", "pickupsPerHour", "bookingsPerHour"];
+
+function PerHourTile({
+  value,
+  target,
+  dialerHours,
+  rateKey,
+  onPick,
+}: {
+  value: number | null;
+  target: number;
+  dialerHours: number;
+  rateKey: RateKey;
+  onPick: (key: RateKey) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  const meta = RATE_METRICS[rateKey];
+  const pace: Pace =
+    value == null
+      ? "neutral"
+      : value >= target * 0.95
+        ? "green"
+        : value >= target * 0.75
+          ? "amber"
+          : "red";
+  const pct = target > 0 && value != null ? Math.min(100, Math.round((value / target) * 100)) : 0;
+  const barColor = paceBarColor(pace);
+  const displayValue = value == null ? "—" : value.toFixed(1);
+  const hoursLabel = dialerHours > 0 ? `${dialerHours.toFixed(1)}h dialed today` : "No dialer time today";
+  return (
+    <article
+      title={meta.hint}
+      className="relative overflow-hidden rounded-xl border border-slate-200 bg-white px-4 py-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div ref={ref} className="relative">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600 hover:bg-slate-200"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+          >
+            {meta.label}
+            <ChevronDown size={12} />
+          </button>
+          {open && (
+            <div
+              role="listbox"
+              className="glass-menu absolute left-0 top-full z-20 mt-1 min-w-[200px] rounded-xl py-1.5"
+            >
+              {RATE_OPTIONS.map((opt) => {
+                const isSelected = opt === rateKey;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onPick(opt);
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] transition ${
+                      isSelected
+                        ? "bg-white/[0.08] text-white"
+                        : "text-slate-200 hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{RATE_METRICS[opt].label}</span>
+                    {isSelected && <Check size={14} className="text-sky-300" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <span className="text-[11px] tabular-nums text-slate-400">Target {fmtNum(target)}</span>
+      </div>
+      <div className="mt-1 flex items-baseline gap-2">
+        <span className={`text-[32px] font-semibold tabular-nums leading-none ${paceClass(pace)}`}>
+          {displayValue}
+        </span>
+        <span className="text-[12px] tabular-nums text-slate-400">/ {fmtNum(target)}</span>
+        <span className="ml-auto text-[11px] tabular-nums text-slate-400">{pct}%</span>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+        <div
+          className="h-full rounded-full transition-[width] duration-300"
+          style={{ width: `${pct}%`, background: barColor }}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-slate-500">{hoursLabel}</p>
+    </article>
+  );
 }
 
 function HeadlineTile({ stat }: { stat: HeadlineStat }) {

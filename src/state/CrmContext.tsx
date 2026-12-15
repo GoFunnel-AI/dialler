@@ -45,7 +45,7 @@ interface CrmApi {
   signOut: (reason?: string) => void;
   touchDial: () => void;
   claimLead: (leadId: string, startedFromMole?: boolean) => Lead | undefined;
-  postChat: (body: string) => void;
+  postChat: (body: string, conversationId?: string) => void;
   dismissNotification: (id: string) => void;
   pushNotification: (notification: Omit<Notification, "id" | "at">) => void;
   logDial: (args: { leadId: string; outcome: Activity["outcome"]; durationSec: number; mode?: CallMode; fromMole?: boolean }) => { ok: boolean; reason?: string };
@@ -284,17 +284,19 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   );
 
   const postChat = useCallback<CrmApi["postChat"]>(
-    (body) => {
+    (body, conversationId) => {
       const trimmed = body.trim();
       if (!trimmed) return;
       const me = stateRef.current.session.signedInAs ?? CURRENT_USER;
+      const convId = conversationId ?? stateRef.current.conversations[0]?.id ?? "chan-general";
       const message: ChatMessage = {
         id: nid("chat"),
         at: new Date().toISOString(),
         user: me,
         body: trimmed,
+        conversationId: convId,
       };
-      setState((current) => ({ ...current, chat: [...current.chat.slice(-199), message] }));
+      setState((current) => ({ ...current, chat: [...current.chat.slice(-999), message] }));
     },
     [],
   );

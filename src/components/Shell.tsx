@@ -11,6 +11,7 @@ import {
   Hammer,
   Inbox,
   LogOut,
+  MessageSquare,
   Search,
   Settings,
   Users,
@@ -49,21 +50,23 @@ export function Shell() {
       ? "dialer"
       : pathname === "/calendar"
         ? "calendar"
-        : pathname === "/inbox"
-          ? "inbox"
-          : pathname === "/leads"
-            ? "leads"
-            : pathname === "/contacts"
-              ? "contacts"
-              : pathname === "/reports"
-                ? "reports"
-                : pathname === "/settings"
-                  ? "settings"
-                  : pathname === "/help"
-                    ? "help"
-                    : pathname === "/views"
-                      ? "views"
-                      : "");
+        : pathname.startsWith("/chat")
+          ? "chat"
+          : pathname === "/inbox"
+            ? "inbox"
+            : pathname === "/leads"
+              ? "leads"
+              : pathname === "/contacts"
+                ? "contacts"
+                : pathname === "/reports"
+                  ? "reports"
+                  : pathname === "/settings"
+                    ? "settings"
+                    : pathname === "/help"
+                      ? "help"
+                      : pathname === "/views"
+                        ? "views"
+                        : "");
 
   const unread = unreadCount(state);
   const me = state.session.signedInAs ?? CURRENT_USER;
@@ -105,6 +108,7 @@ export function Shell() {
         <nav className="px-2 pt-1" aria-label="Main">
           <SideLink to="/dialer" active={active === "dialer"} icon={<Hammer size={16} />} label="Whakamole" />
           <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
+          <SideLink to="/chat" active={active === "chat"} icon={<MessageSquare size={16} />} label="Team Chat" />
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="My Responses" badge={unread} />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
           <SideLink to="/contacts" active={active === "contacts"} icon={<BookUser size={16} />} label="Contacts" />

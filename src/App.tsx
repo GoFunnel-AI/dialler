@@ -7,6 +7,7 @@ import { Reports } from "./components/Reports";
 import { AllViewsPage, ContactsPage, HelpPage, SettingsPage } from "./components/Pages";
 import { Dialer } from "./components/Dialer";
 import { CalendarPage } from "./components/CalendarPage";
+import { TeamChatPage } from "./components/TeamChatPage";
 import { SignIn } from "./components/SignIn";
 import { Celebration } from "./components/Celebration";
 import { SetterSummit } from "./components/SetterSummit";
@@ -46,6 +47,8 @@ function Gate() {
         <Route index element={<Navigate to="/calendar" replace />} />
         <Route path="dialer" element={<Dialer />} />
         <Route path="calendar" element={<CalendarPage />} />
+        <Route path="chat" element={<TeamChatPage />} />
+        <Route path="chat/:conversationId" element={<TeamChatPage />} />
         <Route path="inbox" element={<LeadList listKey="inbox" />} />
         <Route path="leads" element={<LeadList listKey="leads" />} />
         <Route path="leads/:leadId" element={<LeadPage />} />

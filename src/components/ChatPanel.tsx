@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { MessageCircle, Send, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { formatRowWhen } from "../lib/format";
 import { Avatar } from "./ui";
 
-/** A single team-wide side chat, local to this browser. */
+const QUICK_CONVO_ID = "chan-general";
+
+/** Floating peek into #general. Full inbox lives on the Team Chat page. */
 export function ChatPanel() {
   const { state, postChat } = useCrm();
   const [open, setOpen] = useState(false);
@@ -20,11 +23,17 @@ export function ChatPanel() {
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!draft.trim()) return;
-    postChat(draft);
+    postChat(draft, QUICK_CONVO_ID);
     setDraft("");
   }
 
-  const latest = state.chat.slice(-25);
+  const latest = useMemo(
+    () =>
+      state.chat
+        .filter((m) => (m.conversationId ?? QUICK_CONVO_ID) === QUICK_CONVO_ID)
+        .slice(-25),
+    [state.chat],
+  );
 
   return (
     <>
@@ -39,15 +48,24 @@ export function ChatPanel() {
       {open && (
         <section className="glass-pane fixed bottom-32 right-6 z-30 flex h-[420px] w-[320px] flex-col rounded-3xl p-3">
           <header className="flex items-center justify-between px-1 pb-2">
-            <h3 className="text-[13px] font-semibold">Team chat</h3>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Close"
-              className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-            >
-              <X size={14} />
-            </button>
+            <h3 className="text-[13px] font-semibold">#general</h3>
+            <div className="flex items-center gap-1">
+              <Link
+                to="/chat"
+                onClick={() => setOpen(false)}
+                className="rounded px-2 py-1 text-[11px] font-medium text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                Open Team Chat
+              </Link>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close"
+                className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X size={14} />
+              </button>
+            </div>
           </header>
           <div ref={scrollerRef} className="thin-scroll min-h-0 flex-1 overflow-auto px-1">
             {latest.length === 0 && <p className="text-[12px] text-slate-500">Nothing here yet.</p>}

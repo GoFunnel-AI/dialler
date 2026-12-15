@@ -144,6 +144,21 @@ export interface ChatMessage {
   at: string;
   user: string;
   body: string;
+  /** Conversation this message belongs to. Older messages without one fall back to the first channel. */
+  conversationId?: string;
+}
+
+export type ConversationKind = "channel" | "dm";
+
+export interface Conversation {
+  id: string;
+  kind: ConversationKind;
+  /** Display label. Channels include the # prefix (e.g. "#general"). DMs use the counterpart's full name. */
+  name: string;
+  /** For DMs: the two participant display names. Omitted for channels. */
+  members?: string[];
+  /** Optional short description (channels only). */
+  description?: string;
 }
 
 export interface Notification {
@@ -178,6 +193,8 @@ export interface SummitState {
   streak: Record<string, number>;
   /** Monotonic bookings log for the ticker/overtake detection. */
   log: SummitBooking[];
+  /** Seeded example dialer hours today per setter. Rate metrics = count ÷ this. */
+  dialerHours: Record<string, number>;
 }
 
 export interface SummitBooking {
@@ -205,6 +222,7 @@ export interface CrmState {
   opportunities: Opportunity[];
   tasks: Task[];
   activities: Activity[];
+  conversations: Conversation[];
   chat: ChatMessage[];
   notifications: Notification[];
   session: SessionState;
@@ -212,4 +230,4 @@ export interface CrmState {
   summit: SummitState;
 }
 
-export const CRM_VERSION = 2;
+export const CRM_VERSION = 3;
