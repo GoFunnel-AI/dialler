@@ -22,43 +22,34 @@ export interface EventKindMeta {
 }
 
 export const EVENT_KINDS: Record<EventType, EventKindMeta> = {
-  // Lead bookings — red / green dominate.
   "booking-unconfirmed": { label: "Unconfirmed", color: "rgba(255, 69, 58, 0.26)", accent: "#ff453a", text: "#fecaca" },
   "booking-confirmed": { label: "Confirmed", color: "rgba(48, 209, 88, 0.28)", accent: "#30d158", text: "#bbf7d0" },
   "booking-completed": { label: "Completed", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
   "booking-noshow": { label: "No Show", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
   "booking-other": { label: "Rescheduled", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
-  // Team meetings — neutral blue/grey.
   huddle: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
   training: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
   pipeline: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
 };
 
-/** Compact legend shown in the toolbar. */
 export const LEGEND_KINDS: EventType[] = ["booking-confirmed", "booking-unconfirmed", "huddle"];
 
 export interface CalEvent {
   id: string;
-  /** The person the event appears under on their calendar column. */
-  rep: string;
   title: string;
   type: EventType;
   startISO: string;
   endISO: string;
-  /** Lead this booking is for (bookings only). */
   leadId?: string;
-  /** Lead name snapshot for fast labeling without a lookup. */
   leadName?: string;
-  /** Closer the lead is booked with (bookings only). */
   closer?: string;
-  /** Setter who set the booking (bookings only). */
   setter?: string;
   oppId?: string;
   oppStatus?: OppStatus;
   confirmed?: boolean;
   bookedVia?: "setter" | "direct" | "calendly";
   example?: boolean;
-  /** For team meetings, also mark which groups attend (so Setter / Closer dropdowns show them). */
+  /** Team meetings: which group attends (used to filter by view). */
   attendees?: "all" | "setters" | "closers";
 }
 
@@ -93,12 +84,15 @@ export function sameCivilDay(iso: string, civil: { y: number; m: number; d: numb
   return p.y === civil.y && p.m === civil.m && p.d === civil.d;
 }
 
+/** Monday-first week start for a given date. */
 export function startOfWeekET(now: Date): { y: number; m: number; d: number } {
   const p = partsET(now);
-  const dow = weekdayIndex(p.y, p.m, p.d);
-  return shiftCivil(p.y, p.m, p.d, -dow);
+  const dow = weekdayIndex(p.y, p.m, p.d); // 0=Sun..6=Sat
+  const mondayOffset = dow === 0 ? -6 : 1 - dow; // Mon = -(dow-1), Sun = -6
+  return shiftCivil(p.y, p.m, p.d, mondayOffset);
 }
 
+/** Seven consecutive days starting at `start` (Mon-first). */
 export function daysOfWeek(start: { y: number; m: number; d: number }): { y: number; m: number; d: number }[] {
   return Array.from({ length: 7 }, (_, i) => shiftCivil(start.y, start.m, start.d, i));
 }
@@ -115,14 +109,19 @@ function bookingKind(opp: { status: OppStatus; confirmed?: boolean }): BookingKi
 }
 
 /**
- * Build every calendar event for the current + next week:
- *   - One event per lead booking, assigned to the closer AND mirrored to the setter so Setter View works.
- *   - Team meetings (Huddle Mon/Wed; Pipeline Review Tue; Setter Training mid-week) for everyone or the relevant group.
+ * Build every calendar event (bookings + team meetings) for the current week ± 2 weeks.
+ * Bookings are stored ONCE per lead-opp, with both closer and setter attached.
+ * Team meetings are stored ONCE per meeting, with an `attendees` group so views can filter.
  */
 export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
   const events: CalEvent[] = [];
   const weekStart = startOfWeekET(now);
-  const week = [...daysOfWeek(weekStart), ...daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, 7))];
+  const weeks = [
+    daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, -7)),
+    daysOfWeek(weekStart),
+    daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, 7)),
+    daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, 14)),
+  ].flat();
 
   let nId = 1;
   const id = () => `cal-${nId++}`;
@@ -135,7 +134,6 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     "Rescheduled",
   ]);
 
-  // Lead bookings — one event under the closer, one under the setter.
   for (const opp of state.opportunities) {
     if (!demoLikeStatuses.has(opp.status)) continue;
     if (!opp.demoAt) continue;
@@ -147,7 +145,9 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     const endISO = new Date(new Date(opp.demoAt).getTime() + 45 * 60_000).toISOString();
     const kind = bookingKind(opp);
 
-    const base: Omit<CalEvent, "id" | "rep" | "title"> = {
+    events.push({
+      id: id(),
+      title: bookingTitle(lead.name, setter, closer),
       type: kind,
       startISO,
       endISO,
@@ -160,18 +160,9 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
       confirmed: opp.confirmed,
       bookedVia: opp.bookedVia,
       example: true,
-    };
-    if (closer) {
-      const label = setter ? `${lead.name} → ${setter.split(" ")[0]}` : lead.name;
-      events.push({ id: id(), rep: closer, title: label, ...base });
-    }
-    if (setter && setter !== closer) {
-      const label = closer ? `${lead.name} → ${closer.split(" ")[0]}` : lead.name;
-      events.push({ id: id(), rep: setter, title: label, ...base });
-    }
+    });
   }
 
-  // Team meetings for the two weeks we show.
   const pushMeeting = (
     day: { y: number; m: number; d: number },
     type: MeetingKind,
@@ -182,33 +173,36 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     title: string,
     attendees: "all" | "setters" | "closers",
   ) => {
-    const startISO = zonedETISO(day.y, day.m, day.d, startH, startM);
-    const endISO = zonedETISO(day.y, day.m, day.d, endH, endM);
-    const reps =
-      attendees === "all" ? ALL_REPS : attendees === "setters" ? SETTERS : CLOSERS;
-    for (const rep of reps) {
-      events.push({
-        id: id(),
-        rep,
-        title,
-        type,
-        startISO,
-        endISO,
-        attendees,
-        example: true,
-      });
-    }
+    events.push({
+      id: id(),
+      title,
+      type,
+      startISO: zonedETISO(day.y, day.m, day.d, startH, startM),
+      endISO: zonedETISO(day.y, day.m, day.d, endH, endM),
+      attendees,
+      example: true,
+    });
   };
 
-  for (const day of week) {
+  for (const day of weeks) {
     const dow = dowOf(day);
-    if (dow === 0 || dow === 6) continue; // weekdays only
+    if (dow === 0 || dow === 6) continue;
     if (dow === 1 || dow === 3) pushMeeting(day, "huddle", 9, 0, 9, 30, "Team Huddle", "all");
     if (dow === 2) pushMeeting(day, "pipeline", 10, 0, 10, 30, "Pipeline Review", "closers");
     if (dow === 3) pushMeeting(day, "training", 13, 30, 14, 0, "Setter Training", "setters");
   }
 
   return events;
+}
+
+/** Block label: "Lead · Setter → Closer" when both exist; fallbacks otherwise. */
+export function bookingTitle(lead: string, setter: string, closer: string): string {
+  const s = setter ? setter.split(" ")[0] : "";
+  const c = closer ? closer.split(" ")[0] : "";
+  if (s && c) return `${lead} · ${s} → ${c}`;
+  if (c) return `${lead} → ${c}`;
+  if (s) return `${lead} · ${s}`;
+  return lead;
 }
 
 export interface LaidOutEvent {
@@ -310,6 +304,15 @@ export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
 export function etDayLabel(civil: { y: number; m: number; d: number }): string {
   const date = new Date(Date.UTC(civil.y, civil.m - 1, civil.d));
   return new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short" }).format(date);
+}
+
+export function etWeekRangeLabel(start: { y: number; m: number; d: number }, end: { y: number; m: number; d: number }): string {
+  const s = new Date(Date.UTC(start.y, start.m - 1, start.d));
+  const e = new Date(Date.UTC(end.y, end.m - 1, end.d));
+  const fmt = (d: Date, withYear: boolean) =>
+    new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) }).format(d);
+  const sameYear = s.getUTCFullYear() === e.getUTCFullYear();
+  return `${fmt(s, false)} – ${fmt(e, true)}${sameYear ? "" : ""}`;
 }
 
 export function nowOffsetPct(now: Date): number {

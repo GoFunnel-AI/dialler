@@ -382,6 +382,89 @@ textarea {
   }
 }
 
+/* Setter Summit (event popup): slide/fade in from the right, cloud drift, climber idle frames, swing, KICK burst. */
+@keyframes ls-summit-enter {
+  0% {
+    opacity: 0;
+    transform: translate(20px, -6px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes ls-summit-exit {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(16px, -4px) scale(0.98);
+  }
+}
+
+@keyframes ls-cloud-drift {
+  0% {
+    transform: translateX(-10%);
+  }
+  100% {
+    transform: translateX(110%);
+  }
+}
+
+/* Two-frame climber animation via step opacity swap — crisp pixel look. */
+@keyframes ls-climb-a {
+  0%, 49.999% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+@keyframes ls-climb-b {
+  0%, 49.999% { opacity: 0; }
+  50%, 100% { opacity: 1; }
+}
+
+@keyframes ls-swing {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(14deg); }
+}
+
+@keyframes ls-kick-flash {
+  0% { transform: scale(0.5); opacity: 0; }
+  30% { transform: scale(1.15); opacity: 1; }
+  70% { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+@keyframes ls-impact-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-2px); }
+  40% { transform: translateX(2px); }
+  60% { transform: translateX(-1px); }
+  80% { transform: translateX(1px); }
+}
+
+@keyframes ls-slide-down-small {
+  0% { transform: translateY(-6px); }
+  100% { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ls-summit-enter,
+  .ls-summit-exit,
+  .ls-climb-a,
+  .ls-climb-b,
+  .ls-swing,
+  .ls-kick-flash,
+  .ls-impact-shake,
+  .ls-cloud-drift,
+  .ls-slide-down-small {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 .sidebar-scroll::-webkit-scrollbar,
 .thin-scroll::-webkit-scrollbar {
   width: 10px;

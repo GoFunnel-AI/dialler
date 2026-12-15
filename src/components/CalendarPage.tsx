@@ -7,27 +7,28 @@ import {
   civilInET,
   partsET,
   shiftCivil,
-  weekdayIndex,
   formatTime,
   formatDayYear,
 } from "../lib/format";
 import {
   buildCalendarEvents,
   DAY_START_HOUR,
+  daysOfWeek,
   etDayLabel,
+  etWeekRangeLabel,
   EVENT_KINDS,
   hoursInView,
   layoutDay,
   LEGEND_KINDS,
   nowOffsetPct,
   sameCivilDay,
+  startOfWeekET,
   type CalEvent,
   type EventType,
 } from "../lib/calendar";
 import { Avatar, OppChip, PageHeader, useDismiss } from "./ui";
 
 type Tab = "mine" | "setter" | "closer" | "team" | "unbooked" | "calendly";
-type ViewMode = "day" | "week";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "mine", label: "My Calendar" },
@@ -63,44 +64,57 @@ export function CalendarPage() {
   const { state, updateOpportunity, flash } = useCrm();
   const now = useNow();
   const [tab, setTab] = useState<Tab>("mine");
-  const [view, setView] = useState<ViewMode>("day");
-  const [offsetDays, setOffsetDays] = useState(0);
+  const [offsetWeeks, setOffsetWeeks] = useState(0);
   const [setterPick, setSetterPick] = useState<string>(ALL_SETTERS);
   const [closerPick, setCloserPick] = useState<string>(ALL_CLOSERS);
   const [selected, setSelected] = useState<CalEvent | null>(null);
 
   const allEvents = useMemo(() => buildCalendarEvents(state, now), [state, now]);
 
-  const anchor = useMemo(() => {
-    const t = civilInET(now);
-    if (view === "day") return shiftCivil(t.y, t.m, t.d, offsetDays);
-    const dow = weekdayIndex(t.y, t.m, t.d);
-    return shiftCivil(t.y, t.m, t.d, -dow + offsetDays * 7);
-  }, [now, offsetDays, view]);
+  const weekStart = useMemo(() => {
+    const base = startOfWeekET(now);
+    return shiftCivil(base.y, base.m, base.d, offsetWeeks * 7);
+  }, [now, offsetWeeks]);
 
-  const days = useMemo(() => {
-    if (view === "day") return [anchor];
-    return Array.from({ length: 7 }, (_, i) => shiftCivil(anchor.y, anchor.m, anchor.d, i));
-  }, [anchor, view]);
-
-  const reps: string[] = useMemo(() => {
-    if (tab === "mine") return [CURRENT_USER];
-    if (tab === "setter") return setterPick === ALL_SETTERS ? [...SETTERS] : [setterPick];
-    if (tab === "closer") return closerPick === ALL_CLOSERS ? [...CLOSERS] : [closerPick];
-    if (tab === "team") return [CURRENT_USER, ...CLOSERS, ...SETTERS];
-    return [];
-  }, [tab, setterPick, closerPick]);
-
-  const weekRep: string = useMemo(() => {
-    if (tab === "mine") return CURRENT_USER;
-    if (tab === "setter") return setterPick === ALL_SETTERS ? SETTERS[0]! : setterPick;
-    if (tab === "closer") return closerPick === ALL_CLOSERS ? CLOSERS[0]! : closerPick;
-    return CURRENT_USER;
-  }, [tab, setterPick, closerPick]);
+  const days = useMemo(() => daysOfWeek(weekStart), [weekStart]);
 
   const todayCivil = civilInET(now);
   const isCivilToday = (c: { y: number; m: number; d: number }) =>
     c.y === todayCivil.y && c.m === todayCivil.m && c.d === todayCivil.d;
+
+  /**
+   * Filter the full event list to what the current tab + dropdown pick should show.
+   * Each booking is stored ONCE (not mirrored per rep), so filter on closer / setter fields.
+   * Team meetings carry an `attendees` group; a Setter view sees setter-wide meetings, etc.
+   */
+  const visibleEvents = useMemo(() => {
+    return allEvents.filter((ev) => {
+      if (tab === "mine") {
+        if (ev.type.startsWith("booking-")) {
+          return ev.closer === CURRENT_USER || ev.setter === CURRENT_USER;
+        }
+        return ev.attendees === "all";
+      }
+      if (tab === "setter") {
+        if (ev.type.startsWith("booking-")) {
+          if (!ev.setter) return false;
+          if (setterPick === ALL_SETTERS) return (SETTERS as readonly string[]).includes(ev.setter);
+          return ev.setter === setterPick;
+        }
+        return ev.attendees === "all" || ev.attendees === "setters";
+      }
+      if (tab === "closer") {
+        if (ev.type.startsWith("booking-")) {
+          if (!ev.closer) return false;
+          if (closerPick === ALL_CLOSERS) return (CLOSERS as readonly string[]).includes(ev.closer);
+          return ev.closer === closerPick;
+        }
+        return ev.attendees === "all" || ev.attendees === "closers";
+      }
+      // team view: everything
+      return true;
+    });
+  }, [allEvents, tab, setterPick, closerPick]);
 
   const onFireUnconfirmed = useMemo(() => {
     const seen = new Set<string>();
@@ -120,7 +134,6 @@ export function CalendarPage() {
     <div className="flex h-full flex-col">
       <PageHeader title="Calendar" meta="US Eastern · Example data" />
 
-      {/* Top tab bar — Setter/Closer tabs are inline dropdowns */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 px-6 pb-3">
         {TABS.map((item) => {
           if (item.id === "setter") {
@@ -173,60 +186,35 @@ export function CalendarPage() {
         })}
       </div>
 
-      {/* Toolbar: day/week + nav (only on grid tabs) */}
       {tab !== "calendly" && tab !== "unbooked" && (
         <div className="flex shrink-0 flex-wrap items-center gap-3 px-6 py-3">
-          <div className="inline-flex rounded-full border border-white/10 bg-white/[0.04] p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setView("day");
-                setOffsetDays(0);
-              }}
-              className={`rounded-full px-3 py-1 text-[12px] font-medium ${view === "day" ? "bg-white/[0.15] text-white" : "text-slate-400 hover:text-white"}`}
-            >
-              Day
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setView("week");
-                setOffsetDays(0);
-              }}
-              className={`rounded-full px-3 py-1 text-[12px] font-medium ${view === "week" ? "bg-white/[0.15] text-white" : "text-slate-400 hover:text-white"}`}
-            >
-              Week
-            </button>
-          </div>
           <div className="inline-flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setOffsetDays((o) => o - 1)}
+              onClick={() => setOffsetWeeks((o) => o - 1)}
               className="rounded-full border border-white/10 p-1.5 text-slate-300 hover:text-white"
-              aria-label="Previous"
+              aria-label="Previous week"
             >
               <ChevronLeft size={14} />
             </button>
             <button
               type="button"
-              onClick={() => setOffsetDays(0)}
+              onClick={() => setOffsetWeeks(0)}
               className="rounded-full border border-white/10 px-3 py-1 text-[12px] font-medium text-slate-200 hover:text-white"
             >
-              Today
+              This Week
             </button>
             <button
               type="button"
-              onClick={() => setOffsetDays((o) => o + 1)}
+              onClick={() => setOffsetWeeks((o) => o + 1)}
               className="rounded-full border border-white/10 p-1.5 text-slate-300 hover:text-white"
-              aria-label="Next"
+              aria-label="Next week"
             >
               <ChevronRight size={14} />
             </button>
           </div>
           <div className="text-[13px] font-medium text-slate-300">
-            {view === "day"
-              ? etDayLabel(anchor)
-              : `${etDayLabel(days[0]!)} – ${etDayLabel(days[6]!)}`}
+            {etWeekRangeLabel(days[0]!, days[6]!)}
           </div>
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-[11px] text-slate-400">
@@ -237,7 +225,6 @@ export function CalendarPage() {
         </div>
       )}
 
-      {/* On-fire strip */}
       {tab !== "calendly" && tab !== "unbooked" && onFireUnconfirmed.length > 0 && (
         <div className="shrink-0 px-6 pb-2">
           <div
@@ -283,25 +270,13 @@ export function CalendarPage() {
       {(tab === "mine" || tab === "setter" || tab === "closer" || tab === "team") && (
         <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
           <div className="glass-pane relative rounded-2xl" style={{ paddingTop: 0 }}>
-            {view === "day" ? (
-              <DayGrid
-                day={anchor}
-                reps={reps}
-                events={allEvents}
-                now={now}
-                isToday={isCivilToday(anchor)}
-                onSelect={setSelected}
-              />
-            ) : (
-              <WeekGrid
-                days={days}
-                rep={weekRep}
-                events={allEvents}
-                now={now}
-                todayCivil={todayCivil}
-                onSelect={setSelected}
-              />
-            )}
+            <WeekGrid
+              days={days}
+              events={visibleEvents}
+              now={now}
+              isCivilToday={isCivilToday}
+              onSelect={setSelected}
+            />
           </div>
         </div>
       )}
@@ -415,16 +390,7 @@ function UnbookedList({
   onConfirm: (oppId: string, name: string) => void;
   onSelect: (ev: CalEvent) => void;
 }) {
-  // Deduplicate by leadId (we push two mirrored events per booking).
-  const seen = new Set<string>();
-  const unique = events.filter((ev) => {
-    const key = ev.oppId ?? ev.leadId;
-    if (!key) return true;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  if (unique.length === 0) {
+  if (events.length === 0) {
     return (
       <div className="min-h-0 flex-1 overflow-auto p-6">
         <p className="text-slate-400">No unconfirmed direct bookings.</p>
@@ -435,7 +401,7 @@ function UnbookedList({
   return (
     <div className="min-h-0 flex-1 overflow-auto p-6">
       <ul className="grid gap-2">
-        {unique
+        {events
           .slice()
           .sort((a, b) => +new Date(a.startISO) - +new Date(b.startISO))
           .map((ev) => {
@@ -462,7 +428,7 @@ function UnbookedList({
                   </span>
                 )}
                 <button type="button" onClick={() => onSelect(ev)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                  <Avatar name={lead?.name ?? ev.rep} size={32} rounded="lg" />
+                  <Avatar name={lead?.name ?? ev.leadName ?? "Lead"} size={32} rounded="lg" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       {lead ? (
@@ -474,14 +440,14 @@ function UnbookedList({
                           {lead.name}
                         </Link>
                       ) : (
-                        <span className="font-semibold text-white">{ev.leadName ?? ev.rep}</span>
+                        <span className="font-semibold text-white">{ev.leadName ?? "Lead"}</span>
                       )}
                       {ev.oppStatus && <OppChip status={ev.oppStatus} />}
                       <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] text-slate-300">direct booking</span>
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">unconfirmed</span>
                     </div>
                     <p className="text-[12px] text-slate-400">
-                      {formatDayYear(ev.startISO)} · {formatTime(ev.startISO)} · closer {ev.closer ?? ev.rep}
+                      {formatDayYear(ev.startISO)} · {formatTime(ev.startISO)} · closer {ev.closer ?? "—"}
                     </p>
                   </div>
                 </button>
@@ -502,90 +468,86 @@ function UnbookedList({
   );
 }
 
-function DayGrid({
-  day,
-  reps,
+function WeekGrid({
+  days,
   events,
   now,
-  isToday,
+  isCivilToday,
   onSelect,
 }: {
-  day: { y: number; m: number; d: number };
-  reps: string[];
+  days: { y: number; m: number; d: number }[];
   events: CalEvent[];
   now: Date;
-  isToday: boolean;
+  isCivilToday: (c: { y: number; m: number; d: number }) => boolean;
   onSelect: (ev: CalEvent) => void;
 }) {
   const totalHeight = hoursInView() * HOUR_PX;
-  const hours = Array.from({ length: hoursInView() + 1 }, (_, i) => DAY_START_HOUR + i);
   const nowTopPct = nowOffsetPct(now);
 
   return (
     <div className="relative" style={{ width: "100%" }}>
       <div className="sticky top-0 z-10 flex border-b border-white/10 bg-[rgba(18,18,22,0.75)] backdrop-blur">
         <div style={{ width: TIME_COL_PX }} className="shrink-0" />
-        {reps.map((rep) => (
-          <div key={rep} className="flex min-w-0 flex-1 items-center gap-2 border-l border-white/10 px-2 py-2">
-            <Avatar name={rep} size={22} />
-            <span className="truncate text-[12px] font-semibold text-white">{rep}</span>
-          </div>
-        ))}
+        {days.map((d) => {
+          const isToday = isCivilToday(d);
+          return (
+            <div
+              key={`${d.y}-${d.m}-${d.d}`}
+              className={`min-w-0 flex-1 border-l border-white/10 px-2 py-2 text-center text-[12px] ${
+                isToday ? "text-white" : "text-slate-400"
+              }`}
+            >
+              <div className={`font-semibold ${isToday ? "text-white" : ""}`}>{etDayLabel(d)}</div>
+              {isToday && <div className="text-[10px] text-[#ff453a]">Today</div>}
+            </div>
+          );
+        })}
       </div>
       <div className="flex" style={{ height: totalHeight }}>
         <div style={{ width: TIME_COL_PX }} className="relative shrink-0 border-r border-white/10 text-right">
-          {hours.slice(0, -1).map((h) => (
+          {Array.from({ length: hoursInView() }, (_, i) => DAY_START_HOUR + i).map((h) => (
             <div key={h} className="pr-2 text-[11px] text-slate-500" style={{ height: HOUR_PX }}>
               <span style={{ position: "relative", top: -6 }}>{hourLabel(h)}</span>
             </div>
           ))}
         </div>
-        {reps.map((rep) => (
-          <RepColumn
-            key={rep}
-            day={day}
-            rep={rep}
+        {days.map((d) => (
+          <DayCol
+            key={`${d.y}-${d.m}-${d.d}`}
+            day={d}
             events={events}
             totalHeight={totalHeight}
+            isToday={isCivilToday(d)}
+            nowTopPct={nowTopPct}
             onSelect={onSelect}
           />
         ))}
-        {isToday && nowTopPct >= 0 && nowTopPct <= 100 && (
-          <div
-            className="pointer-events-none absolute left-0 right-0 z-[5]"
-            style={{ top: `${nowTopPct}%`, borderTop: "2px solid #ff453a" }}
-          >
-            <span
-              className="absolute -top-[5px] h-3 w-3 rounded-full"
-              style={{ background: "#ff453a", left: TIME_COL_PX - 6 }}
-            />
-          </div>
-        )}
       </div>
     </div>
   );
 }
 
-function RepColumn({
+function DayCol({
   day,
-  rep,
   events,
   totalHeight,
+  isToday,
+  nowTopPct,
   onSelect,
 }: {
   day: { y: number; m: number; d: number };
-  rep: string;
   events: CalEvent[];
   totalHeight: number;
+  isToday: boolean;
+  nowTopPct: number;
   onSelect: (ev: CalEvent) => void;
 }) {
   const dayEvents = useMemo(
-    () => events.filter((ev) => ev.rep === rep && sameCivilDay(ev.startISO, day)),
-    [events, rep, day],
+    () => events.filter((ev) => sameCivilDay(ev.startISO, day)),
+    [events, day],
   );
   const laid = useMemo(() => layoutDay(dayEvents), [dayEvents]);
   const hourLines = Array.from({ length: hoursInView() }, (_, i) => i);
-
   return (
     <div className="relative min-w-0 flex-1 border-l border-white/10" style={{ height: totalHeight }}>
       {hourLines.map((i) => (
@@ -594,6 +556,14 @@ function RepColumn({
       {laid.map((n) => (
         <EventBlock key={n.event.id} laid={n} onSelect={onSelect} />
       ))}
+      {isToday && nowTopPct >= 0 && nowTopPct <= 100 && (
+        <div
+          className="pointer-events-none absolute left-0 right-0 z-[5]"
+          style={{ top: `${nowTopPct}%`, borderTop: "2px solid #ff453a" }}
+        >
+          <span className="absolute -left-[5px] -top-[5px] h-3 w-3 rounded-full" style={{ background: "#ff453a" }} />
+        </div>
+      )}
     </div>
   );
 }
@@ -630,72 +600,6 @@ function EventBlock({
         {laid.event.oppStatus ? ` · ${laid.event.oppStatus}` : ""}
       </div>
     </button>
-  );
-}
-
-function WeekGrid({
-  days,
-  rep,
-  events,
-  now,
-  todayCivil,
-  onSelect,
-}: {
-  days: { y: number; m: number; d: number }[];
-  rep: string;
-  events: CalEvent[];
-  now: Date;
-  todayCivil: { y: number; m: number; d: number };
-  onSelect: (ev: CalEvent) => void;
-}) {
-  const totalHeight = hoursInView() * HOUR_PX;
-  const nowTopPct = nowOffsetPct(now);
-
-  return (
-    <div className="relative" style={{ width: "100%" }}>
-      <div className="sticky top-0 z-10 flex border-b border-white/10 bg-[rgba(18,18,22,0.75)] backdrop-blur">
-        <div style={{ width: TIME_COL_PX }} className="shrink-0 flex items-center justify-end pr-2 text-[11px] text-slate-500">
-          <Avatar name={rep} size={16} />
-          <span className="ml-1 truncate">{rep}</span>
-        </div>
-        {days.map((d) => {
-          const isToday = d.y === todayCivil.y && d.m === todayCivil.m && d.d === todayCivil.d;
-          return (
-            <div
-              key={`${d.y}-${d.m}-${d.d}`}
-              className={`min-w-0 flex-1 border-l border-white/10 px-2 py-2 text-center text-[12px] ${isToday ? "text-white" : "text-slate-400"}`}
-            >
-              <div className="font-semibold">{etDayLabel(d)}</div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex" style={{ height: totalHeight }}>
-        <div style={{ width: TIME_COL_PX }} className="relative shrink-0 border-r border-white/10 text-right">
-          {Array.from({ length: hoursInView() }, (_, i) => DAY_START_HOUR + i).map((h) => (
-            <div key={h} className="pr-2 text-[11px] text-slate-500" style={{ height: HOUR_PX }}>
-              <span style={{ position: "relative", top: -6 }}>{hourLabel(h)}</span>
-            </div>
-          ))}
-        </div>
-        {days.map((d) => {
-          const isToday = d.y === todayCivil.y && d.m === todayCivil.m && d.d === todayCivil.d;
-          return (
-            <div key={`${d.y}-${d.m}-${d.d}`} className="relative min-w-0 flex-1">
-              <RepColumn day={d} rep={rep} events={events} totalHeight={totalHeight} onSelect={onSelect} />
-              {isToday && nowTopPct >= 0 && nowTopPct <= 100 && (
-                <div
-                  className="pointer-events-none absolute left-0 right-0 z-[5]"
-                  style={{ top: `${nowTopPct}%`, borderTop: "2px solid #ff453a" }}
-                >
-                  <span className="absolute -left-[5px] -top-[5px] h-3 w-3 rounded-full" style={{ background: "#ff453a" }} />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 
@@ -740,12 +644,6 @@ function EventPopover({
         </div>
 
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px]">
-          <dt className="text-slate-500">On calendar of</dt>
-          <dd className="flex items-center gap-2 text-white">
-            <Avatar name={event.rep} size={18} />
-            {event.rep}
-          </dd>
-
           <dt className="text-slate-500">When</dt>
           <dd className="text-white">
             {formatDayYear(event.startISO)} · {formatTime(event.startISO).replace(" ET", "")} – {endLabel}

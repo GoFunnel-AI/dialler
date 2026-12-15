@@ -131,7 +131,7 @@ export function Notifications() {
   if (!visible.length) return null;
 
   return (
-    <div className="pointer-events-none fixed right-4 top-[280px] z-40 flex w-[300px] flex-col gap-2">
+    <div className="pointer-events-none fixed right-4 top-[72px] z-40 flex w-[300px] flex-col gap-2">
       {visible.map((notification) => (
         <Card key={notification.id} notification={notification} onDismiss={dismissNotification} onClaim={claimAndDial} />
       ))}
