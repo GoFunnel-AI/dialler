@@ -184,18 +184,18 @@ const YT_C = {
 };
 
 const ADDRESSES = [
-  "418 Arch Street, Philadelphia, PA 19106",
-  "900 Wilshire Boulevard, Los Angeles, CA 90017",
-  "200 Park Avenue, New York, NY 10166",
-  "233 S Wacker Drive, Chicago, IL 60606",
-  "100 Congress Avenue, Austin, TX 78701",
-  "501 Boylston Street, Boston, MA 02116",
-  "101 Market Street, San Francisco, CA 94105",
-  "600 Peachtree Street NE, Atlanta, GA 30308",
-  "1201 3rd Avenue, Seattle, WA 98101",
-  "1700 Lincoln Street, Denver, CO 80203",
-  "100 E Pratt Street, Baltimore, MD 21202",
-  "401 N Michigan Avenue, Chicago, IL 60611",
+  "Philadelphia, USA",
+  "Los Angeles, USA",
+  "New York, USA",
+  "Chicago, USA",
+  "Austin, USA",
+  "Toronto, Canada",
+  "San Francisco, USA",
+  "Atlanta, USA",
+  "Manchester, UK",
+  "Denver, USA",
+  "Sydney, Australia",
+  "Dubai, UAE",
 ];
 
 const BLURBS = [
@@ -447,7 +447,7 @@ export function createSeed(now = new Date()): CrmState {
   gaurav.adName = "ad01_brand_red_built_for_you";
   gaurav.serviceInterested = "BizOps Offer";
   gaurav.lostReason = "";
-  gaurav.address = "418 Arch Street, Philadelphia, PA 19106";
+  gaurav.address = "Philadelphia, USA";
   gaurav.description = "Runs a 14-person agency. Asked about licensing the BizOps offer after the VSL.";
   gaurav.leadMagnet = false;
   gaurav.lostFromHot = false;

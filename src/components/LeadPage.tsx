@@ -278,7 +278,7 @@ export function LeadPage() {
               <Section title="ABOUT" icon={<span className="inline-block h-3.5 w-3.5 rounded-sm border border-slate-400" />}>
                 <div className="space-y-2 px-3 pb-3">
                   <AboutRow icon={<MapPin size={14} />}>
-                    <EditableText value={lead.address} placeholder="Add address..." onSave={(address) => updateLead(lead.id, { address })} />
+                    <EditableText value={lead.address} placeholder="Add location..." onSave={(address) => updateLead(lead.id, { address })} />
                   </AboutRow>
                   <AboutRow icon={<Link2 size={14} />}>
                     <EditableText className="text-blue-700" value={lead.url} placeholder="Add lead URL..." onSave={(url) => updateLead(lead.id, { url })} />
