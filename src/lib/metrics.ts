@@ -24,6 +24,9 @@ export const SETTER_TARGET = {
   dialsPerHour: 6,
 };
 
+/** A "Conversation" is a pickup that lasted at least this long (seconds). */
+export const CONVO_MIN_SECONDS = 240;
+
 export function rangeBounds(key: RangeKey, now: Date): { start: Date; end: Date; label: string } {
   const today = civilInET(now, 0);
   const startToday = new Date(zonedETISO(today.y, today.m, today.d, 0, 0));
@@ -89,7 +92,6 @@ export interface Dashboard {
   scale: number;
   team: SetterStats;
   setters: SetterStats[];
-  funnel: { leads: number; dials: number; connects: number; sets: number; shows: number };
   heatmap: number[][];
   heatMax: number;
 }
@@ -106,7 +108,7 @@ function statsFor(state: CrmState, setter: string | null, start: Date, end: Date
     (a) => isDial(a) && inRange(a.at, start, end) && (setter == null || a.user === setter),
   );
   const connects = dials.filter((a) => a.outcome === "answered");
-  const convos = connects.filter((a) => (a.durationSec ?? 0) >= 120);
+  const convos = connects.filter((a) => (a.durationSec ?? 0) >= CONVO_MIN_SECONDS);
   const talkSec = connects.reduce((sum, a) => sum + (a.durationSec ?? 0), 0);
   const hours = new Set<string>();
   for (const dial of dials) {
@@ -164,8 +166,6 @@ export function buildDashboard(state: CrmState, key: RangeKey, now = new Date())
     dialsPerHour: activeHours ? teamBase.dials / activeHours : null,
     activeHours,
   };
-  const cohortSets = state.opportunities.filter((opp) => inRange(opp.setAt, range.start, range.end));
-  const cohortShows = cohortSets.filter((opp) => opp.status === "Demo Completed" || opp.status === "Won").length;
   const heatmap = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
   for (const activity of state.activities) {
     if (!isDial(activity) || !inRange(activity.at, range.start, range.end)) continue;
@@ -180,13 +180,6 @@ export function buildDashboard(state: CrmState, key: RangeKey, now = new Date())
     scale: weightScale(key, now),
     team,
     setters,
-    funnel: {
-      leads: state.leads.filter((lead) => inRange(lead.createdAt, range.start, range.end)).length,
-      dials: team.dials,
-      connects: team.connects,
-      sets: cohortSets.length,
-      shows: cohortShows,
-    },
     heatmap,
     heatMax,
   };
