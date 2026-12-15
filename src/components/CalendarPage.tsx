@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Flame, UserPlus, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Flame, UserPlus, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import {
@@ -13,14 +13,12 @@ import {
 } from "../lib/format";
 import {
   buildCalendarEvents,
-  DAY_END_HOUR,
   DAY_START_HOUR,
   etDayLabel,
   EVENT_KINDS,
-  eventMinutesFromStart,
-  eventDurationMinutes,
   hoursInView,
   layoutDay,
+  LEGEND_KINDS,
   nowOffsetPct,
   sameCivilDay,
   type CalEvent,
@@ -58,13 +56,17 @@ function hourLabel(h: number): string {
   return h < 12 ? `${h} AM` : `${h - 12} PM`;
 }
 
+const ALL_SETTERS = "All Setters";
+const ALL_CLOSERS = "All Closers";
+
 export function CalendarPage() {
   const { state, updateOpportunity, flash } = useCrm();
   const now = useNow();
   const [tab, setTab] = useState<Tab>("mine");
   const [view, setView] = useState<ViewMode>("day");
   const [offsetDays, setOffsetDays] = useState(0);
-  const [weekFilter, setWeekFilter] = useState<string>(CURRENT_USER);
+  const [setterPick, setSetterPick] = useState<string>(ALL_SETTERS);
+  const [closerPick, setCloserPick] = useState<string>(ALL_CLOSERS);
   const [selected, setSelected] = useState<CalEvent | null>(null);
 
   const allEvents = useMemo(() => buildCalendarEvents(state, now), [state, now]);
@@ -72,7 +74,6 @@ export function CalendarPage() {
   const anchor = useMemo(() => {
     const t = civilInET(now);
     if (view === "day") return shiftCivil(t.y, t.m, t.d, offsetDays);
-    // week: anchor to start of week
     const dow = weekdayIndex(t.y, t.m, t.d);
     return shiftCivil(t.y, t.m, t.d, -dow + offsetDays * 7);
   }, [now, offsetDays, view]);
@@ -84,47 +85,92 @@ export function CalendarPage() {
 
   const reps: string[] = useMemo(() => {
     if (tab === "mine") return [CURRENT_USER];
-    if (tab === "setter") return [...SETTERS];
-    if (tab === "closer") return [...CLOSERS];
+    if (tab === "setter") return setterPick === ALL_SETTERS ? [...SETTERS] : [setterPick];
+    if (tab === "closer") return closerPick === ALL_CLOSERS ? [...CLOSERS] : [closerPick];
     if (tab === "team") return [CURRENT_USER, ...CLOSERS, ...SETTERS];
     return [];
-  }, [tab]);
+  }, [tab, setterPick, closerPick]);
+
+  const weekRep: string = useMemo(() => {
+    if (tab === "mine") return CURRENT_USER;
+    if (tab === "setter") return setterPick === ALL_SETTERS ? SETTERS[0]! : setterPick;
+    if (tab === "closer") return closerPick === ALL_CLOSERS ? CLOSERS[0]! : closerPick;
+    return CURRENT_USER;
+  }, [tab, setterPick, closerPick]);
 
   const todayCivil = civilInET(now);
   const isCivilToday = (c: { y: number; m: number; d: number }) =>
     c.y === todayCivil.y && c.m === todayCivil.m && c.d === todayCivil.d;
 
   const onFireUnconfirmed = useMemo(() => {
+    const seen = new Set<string>();
     return allEvents.filter((ev) => {
-      if (ev.type !== "strategy") return false;
-      if (ev.confirmed !== false) return false;
+      if (ev.type !== "booking-unconfirmed") return false;
+      if (!ev.leadId) return false;
+      if (seen.has(ev.leadId)) return false;
       const start = new Date(ev.startISO);
-      return sameCivilDay(ev.startISO, todayCivil) && start.getTime() >= now.getTime();
+      if (!sameCivilDay(ev.startISO, todayCivil)) return false;
+      if (start.getTime() < now.getTime()) return false;
+      seen.add(ev.leadId);
+      return true;
     });
   }, [allEvents, todayCivil, now]);
 
-  // -------- Unbooked / Calendly / grid rendering --------
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Calendar" meta="US Eastern · Example data" />
 
-      {/* Top tab bar */}
+      {/* Top tab bar — Setter/Closer tabs are inline dropdowns */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 px-6 pb-3">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              setTab(item.id);
-              setSelected(null);
-            }}
-            className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${
-              tab === item.id ? "bg-white/[0.12] text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+        {TABS.map((item) => {
+          if (item.id === "setter") {
+            return (
+              <TabDropdown
+                key="setter"
+                label={setterPick === ALL_SETTERS ? "Setter View" : setterPick}
+                active={tab === "setter"}
+                options={[ALL_SETTERS, ...SETTERS]}
+                selected={setterPick}
+                onPick={(val) => {
+                  setSetterPick(val);
+                  setTab("setter");
+                  setSelected(null);
+                }}
+              />
+            );
+          }
+          if (item.id === "closer") {
+            return (
+              <TabDropdown
+                key="closer"
+                label={closerPick === ALL_CLOSERS ? "Closer View" : closerPick}
+                active={tab === "closer"}
+                options={[ALL_CLOSERS, ...CLOSERS]}
+                selected={closerPick}
+                onPick={(val) => {
+                  setCloserPick(val);
+                  setTab("closer");
+                  setSelected(null);
+                }}
+              />
+            );
+          }
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setTab(item.id);
+                setSelected(null);
+              }}
+              className={`rounded-full px-3 py-1.5 text-[12px] font-medium transition ${
+                tab === item.id ? "bg-white/[0.12] text-white" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Toolbar: day/week + nav (only on grid tabs) */}
@@ -137,9 +183,7 @@ export function CalendarPage() {
                 setView("day");
                 setOffsetDays(0);
               }}
-              className={`rounded-full px-3 py-1 text-[12px] font-medium ${
-                view === "day" ? "bg-white/[0.15] text-white" : "text-slate-400 hover:text-white"
-              }`}
+              className={`rounded-full px-3 py-1 text-[12px] font-medium ${view === "day" ? "bg-white/[0.15] text-white" : "text-slate-400 hover:text-white"}`}
             >
               Day
             </button>
@@ -149,9 +193,7 @@ export function CalendarPage() {
                 setView("week");
                 setOffsetDays(0);
               }}
-              className={`rounded-full px-3 py-1 text-[12px] font-medium ${
-                view === "week" ? "bg-white/[0.15] text-white" : "text-slate-400 hover:text-white"
-              }`}
+              className={`rounded-full px-3 py-1 text-[12px] font-medium ${view === "week" ? "bg-white/[0.15] text-white" : "text-slate-400 hover:text-white"}`}
             >
               Week
             </button>
@@ -187,36 +229,15 @@ export function CalendarPage() {
               : `${etDayLabel(days[0]!)} – ${etDayLabel(days[6]!)}`}
           </div>
 
-          {view === "week" && tab !== "mine" && (
-            <select
-              value={reps.includes(weekFilter) ? weekFilter : (reps[0] ?? CURRENT_USER)}
-              onChange={(e) => setWeekFilter(e.target.value)}
-              className="rounded-full border border-white/10 bg-white/[0.06] px-3 py-1 text-[12px] text-slate-200 outline-none"
-            >
-              {reps.map((r) => (
-                <option key={r} value={r} className="bg-[#1c1c1e] text-white">
-                  {r}
-                </option>
-              ))}
-            </select>
-          )}
-
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-[11px] text-slate-400">
-            <LegendChip type="strategy" />
-            <LegendChip type="power-dial" />
-            <LegendChip type="speed-to-lead" />
-            <LegendChip type="callback" />
-            <LegendChip type="huddle" />
-            <LegendChip type="one-on-one" />
-            <LegendChip type="training" />
-            <LegendChip type="lunch" />
-            <LegendChip type="admin" />
-            <LegendChip type="out" />
+            {LEGEND_KINDS.map((kind) => (
+              <LegendChip key={kind} type={kind} />
+            ))}
           </div>
         </div>
       )}
 
-      {/* On-fire strip (only on grid tabs when relevant) */}
+      {/* On-fire strip */}
       {tab !== "calendly" && tab !== "unbooked" && onFireUnconfirmed.length > 0 && (
         <div className="shrink-0 px-6 pb-2">
           <div
@@ -237,19 +258,18 @@ export function CalendarPage() {
                 onClick={() => setSelected(ev)}
                 className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white hover:bg-white/15"
               >
-                {formatTime(ev.startISO)} · {leadNameFromTitle(ev.title)}
+                {formatTime(ev.startISO)} · {ev.leadName ?? "Lead"}
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {/* Main area */}
       {tab === "calendly" && <CalendlyPane />}
 
       {tab === "unbooked" && (
         <UnbookedList
-          events={allEvents.filter((ev) => ev.type === "strategy" && ev.bookedVia === "direct" && ev.confirmed === false)}
+          events={allEvents.filter((ev) => ev.type === "booking-unconfirmed" && ev.bookedVia === "direct")}
           state={state}
           now={now}
           onConfirm={(oppId, name) => {
@@ -275,7 +295,7 @@ export function CalendarPage() {
             ) : (
               <WeekGrid
                 days={days}
-                rep={tab === "mine" ? CURRENT_USER : reps.includes(weekFilter) ? weekFilter : (reps[0] ?? CURRENT_USER)}
+                rep={weekRep}
                 events={allEvents}
                 now={now}
                 todayCivil={todayCivil}
@@ -286,7 +306,6 @@ export function CalendarPage() {
         </div>
       )}
 
-      {/* Event popover */}
       {selected && (
         <EventPopover
           event={selected}
@@ -294,8 +313,8 @@ export function CalendarPage() {
           onConfirm={() => {
             if (selected.oppId) {
               updateOpportunity(selected.oppId, { confirmed: true });
-              flash(`Confirmed ${leadNameFromTitle(selected.title)}`);
-              setSelected({ ...selected, confirmed: true });
+              flash(`Confirmed ${selected.leadName ?? "booking"}`);
+              setSelected({ ...selected, confirmed: true, type: "booking-confirmed" });
             }
           }}
         />
@@ -304,9 +323,55 @@ export function CalendarPage() {
   );
 }
 
-function leadNameFromTitle(title: string): string {
-  const i = title.indexOf(" — ");
-  return i > 0 ? title.slice(0, i) : title;
+function TabDropdown({
+  label,
+  active,
+  options,
+  selected,
+  onPick,
+}: {
+  label: string;
+  active: boolean;
+  options: string[];
+  selected: string;
+  onPick: (val: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium transition ${
+          active ? "bg-white/[0.12] text-white" : "text-slate-400 hover:text-white"
+        }`}
+      >
+        {label}
+        <ChevronDown size={12} />
+      </button>
+      {open && (
+        <div className="glass-pane absolute left-0 top-full z-30 mt-1 min-w-[180px] rounded-xl py-1">
+          {options.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => {
+                onPick(opt);
+                setOpen(false);
+              }}
+              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] transition ${
+                opt === selected ? "bg-white/[0.1] text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+              }`}
+            >
+              {opt !== "All Setters" && opt !== "All Closers" && <Avatar name={opt} size={18} />}
+              {opt}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function LegendChip({ type }: { type: EventType }) {
@@ -350,7 +415,16 @@ function UnbookedList({
   onConfirm: (oppId: string, name: string) => void;
   onSelect: (ev: CalEvent) => void;
 }) {
-  if (events.length === 0) {
+  // Deduplicate by leadId (we push two mirrored events per booking).
+  const seen = new Set<string>();
+  const unique = events.filter((ev) => {
+    const key = ev.oppId ?? ev.leadId;
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (unique.length === 0) {
     return (
       <div className="min-h-0 flex-1 overflow-auto p-6">
         <p className="text-slate-400">No unconfirmed direct bookings.</p>
@@ -361,7 +435,7 @@ function UnbookedList({
   return (
     <div className="min-h-0 flex-1 overflow-auto p-6">
       <ul className="grid gap-2">
-        {events
+        {unique
           .slice()
           .sort((a, b) => +new Date(a.startISO) - +new Date(b.startISO))
           .map((ev) => {
@@ -400,21 +474,21 @@ function UnbookedList({
                           {lead.name}
                         </Link>
                       ) : (
-                        <span className="font-semibold text-white">{ev.rep}</span>
+                        <span className="font-semibold text-white">{ev.leadName ?? ev.rep}</span>
                       )}
                       {ev.oppStatus && <OppChip status={ev.oppStatus} />}
                       <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] text-slate-300">direct booking</span>
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">unconfirmed</span>
                     </div>
                     <p className="text-[12px] text-slate-400">
-                      {formatDayYear(ev.startISO)} · {formatTime(ev.startISO)} · closer {ev.rep}
+                      {formatDayYear(ev.startISO)} · {formatTime(ev.startISO)} · closer {ev.closer ?? ev.rep}
                     </p>
                   </div>
                 </button>
                 {ev.oppId && (
                   <button
                     type="button"
-                    onClick={() => onConfirm(ev.oppId!, lead?.name ?? ev.rep)}
+                    onClick={() => onConfirm(ev.oppId!, lead?.name ?? ev.leadName ?? "booking")}
                     className="pill-button rounded-full px-3 py-1 text-[12px] text-white"
                   >
                     Confirm
@@ -428,7 +502,6 @@ function UnbookedList({
   );
 }
 
-// -------- Day grid (time column + N rep columns) --------
 function DayGrid({
   day,
   reps,
@@ -450,7 +523,6 @@ function DayGrid({
 
   return (
     <div className="relative" style={{ width: "100%" }}>
-      {/* Header row */}
       <div className="sticky top-0 z-10 flex border-b border-white/10 bg-[rgba(18,18,22,0.75)] backdrop-blur">
         <div style={{ width: TIME_COL_PX }} className="shrink-0" />
         {reps.map((rep) => (
@@ -461,19 +533,13 @@ function DayGrid({
         ))}
       </div>
       <div className="flex" style={{ height: totalHeight }}>
-        {/* Time column */}
         <div style={{ width: TIME_COL_PX }} className="relative shrink-0 border-r border-white/10 text-right">
           {hours.slice(0, -1).map((h) => (
-            <div
-              key={h}
-              className="pr-2 text-[11px] text-slate-500"
-              style={{ height: HOUR_PX, paddingTop: 0 }}
-            >
+            <div key={h} className="pr-2 text-[11px] text-slate-500" style={{ height: HOUR_PX }}>
               <span style={{ position: "relative", top: -6 }}>{hourLabel(h)}</span>
             </div>
           ))}
         </div>
-        {/* Person columns */}
         {reps.map((rep) => (
           <RepColumn
             key={rep}
@@ -484,15 +550,13 @@ function DayGrid({
             onSelect={onSelect}
           />
         ))}
-
-        {/* Red current-time line (across all columns) */}
         {isToday && nowTopPct >= 0 && nowTopPct <= 100 && (
           <div
             className="pointer-events-none absolute left-0 right-0 z-[5]"
-            style={{ top: `calc(${nowTopPct}% )`, borderTop: "2px solid #ff453a" }}
+            style={{ top: `${nowTopPct}%`, borderTop: "2px solid #ff453a" }}
           >
             <span
-              className="absolute -left-1 -top-[5px] h-3 w-3 rounded-full"
+              className="absolute -top-[5px] h-3 w-3 rounded-full"
               style={{ background: "#ff453a", left: TIME_COL_PX - 6 }}
             />
           </div>
@@ -520,17 +584,12 @@ function RepColumn({
     [events, rep, day],
   );
   const laid = useMemo(() => layoutDay(dayEvents), [dayEvents]);
-
   const hourLines = Array.from({ length: hoursInView() }, (_, i) => i);
 
   return (
     <div className="relative min-w-0 flex-1 border-l border-white/10" style={{ height: totalHeight }}>
       {hourLines.map((i) => (
-        <div
-          key={i}
-          className="border-b border-white/5"
-          style={{ height: HOUR_PX }}
-        />
+        <div key={i} className="border-b border-white/5" style={{ height: HOUR_PX }} />
       ))}
       {laid.map((n) => (
         <EventBlock key={n.event.id} laid={n} onSelect={onSelect} />
@@ -547,16 +606,13 @@ function EventBlock({
   onSelect: (ev: CalEvent) => void;
 }) {
   const meta = EVENT_KINDS[laid.event.type];
-  const isStripe = laid.event.type === "out";
   const style: CSSProperties = {
     position: "absolute",
     top: `${laid.topPct}%`,
     height: `${laid.heightPct}%`,
     left: `calc(${laid.leftPct}% + 2px)`,
     width: `calc(${laid.widthPct}% - 4px)`,
-    background: isStripe
-      ? `repeating-linear-gradient(135deg, ${meta.color} 0 8px, rgba(28,28,30,0.55) 8px 14px)`
-      : meta.color,
+    background: meta.color,
     borderLeft: `3px solid ${meta.accent}`,
     color: meta.text,
   };
@@ -577,7 +633,6 @@ function EventBlock({
   );
 }
 
-// -------- Week grid (7 days for a single rep) --------
 function WeekGrid({
   days,
   rep,
@@ -599,7 +654,10 @@ function WeekGrid({
   return (
     <div className="relative" style={{ width: "100%" }}>
       <div className="sticky top-0 z-10 flex border-b border-white/10 bg-[rgba(18,18,22,0.75)] backdrop-blur">
-        <div style={{ width: TIME_COL_PX }} className="shrink-0" />
+        <div style={{ width: TIME_COL_PX }} className="shrink-0 flex items-center justify-end pr-2 text-[11px] text-slate-500">
+          <Avatar name={rep} size={16} />
+          <span className="ml-1 truncate">{rep}</span>
+        </div>
         {days.map((d) => {
           const isToday = d.y === todayCivil.y && d.m === todayCivil.m && d.d === todayCivil.d;
           return (
@@ -641,7 +699,6 @@ function WeekGrid({
   );
 }
 
-// -------- Event popover --------
 function EventPopover({
   event,
   onClose,
@@ -657,8 +714,9 @@ function EventPopover({
   const lead = event.leadId ? state.leads.find((l) => l.id === event.leadId) : null;
   const endP = partsET(new Date(event.endISO));
   const endLabel = `${endP.hour % 12 === 0 ? 12 : endP.hour % 12}:${String(endP.minute).padStart(2, "0")} ${endP.hour < 12 ? "AM" : "PM"} ET`;
+  const isBooking = event.type.startsWith("booking-");
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
       <div ref={ref} className="glass-pane w-full max-w-md rounded-3xl p-5">
         <div className="mb-3 flex items-start gap-3">
           <span
@@ -667,7 +725,9 @@ function EventPopover({
           />
           <div className="min-w-0 flex-1">
             <h3 className="text-[16px] font-semibold text-white">{event.title}</h3>
-            <p className="text-[12px] text-slate-400">{meta.label}</p>
+            <p className="text-[12px] text-slate-400">
+              {isBooking ? "Lead booking" : "Team meeting"} · {meta.label}
+            </p>
           </div>
           <button
             type="button"
@@ -680,7 +740,7 @@ function EventPopover({
         </div>
 
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px]">
-          <dt className="text-slate-500">Rep</dt>
+          <dt className="text-slate-500">On calendar of</dt>
           <dd className="flex items-center gap-2 text-white">
             <Avatar name={event.rep} size={18} />
             {event.rep}
@@ -690,6 +750,26 @@ function EventPopover({
           <dd className="text-white">
             {formatDayYear(event.startISO)} · {formatTime(event.startISO).replace(" ET", "")} – {endLabel}
           </dd>
+
+          {event.closer && (
+            <>
+              <dt className="text-slate-500">Closer</dt>
+              <dd className="flex items-center gap-2 text-white">
+                <Avatar name={event.closer} size={18} />
+                {event.closer}
+              </dd>
+            </>
+          )}
+
+          {event.setter && (
+            <>
+              <dt className="text-slate-500">Setter</dt>
+              <dd className="flex items-center gap-2 text-white">
+                <Avatar name={event.setter} size={18} />
+                {event.setter}
+              </dd>
+            </>
+          )}
 
           {lead && (
             <>
@@ -722,7 +802,7 @@ function EventPopover({
             </>
           )}
 
-          {event.confirmed !== undefined && event.type === "strategy" && (
+          {isBooking && event.confirmed !== undefined && (
             <>
               <dt className="text-slate-500">Confirmed</dt>
               <dd className="text-slate-200">{event.confirmed ? "Yes" : "No"}</dd>
@@ -730,7 +810,7 @@ function EventPopover({
           )}
         </dl>
 
-        {event.type === "strategy" && event.confirmed === false && event.oppId && (
+        {isBooking && event.confirmed === false && event.oppId && (
           <div className="mt-4 flex justify-end">
             <button
               type="button"
@@ -745,6 +825,3 @@ function EventPopover({
     </div>
   );
 }
-
-// Silence unused warnings for helpers that only this module imports but used indirectly in types.
-export const _calendarUses = { eventMinutesFromStart, eventDurationMinutes, DAY_END_HOUR };

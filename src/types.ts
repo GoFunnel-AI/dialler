@@ -167,6 +167,28 @@ export interface Celebration {
   mine: boolean;
 }
 
+export interface SummitState {
+  /** Daily sets target each climber is racing toward. */
+  dailyTarget: number;
+  /** YYYY-MM-DD ET of the day the counts belong to. */
+  anchor: string;
+  /** Sets booked today per setter. */
+  counts: Record<string, number>;
+  /** Last booking ISO timestamp per setter, used for streak + animation triggers. */
+  lastAt: Record<string, string>;
+  /** Count of back-to-back bookings in the current rolling 60-min window. */
+  streak: Record<string, number>;
+  /** Monotonic bookings log for the ticker/overtake detection. */
+  log: SummitBooking[];
+}
+
+export interface SummitBooking {
+  id: string;
+  setter: string;
+  at: string;
+  leadName?: string;
+}
+
 export interface SessionState {
   signedInAs: string | null;
   email: string | null;
@@ -190,6 +212,7 @@ export interface CrmState {
   notifications: Notification[];
   session: SessionState;
   celebration: Celebration | null;
+  summit: SummitState;
 }
 
 export const CRM_VERSION = 2;

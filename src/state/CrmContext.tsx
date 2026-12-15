@@ -56,6 +56,7 @@ interface CrmApi {
   clearReauth: () => void;
   celebrate: (name: string, dialCount: number, mine?: boolean) => void;
   clearCelebration: () => void;
+  logSummitSet: (setter: string, leadName?: string) => void;
 }
 
 export const DIAL_MILESTONE = 100;
@@ -392,6 +393,26 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     setState((prev) => (prev.celebration ? { ...prev, celebration: null } : prev));
   }, []);
 
+  const logSummitSet = useCallback<CrmApi["logSummitSet"]>((setter, leadName) => {
+    setState((prev) => {
+      const summit = prev.summit;
+      const nowIso = new Date().toISOString();
+      const lastIso = summit.lastAt[setter];
+      const withinHour = lastIso ? Date.now() - new Date(lastIso).getTime() < 60 * 60_000 : false;
+      const nextStreak = withinHour ? (summit.streak[setter] ?? 1) + 1 : 1;
+      return {
+        ...prev,
+        summit: {
+          ...summit,
+          counts: { ...summit.counts, [setter]: (summit.counts[setter] ?? 0) + 1 },
+          lastAt: { ...summit.lastAt, [setter]: nowIso },
+          streak: { ...summit.streak, [setter]: nextStreak },
+          log: [{ id: nid("summit"), setter, at: nowIso, leadName }, ...summit.log].slice(0, 30),
+        },
+      };
+    });
+  }, []);
+
   const sendWhisperflow = useCallback<CrmApi["sendWhisperflow"]>(
     (leadId) => {
       const current = stateRef.current;
@@ -470,6 +491,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       clearReauth,
       celebrate,
       clearCelebration,
+      logSummitSet,
     }),
     [
       state,
@@ -500,6 +522,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       clearReauth,
       celebrate,
       clearCelebration,
+      logSummitSet,
     ],
   );
 

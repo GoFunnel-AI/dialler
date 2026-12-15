@@ -1334,6 +1334,88 @@ export function createSeed(now = new Date()): CrmState {
     return opportunities.filter((o) => o.leadId === leadId);
   }
 
+  // --- Setter Summit race: seed TODAY'S bookings per setter so each column mirrors the climbing race. ---
+  // Counts match CrmState.summit.counts seeded below. 70% confirmed, 30% unconfirmed per setter.
+  const setterPlan: { setter: string; count: number }[] = [
+    { setter: "James Boon", count: 6 },
+    { setter: "Natalie Borovska", count: 5 },
+    { setter: "Junior Samuels", count: 3 },
+    { setter: "David Pedzai", count: 4 },
+    { setter: "Hamza", count: 7 },
+  ];
+  // Pool: leads untouched by setter planning / signed / webinar seeding above, to keep columns clean.
+  const touched = new Set<string>([
+    ...freshRaff.map((l) => l.id),
+    ...sharedOld.map((l) => l.id),
+    ...directNoTriageCandidates.map((l) => l.id),
+    ...raffLeads.map((l) => l.id),
+    ...webinarDirect.map((l) => l.id),
+    ...webinarNB.map((l) => l.id),
+    ...webinarOptNS.map((l) => l.id),
+    ...rescheduleTargets.map((l) => l.id),
+    ...sevenFrtLeads.map((l) => l.id),
+  ]);
+  const summitPool = leads.filter((l) => !touched.has(l.id) && l.status !== "Bad Fit" && l.status !== "Unqualified");
+  // Spread demo slots across the day so bookings don't collide on one time.
+  const hourSlots = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+  let poolCursor = 0;
+  setterPlan.forEach((plan, sIdx) => {
+    for (let i = 0; i < plan.count; i++) {
+      if (poolCursor >= summitPool.length) break;
+      const lead = summitPool[poolCursor++]!;
+      lead.setter = plan.setter;
+      // Rotate closer deterministically so Closer View also has setter-attributed bookings.
+      lead.closer = CLOSERS[(sIdx + i) % CLOSERS.length]!;
+      const slotIdx = (sIdx * 2 + i) % hourSlots.length;
+      const hr = hourSlots[slotIdx]!;
+      const min = i % 2 === 0 ? 0 : 30;
+      const confirmed = (sIdx + i) % 3 !== 0; // ~2/3 confirmed, 1/3 unconfirmed for a realistic mix
+      const demoAt = atOffset(clock, 0, hr, min);
+      const contact = primaryContact(lead.id);
+      opportunities.push({
+        id: id(++nOpp, "opp"),
+        leadId: lead.id,
+        contactId: contact.id,
+        status: "Demo Booked",
+        confidence: confirmed ? 50 : 25,
+        value: 18000,
+        note: `Set by ${plan.setter.split(" ")[0]} with ${lead.closer!.split(" ")[0]}.`,
+        setAt: new Date(nowMs - (i + 1) * 30 * 60_000).toISOString(),
+        demoAt,
+        confirmed,
+        bookedVia: "setter",
+      });
+    }
+  });
+
+  // Also spread a handful of extra bookings across THIS WEEK so Week view shows multiple days.
+  setterPlan.forEach((plan, sIdx) => {
+    for (let d = 1; d <= 4; d++) {
+      if (poolCursor >= summitPool.length) break;
+      const lead = summitPool[poolCursor++]!;
+      lead.setter = plan.setter;
+      lead.closer = CLOSERS[(sIdx + d) % CLOSERS.length]!;
+      const hr = 9 + ((sIdx + d) % 8);
+      const min = d % 2 === 0 ? 0 : 30;
+      const confirmed = (sIdx + d) % 2 === 0;
+      const demoAt = atOffset(clock, d, hr, min);
+      const contact = primaryContact(lead.id);
+      opportunities.push({
+        id: id(++nOpp, "opp"),
+        leadId: lead.id,
+        contactId: contact.id,
+        status: "Demo Booked",
+        confidence: confirmed ? 45 : 25,
+        value: 18000,
+        note: `Set by ${plan.setter.split(" ")[0]} with ${lead.closer!.split(" ")[0]}.`,
+        setAt: new Date(nowMs - d * 24 * 3600_000).toISOString(),
+        demoAt,
+        confirmed,
+        bookedVia: "setter",
+      });
+    }
+  });
+
   // Default every existing opportunity to "confirmed via setter" so only new direct bookings are unbooked.
   // Preserve explicit confirmed / bookedVia values that the setter-planning seed already set.
   for (const opp of opportunities) {
@@ -1410,5 +1492,14 @@ export function createSeed(now = new Date()): CrmState {
     notifications,
     session,
     celebration: null,
+    summit: {
+      dailyTarget: 10,
+      anchor: anchorToday(clock),
+      // Starting mid-race so the climbers are visibly spread across the mountain.
+      counts: { "James Boon": 6, "Natalie Borovska": 5, "Junior Samuels": 3, "David Pedzai": 4, Hamza: 7 },
+      lastAt: {},
+      streak: {},
+      log: [],
+    },
   };
 }

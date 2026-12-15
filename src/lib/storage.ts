@@ -49,7 +49,18 @@ export function loadState(): CrmState {
     if (raw) {
       const parsed = JSON.parse(raw) as CrmState;
       if (parsed?.version === CRM_VERSION && Array.isArray(parsed.leads) && parsed.leads.length > 0) {
-        const hydrated: CrmState = { ...parsed, celebration: parsed.celebration ?? null };
+        const hydrated: CrmState = {
+          ...parsed,
+          celebration: parsed.celebration ?? null,
+          summit: parsed.summit ?? {
+            dailyTarget: 10,
+            anchor: parsed.anchor ?? anchorToday(),
+            counts: { "James Boon": 6, "Natalie Borovska": 5, "Junior Samuels": 3, "David Pedzai": 4, Hamza: 7 },
+            lastAt: {},
+            streak: {},
+            log: [],
+          },
+        };
         return realign(hydrated);
       }
     }

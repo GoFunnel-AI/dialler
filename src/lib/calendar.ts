@@ -1,62 +1,65 @@
 import type { CrmState, OppStatus } from "../types";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
-import { atOffset, civilInET, partsET, shiftCivil, weekdayIndex, zonedETISO } from "./format";
+import { partsET, shiftCivil, weekdayIndex, zonedETISO } from "./format";
 
-export type EventType =
-  | "strategy"
-  | "demo"
-  | "power-dial"
-  | "speed-to-lead"
-  | "callback"
-  | "huddle"
-  | "one-on-one"
-  | "lunch"
-  | "training"
-  | "call-review"
-  | "pipeline"
-  | "admin"
-  | "out";
+/**
+ * Calendar only shows:
+ *   - Lead bookings (strategy sessions / demos) rendered in RED (unconfirmed) or GREEN (confirmed).
+ *     Completed and no-show bookings stay as muted neutral so historic context sticks around.
+ *   - Team meetings everyone attends (Team Huddle, Pipeline Review, Setter Training) in neutral blue/grey.
+ *
+ * Personal blocks (Power Dial, Speed To Lead, Callback, Lunch, Admin, 1-1, Learning/Out) are no longer rendered.
+ */
+export type BookingKind = "booking-unconfirmed" | "booking-confirmed" | "booking-completed" | "booking-noshow" | "booking-other";
+export type MeetingKind = "huddle" | "training" | "pipeline";
+export type EventType = BookingKind | MeetingKind;
 
 export interface EventKindMeta {
   label: string;
-  /** Flat tint used for the chip and the event block background. */
   color: string;
-  /** Border/accent used on the left edge of the block. */
   accent: string;
-  /** Text color inside the block. */
   text: string;
 }
 
 export const EVENT_KINDS: Record<EventType, EventKindMeta> = {
-  strategy: { label: "Strategy Session", color: "rgba(10,132,255,0.28)", accent: "#0a84ff", text: "#dbeafe" },
-  demo: { label: "Demo", color: "rgba(10,132,255,0.28)", accent: "#0a84ff", text: "#dbeafe" },
-  "power-dial": { label: "Power Dial", color: "rgba(255,69,58,0.26)", accent: "#ff453a", text: "#fecaca" },
-  "speed-to-lead": { label: "Speed To Lead", color: "rgba(255,159,10,0.26)", accent: "#ff9f0a", text: "#fed7aa" },
-  callback: { label: "Callback Block", color: "rgba(191,90,242,0.26)", accent: "#bf5af2", text: "#e9d5ff" },
-  huddle: { label: "Team Huddle", color: "rgba(50,215,75,0.26)", accent: "#32d74b", text: "#bbf7d0" },
-  "one-on-one": { label: "1-1 with Raff", color: "rgba(100,210,255,0.24)", accent: "#64d2ff", text: "#bae6fd" },
-  lunch: { label: "Lunch", color: "rgba(142,142,147,0.22)", accent: "#8e8e93", text: "#e5e7eb" },
-  training: { label: "Training", color: "rgba(255,55,95,0.22)", accent: "#ff375f", text: "#fecdd3" },
-  "call-review": { label: "Call Review", color: "rgba(255,214,10,0.25)", accent: "#ffd60a", text: "#fef08a" },
-  pipeline: { label: "Pipeline Review", color: "rgba(48,209,88,0.22)", accent: "#30d158", text: "#bbf7d0" },
-  admin: { label: "Admin", color: "rgba(99,99,102,0.26)", accent: "#636366", text: "#d1d5db" },
-  out: { label: "Out / Blocked", color: "rgba(58,58,60,0.55)", accent: "#48484a", text: "#9ca3af" },
+  // Lead bookings — red / green dominate.
+  "booking-unconfirmed": { label: "Unconfirmed", color: "rgba(255, 69, 58, 0.26)", accent: "#ff453a", text: "#fecaca" },
+  "booking-confirmed": { label: "Confirmed", color: "rgba(48, 209, 88, 0.28)", accent: "#30d158", text: "#bbf7d0" },
+  "booking-completed": { label: "Completed", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
+  "booking-noshow": { label: "No Show", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
+  "booking-other": { label: "Rescheduled", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
+  // Team meetings — neutral blue/grey.
+  huddle: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
+  training: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
+  pipeline: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
 };
+
+/** Compact legend shown in the toolbar. */
+export const LEGEND_KINDS: EventType[] = ["booking-confirmed", "booking-unconfirmed", "huddle"];
 
 export interface CalEvent {
   id: string;
+  /** The person the event appears under on their calendar column. */
   rep: string;
   title: string;
   type: EventType;
   startISO: string;
   endISO: string;
+  /** Lead this booking is for (bookings only). */
   leadId?: string;
+  /** Lead name snapshot for fast labeling without a lookup. */
+  leadName?: string;
+  /** Closer the lead is booked with (bookings only). */
+  closer?: string;
+  /** Setter who set the booking (bookings only). */
+  setter?: string;
   oppId?: string;
   oppStatus?: OppStatus;
   confirmed?: boolean;
   bookedVia?: "setter" | "direct" | "calendly";
-  /** This event ships as example data. */
   example?: boolean;
+  /** For team meetings, also mark which groups attend (so Setter / Closer dropdowns show them). */
+  attendees?: "all" | "setters" | "closers";
 }
 
 export const ALL_REPS = [CURRENT_USER, ...CLOSERS, ...SETTERS];
@@ -104,147 +107,110 @@ function dowOf(target: { y: number; m: number; d: number }): number {
   return weekdayIndex(target.y, target.m, target.d);
 }
 
-/** Build every calendar event for the given week + today, deterministic from seed. */
+function bookingKind(opp: { status: OppStatus; confirmed?: boolean }): BookingKind {
+  if (opp.status === "No Show") return "booking-noshow";
+  if (opp.status === "Demo Completed") return "booking-completed";
+  if (opp.status === "Cancelled" || opp.status === "Rescheduled") return "booking-other";
+  return opp.confirmed === false ? "booking-unconfirmed" : "booking-confirmed";
+}
+
+/**
+ * Build every calendar event for the current + next week:
+ *   - One event per lead booking, assigned to the closer AND mirrored to the setter so Setter View works.
+ *   - Team meetings (Huddle Mon/Wed; Pipeline Review Tue; Setter Training mid-week) for everyone or the relevant group.
+ */
 export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
   const events: CalEvent[] = [];
   const weekStart = startOfWeekET(now);
-  const week = daysOfWeek(weekStart);
+  const week = [...daysOfWeek(weekStart), ...daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, 7))];
 
   let nId = 1;
   const id = () => `cal-${nId++}`;
 
-  const push = (
-    rep: string,
-    type: EventType,
-    day: { y: number; m: number; d: number },
-    startHour: number,
-    startMin: number,
-    endHour: number,
-    endMin: number,
-    title?: string,
-    extra?: Partial<CalEvent>,
-  ) => {
-    const startISO = zonedETISO(day.y, day.m, day.d, startHour, startMin);
-    const endISO = zonedETISO(day.y, day.m, day.d, endHour, endMin);
-    events.push({
-      id: id(),
-      rep,
-      title: title ?? EVENT_KINDS[type].label,
-      type,
-      startISO,
-      endISO,
-      example: true,
-      ...extra,
-    });
-  };
+  const demoLikeStatuses = new Set<OppStatus>([
+    "Demo Booked",
+    "Demo Completed",
+    "No Show",
+    "Cancelled",
+    "Rescheduled",
+  ]);
 
-  // -------- Opportunity-backed Strategy Sessions / demos --------
-  const demoLikeStatuses = new Set<OppStatus>(["Demo Booked", "Demo Completed", "No Show", "Cancelled", "Rescheduled"]);
+  // Lead bookings — one event under the closer, one under the setter.
   for (const opp of state.opportunities) {
     if (!demoLikeStatuses.has(opp.status)) continue;
     if (!opp.demoAt) continue;
-    const demo = new Date(opp.demoAt);
     const lead = state.leads.find((l) => l.id === opp.leadId);
     if (!lead) continue;
-    const rep = lead.closer || lead.owner;
-    const startISO = demo.toISOString();
-    const endISO = new Date(demo.getTime() + 45 * 60_000).toISOString();
-    events.push({
-      id: id(),
-      rep,
-      title: `${lead.name} — Strategy Session`,
-      type: "strategy",
+    const closer = lead.closer || lead.owner || "";
+    const setter = lead.setter || "";
+    const startISO = opp.demoAt;
+    const endISO = new Date(new Date(opp.demoAt).getTime() + 45 * 60_000).toISOString();
+    const kind = bookingKind(opp);
+
+    const base: Omit<CalEvent, "id" | "rep" | "title"> = {
+      type: kind,
       startISO,
       endISO,
       leadId: lead.id,
+      leadName: lead.name,
+      closer,
+      setter,
       oppId: opp.id,
       oppStatus: opp.status,
       confirmed: opp.confirmed,
       bookedVia: opp.bookedVia,
       example: true,
-    });
+    };
+    if (closer) {
+      const label = setter ? `${lead.name} → ${setter.split(" ")[0]}` : lead.name;
+      events.push({ id: id(), rep: closer, title: label, ...base });
+    }
+    if (setter && setter !== closer) {
+      const label = closer ? `${lead.name} → ${closer.split(" ")[0]}` : lead.name;
+      events.push({ id: id(), rep: setter, title: label, ...base });
+    }
   }
 
-  // -------- Recurring weekly blocks per rep (Mon-Fri) --------
+  // Team meetings for the two weeks we show.
+  const pushMeeting = (
+    day: { y: number; m: number; d: number },
+    type: MeetingKind,
+    startH: number,
+    startM: number,
+    endH: number,
+    endM: number,
+    title: string,
+    attendees: "all" | "setters" | "closers",
+  ) => {
+    const startISO = zonedETISO(day.y, day.m, day.d, startH, startM);
+    const endISO = zonedETISO(day.y, day.m, day.d, endH, endM);
+    const reps =
+      attendees === "all" ? ALL_REPS : attendees === "setters" ? SETTERS : CLOSERS;
+    for (const rep of reps) {
+      events.push({
+        id: id(),
+        rep,
+        title,
+        type,
+        startISO,
+        endISO,
+        attendees,
+        example: true,
+      });
+    }
+  };
+
   for (const day of week) {
-    const dow = dowOf(day); // 0 Sun ... 6 Sat
+    const dow = dowOf(day);
     if (dow === 0 || dow === 6) continue; // weekdays only
-
-    // Everyone: Lunch
-    for (const rep of ALL_REPS) push(rep, "lunch", day, 12, 30, 13, 30);
-
-    // Everyone: Team Huddle on Monday & Wednesday 9:00-9:30
-    if (dow === 1 || dow === 3) {
-      for (const rep of ALL_REPS) push(rep, "huddle", day, 9, 0, 9, 30, "Team Huddle");
-    }
-
-    // Everyone: Admin wrap-up block Monday 5-6pm
-    if (dow === 1) {
-      for (const rep of ALL_REPS) push(rep, "admin", day, 17, 0, 18, 0, "Admin · wrap-up");
-    }
-  }
-
-  // -------- Setters: Power Dials, Speed To Lead, Callbacks, Training --------
-  SETTERS.forEach((setter, sIdx) => {
-    for (const day of week) {
-      const dow = dowOf(day);
-      if (dow === 0 || dow === 6) continue;
-      // Speed To Lead block early morning (staggered by setter)
-      push(setter, "speed-to-lead", day, 8, 0, 9, 0);
-      // Morning Power Dial block
-      push(setter, "power-dial", day, 10, 0, 12, 0);
-      // Afternoon Power Dial block
-      push(setter, "power-dial", day, 14, 0, 16, 0, "Power Dial · Whakamole");
-      // Callback block end of day
-      push(setter, "callback", day, 16, 0, 17, 0);
-      // Setter Training: Tuesday OR Thursday depending on setter
-      if ((sIdx % 2 === 0 && dow === 2) || (sIdx % 2 === 1 && dow === 4)) {
-        push(setter, "training", day, 13, 30, 14, 0, "Setter Training");
-      }
-    }
-  });
-
-  // -------- Closers: Pipeline Review, Call Review --------
-  CLOSERS.forEach((closer, cIdx) => {
-    for (const day of week) {
-      const dow = dowOf(day);
-      if (dow === 0 || dow === 6) continue;
-      // Pipeline review Tuesday morning
-      if (dow === 2) push(closer, "pipeline", day, 10, 0, 10, 30, "Pipeline Review");
-      // Call review Thursday afternoon
-      if (dow === 4) push(closer, "call-review", day, 15, 0, 16, 0, "Call Review Block");
-      // 1-1 with Raff rotating day
-      const oneOnOneDow = [1, 2, 3, 4, 5][cIdx % 5]!;
-      if (dow === oneOnOneDow) {
-        push(closer, "one-on-one", day, 13, 30, 14, 0, "1-1 with Raff");
-        push(CURRENT_USER, "one-on-one", day, 13, 30, 14, 0, `1-1 with ${closer}`);
-      }
-    }
-  });
-
-  // -------- Raff's own additions --------
-  for (const day of week) {
-    const dow = dowOf(day);
-    if (dow === 0 || dow === 6) continue;
-    // Internal sales team sync Monday 11am
-    if (dow === 1) push(CURRENT_USER, "pipeline", day, 11, 0, 12, 0, "L&S Internal Sales Team");
-    // Coaching block Friday afternoon
-    if (dow === 5) push(CURRENT_USER, "training", day, 13, 30, 14, 30, "Coaching · 1-1s");
-    // Out/blocked example Wednesday morning
-    if (dow === 3) push(CURRENT_USER, "out", day, 7, 30, 8, 30, "Gym / deep work");
-  }
-
-  // Add a "Learning [Fixed]" out block for every setter early morning (mirrors reference calendar)
-  for (const day of week) {
-    const dow = dowOf(day);
-    if (dow === 0 || dow === 6) continue;
-    for (const s of SETTERS) push(s, "out", day, 7, 0, 7, 45, "Learning [Fixed]");
+    if (dow === 1 || dow === 3) pushMeeting(day, "huddle", 9, 0, 9, 30, "Team Huddle", "all");
+    if (dow === 2) pushMeeting(day, "pipeline", 10, 0, 10, 30, "Pipeline Review", "closers");
+    if (dow === 3) pushMeeting(day, "training", 13, 30, 14, 0, "Setter Training", "setters");
   }
 
   return events;
 }
 
-/** Pack overlapping events into columns within a single-person day so they render side-by-side like Google Calendar. */
 export interface LaidOutEvent {
   event: CalEvent;
   topPct: number;
@@ -255,8 +221,6 @@ export interface LaidOutEvent {
 
 export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
   const totalMinutes = hoursInView() * 60;
-  // Clip events to the visible [DAY_START_HOUR, DAY_END_HOUR] window so stray early/late demos don't
-  // stack at the top of the grid.
   const visible = events.filter((ev) => {
     const startMin = eventMinutesFromStart(ev.startISO);
     const durMin = eventDurationMinutes(ev);
@@ -295,7 +259,6 @@ export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
     });
   }
 
-  // Group overlapping clusters.
   const clusters: Node[][] = [];
   let current: Node[] = [];
   let clusterEnd = 0;
@@ -312,7 +275,6 @@ export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
   if (current.length) clusters.push(current);
 
   for (const cluster of clusters) {
-    // Assign each node to the earliest column where it fits.
     const colEnds: number[] = [];
     for (const node of cluster) {
       let placed = false;
@@ -346,14 +308,8 @@ export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
 }
 
 export function etDayLabel(civil: { y: number; m: number; d: number }): string {
-  const iso = atOffset(new Date(), 0, 0, 0);
-  void iso;
   const date = new Date(Date.UTC(civil.y, civil.m - 1, civil.d));
   return new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short" }).format(date);
-}
-
-export function etTodayCivil(now = new Date()): { y: number; m: number; d: number } {
-  return civilInET(now);
 }
 
 export function nowOffsetPct(now: Date): number {

@@ -10,6 +10,7 @@ import { Dialer } from "./components/Dialer";
 import { CalendarPage } from "./components/CalendarPage";
 import { SignIn } from "./components/SignIn";
 import { Celebration } from "./components/Celebration";
+import { SetterSummit } from "./components/SetterSummit";
 import { CrmProvider, useCrm } from "./state/CrmContext";
 
 class AppError extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -40,6 +41,7 @@ function Gate() {
   return (
     <>
       <Celebration />
+      <SetterSummit />
       <Routes>
       <Route element={<Shell />}>
         <Route index element={<Navigate to="/dialer" replace />} />
