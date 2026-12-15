@@ -135,8 +135,6 @@ export interface Activity {
   fromMole?: boolean;
   /** Flag for emails/texts sent through the synced external provider (mock in this build). */
   syncedFrom?: "gmail" | "twilio" | "helpscout";
-  /** Points awarded for this action, only set on calls started from a mole. */
-  points?: number;
   /** Lightweight signal flag for Revival/Opened filters (events we don't log as full activities). */
   signal?: "email-open" | "webinar-registered";
 }
@@ -194,7 +192,6 @@ export interface SessionState {
   email: string | null;
   sessionStart: string | null;
   lastDialAt: string | null;
-  points: Record<string, number>;
   cooldowns: Record<string, string>;
   claimQueue: string[];
 }

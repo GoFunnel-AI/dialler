@@ -1,20 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  Activity,
   BarChart3,
   BookUser,
   Calendar,
   CalendarRange,
   ChevronDown,
   ChevronRight,
-  CircleDollarSign,
   CircleHelp,
-  GitBranch,
   Hammer,
   Inbox,
   LogOut,
-  MessagesSquare,
   Search,
   Settings,
   Users,
@@ -57,25 +53,17 @@ export function Shell() {
           ? "inbox"
           : pathname === "/leads"
             ? "leads"
-            : pathname === "/opportunities"
-              ? "opportunities"
-              : pathname === "/contacts"
-                ? "contacts"
-                : pathname === "/activities"
-                  ? "activities"
-                  : pathname === "/conversations"
-                    ? "conversations"
-                    : pathname === "/workflows"
-                      ? "workflows"
-                      : pathname === "/reports"
-                        ? "reports"
-                        : pathname === "/settings"
-                          ? "settings"
-                          : pathname === "/help"
-                            ? "help"
-                            : pathname === "/views"
-                              ? "views"
-                              : "");
+            : pathname === "/contacts"
+              ? "contacts"
+              : pathname === "/reports"
+                ? "reports"
+                : pathname === "/settings"
+                  ? "settings"
+                  : pathname === "/help"
+                    ? "help"
+                    : pathname === "/views"
+                      ? "views"
+                      : "");
 
   const unread = unreadCount(state);
   const me = state.session.signedInAs ?? CURRENT_USER;
@@ -118,13 +106,9 @@ export function Shell() {
           <SideLink to="/dialer" active={active === "dialer"} icon={<Hammer size={16} />} label="Whakamole" />
           <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="My Responses" badge={unread} />
-          <SideLink to="/opportunities" active={active === "opportunities"} icon={<CircleDollarSign size={16} />} label="Opportunities" />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
           <SideLink to="/contacts" active={active === "contacts"} icon={<BookUser size={16} />} label="Contacts" />
-          <SideLink to="/activities" active={active === "activities"} icon={<Activity size={16} />} label="Activities" />
-          <SideLink to="/conversations" active={active === "conversations"} icon={<MessagesSquare size={16} />} label="Conversations" />
           <div className="my-2 border-t border-white/10" />
-          <SideLink to="/workflows" active={active === "workflows"} icon={<GitBranch size={16} />} label="Workflows" />
           <SideLink to="/reports" active={active === "reports"} icon={<BarChart3 size={16} />} label="Reports" />
         </nav>
         <div className="mt-3 flex items-center justify-between px-3">

@@ -1480,7 +1480,6 @@ export function createSeed(now = new Date()): CrmState {
     email: null,
     sessionStart: null,
     lastDialAt: null,
-    points: { "James Boon": 45, "Natalie Borovska": 30, "Junior Samuels": 10, "David Pedzai": 20, Hamza: 35 },
     cooldowns: {},
     claimQueue: freshClaimLeads.map((l) => l.id),
   };

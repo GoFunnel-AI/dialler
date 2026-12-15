@@ -70,7 +70,6 @@ interface SetterExtras {
   triage: number;
   dpl: number;
   hoursWorked: number;
-  points: number;
 }
 
 export function Reports() {
@@ -105,12 +104,11 @@ export function Reports() {
         triage,
         dpl,
         hoursWorked,
-        points: state.session.points[setter] ?? 0,
       };
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.activities, state.session.points]);
+  }, [state.activities]);
 
   const teamDpl = (() => {
     const todayCivil = partsET(now);
@@ -203,7 +201,6 @@ export function Reports() {
                 <tr>
                   {[
                     "Setter",
-                    "Points",
                     "Outbound",
                     "Triage",
                     "Connects",
@@ -225,7 +222,7 @@ export function Reports() {
               </thead>
               <tbody>
                 {dash.setters.map((row, index) => {
-                  const extra = extras[row.setter] ?? { outbound: 0, triage: 0, dpl: 0, hoursWorked: 0, points: 0 };
+                  const extra = extras[row.setter] ?? { outbound: 0, triage: 0, dpl: 0, hoursWorked: 0 };
                   const dplPaceRow: Pace =
                     extra.dpl === 0
                       ? "neutral"
@@ -243,7 +240,6 @@ export function Reports() {
                           {row.setter}
                         </span>
                       </td>
-                      <td className="px-3 py-2 tabular-nums font-semibold text-amber-600">{extra.points}</td>
                       <Num n={extra.outbound} target={one.dials * 0.7} text={String(extra.outbound)} />
                       <Num n={extra.triage} target={one.dials * 0.3} text={String(extra.triage)} />
                       <Num n={row.connects} target={one.connects} text={String(row.connects)} />

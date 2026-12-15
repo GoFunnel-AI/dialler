@@ -319,7 +319,7 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
           )}
           {activity.fromMole && (
             <span className="shrink-0 rounded-full bg-amber-50 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-              +5 pts
+              mole
             </span>
           )}
           {activity.kind === "call" && preview && <span className="shrink-0 text-slate-500">· {preview}</span>}

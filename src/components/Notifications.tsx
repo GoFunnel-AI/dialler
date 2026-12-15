@@ -241,13 +241,6 @@ function Card({
               </button>
             </div>
           )}
-          {money && (
-            <div className="mt-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-                <Trophy size={11} /> +{(notification.amount ?? 5) >= 100 ? "5" : "5"} pts
-              </span>
-            </div>
-          )}
         </div>
       </div>
     </article>

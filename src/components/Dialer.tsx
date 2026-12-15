@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Hammer, Phone, Trophy, Zap } from "lucide-react";
+import { Hammer, Phone, Target, Zap } from "lucide-react";
 import { useCrm, COOLDOWN_SECONDS } from "../state/CrmContext";
 import { CURRENT_USER, SETTERS } from "../data/seed";
 import { Avatar } from "./ui";
@@ -19,9 +19,9 @@ interface Mole {
 
 /**
  * Whack-a-mole dialer. A mole appears on a dirt tile for a few seconds whenever an
- * unclaimed lead is in the queue; clicking it awards 5 points, claims the lead,
- * pushes it to Close (a mock activity), and logs a dial (which respects the
- * per-lead cooldown that blocks power dialing).
+ * unclaimed lead is in the queue; clicking it claims the lead, pushes it to Close
+ * (a mock activity), and logs a dial (which respects the per-lead cooldown that
+ * blocks power dialing).
  */
 export function Dialer() {
   const { state, claimLead, logDial, sendWhisperflow, cooldownRemaining, touchDial } = useCrm();
@@ -33,7 +33,7 @@ export function Dialer() {
   const timerRef = useRef<number | null>(null);
 
   const me = state.session.signedInAs ?? CURRENT_USER;
-  const myPoints = state.session.points[me] ?? 0;
+  const mySets = state.summit.counts[me] ?? 0;
 
   const queue = useMemo(() => {
     const already = new Set(state.notifications.map((n) => n.leadId));
@@ -109,9 +109,9 @@ export function Dialer() {
   const leaderboard = useMemo(() => {
     const rows = [me, ...SETTERS.filter((s) => s !== me)];
     return rows
-      .map((setter) => ({ setter, points: state.session.points[setter] ?? 0 }))
-      .sort((a, b) => b.points - a.points);
-  }, [me, state.session.points]);
+      .map((setter) => ({ setter, sets: state.summit.counts[setter] ?? 0 }))
+      .sort((a, b) => b.sets - a.sets);
+  }, [me, state.summit.counts]);
 
   const activeCooldown = blocked ? cooldownRemaining(blocked.leadId) : 0;
 
@@ -120,13 +120,13 @@ export function Dialer() {
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-[22px] font-semibold tracking-tight">Whakamole</h1>
         <span className="pill-button flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] text-white">
-          <Trophy size={13} className="text-amber-400" /> {myPoints} pts today
+          <Target size={13} className="text-emerald-400" /> {mySets} sets today
         </span>
         <span className="pill-button flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] text-white">
           <Zap size={13} className="text-sky-400" /> {queue.length} in the claim queue
         </span>
         <span className="ml-auto text-[12px] text-slate-400">
-          Click the mole. Each hit = 5 pts, pushes the lead to Close and dials. Rules in item 6 still apply.
+          Click the mole to claim the lead, push it to Close and dial. Rules in item 6 still apply.
         </span>
       </header>
 
@@ -193,6 +193,7 @@ export function Dialer() {
 
         <aside className="glass-pane flex flex-col rounded-3xl p-4">
           <h2 className="text-[13px] font-semibold uppercase tracking-wide text-slate-400">Leaderboard · Today</h2>
+          <p className="mt-1 text-[11px] text-slate-500">Ranked by sets booked today.</p>
           <ul className="mt-3 flex flex-col gap-2">
             {leaderboard.map((row, i) => (
               <li
@@ -202,7 +203,10 @@ export function Dialer() {
                 <span className="w-4 text-[12px] text-slate-500">{i + 1}</span>
                 <Avatar name={row.setter} size={22} />
                 <span className="flex-1 truncate text-[13px]">{row.setter}</span>
-                <span className="text-[13px] font-semibold text-amber-300 tabular-nums">{row.points}</span>
+                <span className="text-[13px] font-semibold text-emerald-300 tabular-nums">
+                  {row.sets}
+                  <span className="ml-1 text-[10px] font-normal text-slate-500">sets</span>
+                </span>
               </li>
             ))}
           </ul>

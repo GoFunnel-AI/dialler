@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { CURRENT_USER } from "../data/seed";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
-import { ActivityFeed } from "./Timeline";
 import { PageHeader, StatusDot } from "./ui";
 
 export function ContactsPage() {
@@ -46,60 +45,6 @@ export function ContactsPage() {
             })}
           </tbody>
         </table>
-      </div>
-    </div>
-  );
-}
-
-export function ActivitiesPage() {
-  return (
-    <div className="flex h-full flex-col">
-      <PageHeader title="Activities" />
-      <ActivityFeed showLead />
-    </div>
-  );
-}
-
-export function ConversationsPage() {
-  return (
-    <div className="flex h-full flex-col">
-      <PageHeader title="Conversations" />
-      <ActivityFeed kinds={["sms", "email"]} showLead />
-    </div>
-  );
-}
-
-const WORKFLOWS = [
-  { name: "Speed To Lead", trigger: "Lead is created", action: "Text the setter and keep the lead in Speed To Lead." },
-  { name: "No-Show Recovery", trigger: "Opportunity is marked No Show", action: "Create a follow-up task and draft an SMS." },
-  { name: "Lead Magnet Nurture", trigger: "Lead magnet opt-in", action: "Send the BizOps checklist email." },
-  { name: "Neglected Deal Nudge", trigger: "No activity for 5 days on an open demo", action: "Notify the owner." },
-];
-
-export function WorkflowsPage() {
-  return (
-    <div className="h-full overflow-auto">
-      <PageHeader title="Workflows" meta="Example" />
-      <div className="mx-auto max-w-3xl px-6 py-6">
-        <p className="text-slate-600">These workflows are examples. They describe the motion. They don't send anything.</p>
-        <div className="mt-4 grid gap-3">
-          {WORKFLOWS.map((flow) => (
-            <article key={flow.name} className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="font-semibold text-slate-900">{flow.name}</h2>
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Example</span>
-              </div>
-              <p className="mt-2 text-slate-600">
-                <span className="font-medium text-slate-800">When. </span>
-                {flow.trigger}
-              </p>
-              <p className="mt-1 text-slate-600">
-                <span className="font-medium text-slate-800">Then. </span>
-                {flow.action}
-              </p>
-            </article>
-          ))}
-        </div>
       </div>
     </div>
   );
@@ -230,8 +175,8 @@ export function HelpPage() {
         </p>
         <p>Open a lead from My Responses, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
         <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost.</p>
-        <p>Reports is the Setter Power Dialing view: dials, connects, pickup, conversations over 2 minutes, sets, set rate, show rate, speed to lead, talk time, dials per hour, DPL (dials ÷ leads dialed, target 2.5–3.5), outbound vs triage split, hours worked and daily points. Today, week to date and month to date are US Eastern. Green is on target, amber within 20%, red behind.</p>
-        <p>Whakamole is the setter home: a mole pops on the dirt when a new lead arrives, click it to claim, score 5 points and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead. Every 100 dials fires a confetti celebration and broadcasts to the whole team.</p>
+        <p>Reports is the Setter Power Dialing view: dials, connects, pickup, conversations over 2 minutes, sets, set rate, show rate, speed to lead, talk time, dials per hour, DPL (dials ÷ leads dialed, target 2.5–3.5), outbound vs triage split, and hours worked. Today, week to date and month to date are US Eastern. Green is on target, amber within 20%, red behind.</p>
+        <p>Whakamole is the setter home: a mole pops on the dirt when a new lead arrives, click it to claim and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead. Every 100 dials fires a confetti celebration and broadcasts to the whole team. The leaderboard ranks setters by sets booked today.</p>
         <p>Calendar shows your demos, the team view, and Unbooked for direct bookings that need confirmation; a demo booked today that is still unconfirmed shows a fire glow.</p>
         <p>Top-right notifications are the Apple-style claim stack. The side chat sits on a button at the bottom right.</p>
         <p>Signed out after 30 minutes with no dialing. The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>

@@ -50,7 +50,6 @@ interface CrmApi {
   pushNotification: (notification: Omit<Notification, "id" | "at">) => void;
   logDial: (args: { leadId: string; outcome: Activity["outcome"]; durationSec: number; mode?: CallMode; fromMole?: boolean }) => { ok: boolean; reason?: string };
   sendWhisperflow: (leadId: string) => void;
-  pointsFor: (setter: string) => number;
   cooldownRemaining: (leadId: string) => number;
   needsReauth: boolean;
   clearReauth: () => void;
@@ -264,7 +263,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const claimLead = useCallback<CrmApi["claimLead"]>(
-    (leadId, startedFromMole) => {
+    (leadId) => {
       const current = stateRef.current;
       const lead = current.leads.find((item) => item.id === leadId);
       if (!lead) return undefined;
@@ -276,12 +275,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         session: {
           ...prev.session,
           claimQueue: prev.session.claimQueue.filter((id) => id !== leadId),
-          points: startedFromMole
-            ? { ...prev.session.points, [me]: (prev.session.points[me] ?? 0) + 5 }
-            : prev.session.points,
         },
       }));
-      flash(startedFromMole ? "+5 points · lead claimed · dialing now" : "Lead claimed · dialing now");
+      flash("Lead claimed · dialing now");
       return { ...lead, owner: me, setter: me };
     },
     [flash],
@@ -352,7 +348,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             durationSec,
             mode: resolvedMode,
             fromMole: !!fromMole,
-            points: fromMole ? 5 : undefined,
           },
           ...prev.activities,
         ],
@@ -433,8 +428,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [addActivity, flash],
   );
 
-  const pointsFor = useCallback<CrmApi["pointsFor"]>((setter) => state.session.points[setter] ?? 0, [state.session.points]);
-
   const cooldownRemaining = useCallback<CrmApi["cooldownRemaining"]>(
     (leadId) => {
       const iso = state.session.cooldowns[leadId];
@@ -485,7 +478,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       pushNotification,
       logDial,
       sendWhisperflow,
-      pointsFor,
       cooldownRemaining,
       needsReauth,
       clearReauth,
@@ -516,7 +508,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       pushNotification,
       logDial,
       sendWhisperflow,
-      pointsFor,
       cooldownRemaining,
       needsReauth,
       clearReauth,

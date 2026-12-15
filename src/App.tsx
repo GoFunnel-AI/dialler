@@ -3,9 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./components/Shell";
 import { LeadList } from "./components/LeadList";
 import { LeadPage } from "./components/LeadPage";
-import { Pipeline } from "./components/Pipeline";
 import { Reports } from "./components/Reports";
-import { ActivitiesPage, AllViewsPage, ContactsPage, ConversationsPage, HelpPage, SettingsPage, WorkflowsPage } from "./components/Pages";
+import { AllViewsPage, ContactsPage, HelpPage, SettingsPage } from "./components/Pages";
 import { Dialer } from "./components/Dialer";
 import { CalendarPage } from "./components/CalendarPage";
 import { SignIn } from "./components/SignIn";
@@ -52,11 +51,11 @@ function Gate() {
         <Route path="leads/:leadId" element={<LeadPage />} />
         <Route path="views" element={<AllViewsPage />} />
         <Route path="views/:viewId" element={<LeadList />} />
-        <Route path="opportunities" element={<Pipeline />} />
+        <Route path="opportunities" element={<Navigate to="/calendar" replace />} />
         <Route path="contacts" element={<ContactsPage />} />
-        <Route path="activities" element={<ActivitiesPage />} />
-        <Route path="conversations" element={<ConversationsPage />} />
-        <Route path="workflows" element={<WorkflowsPage />} />
+        <Route path="activities" element={<Navigate to="/calendar" replace />} />
+        <Route path="conversations" element={<Navigate to="/calendar" replace />} />
+        <Route path="workflows" element={<Navigate to="/calendar" replace />} />
         <Route path="reports" element={<Reports />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="help" element={<HelpPage />} />
