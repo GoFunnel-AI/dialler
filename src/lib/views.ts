@@ -118,7 +118,7 @@ export const SMART_VIEWS: SmartView[] = [
 
   {
     id: "speed-to-lead-all",
-    name: "Speed To Lead [All Funnels]",
+    name: "Speed To Lead",
     dot: "green",
     group: "speed",
     sortBy: "created",
