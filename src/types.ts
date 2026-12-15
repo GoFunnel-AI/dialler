@@ -98,7 +98,7 @@ export interface Opportunity {
   /** False for direct bookings that haven't been confirmed by the setter. */
   confirmed?: boolean;
   /** How the booking came in. `direct` are the ones that live on the Unbooked calendar until confirmed. */
-  bookedVia?: "setter" | "direct" | "calendly";
+  bookedVia?: "setter" | "direct" | "calendly" | "outbound";
 }
 
 export interface Task {

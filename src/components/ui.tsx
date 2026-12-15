@@ -97,7 +97,7 @@ export function Menu({
     <div ref={ref} className={`relative ${className}`}>
       {children}
       {open && (
-        <div className={`glass-pane absolute z-30 min-w-44 rounded-2xl py-1 ${menuClassName}`}>
+        <div className={`glass-menu absolute min-w-44 rounded-2xl py-1 ${menuClassName}`}>
           {menu}
         </div>
       )}

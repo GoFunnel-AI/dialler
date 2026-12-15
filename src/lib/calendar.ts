@@ -3,41 +3,83 @@ import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { partsET, shiftCivil, weekdayIndex, zonedETISO } from "./format";
 
 /**
- * Calendar only shows:
- *   - Lead bookings (strategy sessions / demos) rendered in RED (unconfirmed) or GREEN (confirmed).
- *     Completed and no-show bookings stay as muted neutral so historic context sticks around.
- *   - Team meetings everyone attends (Team Huddle, Pipeline Review, Setter Training) in neutral blue/grey.
+ * Calendar renders three visually distinct event families, each with its own rule
+ * for the FILL colour and the thin LEFT EDGE accent:
  *
- * Personal blocks (Power Dial, Speed To Lead, Callback, Lunch, Admin, 1-1, Learning/Out) are no longer rendered.
+ *   SALES CALLS (bookings)
+ *     fill  = booking type  — yellow (triaged), orange (outbound), blue (direct)
+ *     edge  = confirmation  — green (confirmed), red (unconfirmed), grey (closed-out)
+ *
+ *   TEAM MEETINGS
+ *     fill + edge = purple
+ *
+ *   PERSONAL BLOCKS (power dial, lunch, admin, learning, out, 1-1 etc.)
+ *     fill  = faint translucent neutral with a subtle diagonal hatch
+ *     edge  = faint neutral
+ *     label = always literally "Block" (never the underlying event name)
  */
-export type BookingKind = "booking-unconfirmed" | "booking-confirmed" | "booking-completed" | "booking-noshow" | "booking-other";
+
+export type BookingKind =
+  | "booking-triaged"
+  | "booking-outbound"
+  | "booking-direct"
+  | "booking-closed"; // completed / no-show / rescheduled — muted
 export type MeetingKind = "huddle" | "training" | "pipeline";
-export type EventType = BookingKind | MeetingKind;
+export type BlockKind = "block";
+export type EventType = BookingKind | MeetingKind | BlockKind;
+
+export type EventFamily = "booking" | "meeting" | "block";
 
 export interface EventKindMeta {
   label: string;
-  color: string;
-  accent: string;
+  family: EventFamily;
+  fill: string;
   text: string;
 }
 
-export const EVENT_KINDS: Record<EventType, EventKindMeta> = {
-  "booking-unconfirmed": { label: "Unconfirmed", color: "rgba(255, 69, 58, 0.26)", accent: "#ff453a", text: "#fecaca" },
-  "booking-confirmed": { label: "Confirmed", color: "rgba(48, 209, 88, 0.28)", accent: "#30d158", text: "#bbf7d0" },
-  "booking-completed": { label: "Completed", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
-  "booking-noshow": { label: "No Show", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
-  "booking-other": { label: "Rescheduled", color: "rgba(142,142,147,0.26)", accent: "#8e8e93", text: "#e5e7eb" },
-  huddle: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
-  training: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
-  pipeline: { label: "Team Meeting", color: "rgba(100,210,255,0.16)", accent: "#64d2ff", text: "#bae6fd" },
+/** Booking confirmation states drive the thin left edge accent. */
+export type EdgeKind = "edge-confirmed" | "edge-unconfirmed" | "edge-closed" | "edge-meeting" | "edge-block";
+
+export const EDGE_COLORS: Record<EdgeKind, string> = {
+  "edge-confirmed": "#30d158",
+  "edge-unconfirmed": "#ff453a",
+  "edge-closed": "#8e8e93",
+  "edge-meeting": "#bf5af2",
+  "edge-block": "rgba(255,255,255,0.22)",
 };
 
-export const LEGEND_KINDS: EventType[] = ["booking-confirmed", "booking-unconfirmed", "huddle"];
+export const EVENT_KINDS: Record<EventType, EventKindMeta> = {
+  "booking-triaged": { label: "Triaged", family: "booking", fill: "rgba(255, 204, 0, 0.3)", text: "#fff4b8" },
+  "booking-outbound": { label: "Outbound", family: "booking", fill: "rgba(255, 149, 0, 0.3)", text: "#ffd49a" },
+  "booking-direct": { label: "Direct", family: "booking", fill: "rgba(10, 132, 255, 0.3)", text: "#9ec5ff" },
+  "booking-closed": { label: "Closed out", family: "booking", fill: "rgba(142, 142, 147, 0.22)", text: "#e5e7eb" },
+  huddle: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.26)", text: "#eadaff" },
+  training: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.26)", text: "#eadaff" },
+  pipeline: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.26)", text: "#eadaff" },
+  block: { label: "Block", family: "block", fill: "rgba(142, 142, 147, 0.12)", text: "rgba(235, 235, 245, 0.6)" },
+};
+
+/** Legend groupings for the top legend bar. */
+export const EDGE_LEGEND: { id: EdgeKind; label: string }[] = [
+  { id: "edge-confirmed", label: "Confirmed" },
+  { id: "edge-unconfirmed", label: "Unconfirmed" },
+];
+
+export const FILL_LEGEND: { id: EventType; label: string }[] = [
+  { id: "booking-triaged", label: "Triaged" },
+  { id: "booking-outbound", label: "Outbound" },
+  { id: "booking-direct", label: "Direct" },
+  { id: "huddle", label: "Team Meeting" },
+  { id: "block", label: "Block" },
+];
 
 export interface CalEvent {
   id: string;
+  /** Rep this event belongs to — bookings mirror to both closer + setter; blocks only sit on one rep. */
+  rep?: string;
   title: string;
   type: EventType;
+  edge: EdgeKind;
   startISO: string;
   endISO: string;
   leadId?: string;
@@ -47,9 +89,9 @@ export interface CalEvent {
   oppId?: string;
   oppStatus?: OppStatus;
   confirmed?: boolean;
-  bookedVia?: "setter" | "direct" | "calendly";
+  bookedVia?: "setter" | "direct" | "calendly" | "outbound";
   example?: boolean;
-  /** Team meetings: which group attends (used to filter by view). */
+  /** For team meetings: attendee group so views can filter. */
   attendees?: "all" | "setters" | "closers";
 }
 
@@ -84,15 +126,13 @@ export function sameCivilDay(iso: string, civil: { y: number; m: number; d: numb
   return p.y === civil.y && p.m === civil.m && p.d === civil.d;
 }
 
-/** Monday-first week start for a given date. */
 export function startOfWeekET(now: Date): { y: number; m: number; d: number } {
   const p = partsET(now);
-  const dow = weekdayIndex(p.y, p.m, p.d); // 0=Sun..6=Sat
-  const mondayOffset = dow === 0 ? -6 : 1 - dow; // Mon = -(dow-1), Sun = -6
+  const dow = weekdayIndex(p.y, p.m, p.d);
+  const mondayOffset = dow === 0 ? -6 : 1 - dow;
   return shiftCivil(p.y, p.m, p.d, mondayOffset);
 }
 
-/** Seven consecutive days starting at `start` (Mon-first). */
 export function daysOfWeek(start: { y: number; m: number; d: number }): { y: number; m: number; d: number }[] {
   return Array.from({ length: 7 }, (_, i) => shiftCivil(start.y, start.m, start.d, i));
 }
@@ -101,17 +141,38 @@ function dowOf(target: { y: number; m: number; d: number }): number {
   return weekdayIndex(target.y, target.m, target.d);
 }
 
-function bookingKind(opp: { status: OppStatus; confirmed?: boolean }): BookingKind {
-  if (opp.status === "No Show") return "booking-noshow";
-  if (opp.status === "Demo Completed") return "booking-completed";
-  if (opp.status === "Cancelled" || opp.status === "Rescheduled") return "booking-other";
-  return opp.confirmed === false ? "booking-unconfirmed" : "booking-confirmed";
+function bookingKindForOpp(opp: { status: OppStatus; bookedVia?: string }): BookingKind {
+  if (opp.status === "No Show" || opp.status === "Demo Completed" || opp.status === "Cancelled" || opp.status === "Rescheduled") {
+    return "booking-closed";
+  }
+  if (opp.bookedVia === "outbound") return "booking-outbound";
+  if (opp.bookedVia === "direct" || opp.bookedVia === "calendly") return "booking-direct";
+  return "booking-triaged"; // setter-triaged by default
+}
+
+function edgeForOpp(opp: { status: OppStatus; confirmed?: boolean }): EdgeKind {
+  if (opp.status === "No Show" || opp.status === "Demo Completed" || opp.status === "Cancelled" || opp.status === "Rescheduled") {
+    return "edge-closed";
+  }
+  return opp.confirmed === false ? "edge-unconfirmed" : "edge-confirmed";
+}
+
+/** Block label is ALWAYS literally "Block" — the underlying event name is suppressed. */
+export function bookingTitle(lead: string, setter: string, closer: string): string {
+  const s = setter ? setter.split(" ")[0] : "";
+  const c = closer ? closer.split(" ")[0] : "";
+  if (s && c) return `${lead} · ${s} → ${c}`;
+  if (c) return `${lead} → ${c}`;
+  if (s) return `${lead} · ${s}`;
+  return lead;
 }
 
 /**
- * Build every calendar event (bookings + team meetings) for the current week ± 2 weeks.
- * Bookings are stored ONCE per lead-opp, with both closer and setter attached.
- * Team meetings are stored ONCE per meeting, with an `attendees` group so views can filter.
+ * Build every calendar event for -1 to +2 weeks around today:
+ *   - Bookings (one per opp)
+ *   - Team meetings (one per meeting, with attendee group)
+ *   - Personal blocks for every rep (recurring daily: Power Dial AM, Lunch, Admin PM, one weekly 1-1,
+ *     one Learning/Out slot). Labels are suppressed to "Block".
  */
 export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
   const events: CalEvent[] = [];
@@ -134,6 +195,7 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     "Rescheduled",
   ]);
 
+  // Bookings
   for (const opp of state.opportunities) {
     if (!demoLikeStatuses.has(opp.status)) continue;
     if (!opp.demoAt) continue;
@@ -143,12 +205,13 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     const setter = lead.setter || "";
     const startISO = opp.demoAt;
     const endISO = new Date(new Date(opp.demoAt).getTime() + 45 * 60_000).toISOString();
-    const kind = bookingKind(opp);
-
+    const kind = bookingKindForOpp(opp);
+    const edge = edgeForOpp(opp);
     events.push({
       id: id(),
       title: bookingTitle(lead.name, setter, closer),
       type: kind,
+      edge,
       startISO,
       endISO,
       leadId: lead.id,
@@ -163,6 +226,7 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     });
   }
 
+  // Team meetings
   const pushMeeting = (
     day: { y: number; m: number; d: number },
     type: MeetingKind,
@@ -177,6 +241,7 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
       id: id(),
       title,
       type,
+      edge: "edge-meeting",
       startISO: zonedETISO(day.y, day.m, day.d, startH, startM),
       endISO: zonedETISO(day.y, day.m, day.d, endH, endM),
       attendees,
@@ -192,17 +257,53 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     if (dow === 3) pushMeeting(day, "training", 13, 30, 14, 0, "Setter Training", "setters");
   }
 
-  return events;
-}
+  // Personal blocks — per rep per weekday. Labels are intentionally "Block".
+  const pushBlock = (
+    rep: string,
+    day: { y: number; m: number; d: number },
+    startH: number,
+    startM: number,
+    endH: number,
+    endM: number,
+  ) => {
+    events.push({
+      id: id(),
+      rep,
+      title: "Block",
+      type: "block",
+      edge: "edge-block",
+      startISO: zonedETISO(day.y, day.m, day.d, startH, startM),
+      endISO: zonedETISO(day.y, day.m, day.d, endH, endM),
+      example: true,
+    });
+  };
 
-/** Block label: "Lead · Setter → Closer" when both exist; fallbacks otherwise. */
-export function bookingTitle(lead: string, setter: string, closer: string): string {
-  const s = setter ? setter.split(" ")[0] : "";
-  const c = closer ? closer.split(" ")[0] : "";
-  if (s && c) return `${lead} · ${s} → ${c}`;
-  if (c) return `${lead} → ${c}`;
-  if (s) return `${lead} · ${s}`;
-  return lead;
+  const personalReps = [CURRENT_USER, ...CLOSERS, ...SETTERS];
+  for (const day of weeks) {
+    const dow = dowOf(day);
+    if (dow === 0 || dow === 6) continue;
+    personalReps.forEach((rep, idx) => {
+      // AM power dial (varied start per rep)
+      const amStart = 7 + (idx % 2);
+      pushBlock(rep, day, amStart, 0, amStart + 1, 30);
+      // Lunch slot
+      const lunchStart = 12 + (idx % 2);
+      pushBlock(rep, day, lunchStart, 0, lunchStart, 45);
+      // PM admin / learning
+      const pmStart = 15 + ((idx + dow) % 3);
+      pushBlock(rep, day, pmStart, 30, pmStart + 1, 0);
+    });
+    // One-on-one every Thursday for closers/setters at 4-4:30
+    if (dow === 4) {
+      [...CLOSERS, ...SETTERS].forEach((rep) => pushBlock(rep, day, 16, 0, 16, 30));
+    }
+    // End-of-day wrap for everyone Mon/Wed/Fri
+    if (dow === 1 || dow === 3 || dow === 5) {
+      personalReps.forEach((rep) => pushBlock(rep, day, 18, 30, 19, 0));
+    }
+  }
+
+  return events;
 }
 
 export interface LaidOutEvent {
@@ -228,7 +329,6 @@ export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
     startMs: number;
     endMs: number;
     col: number;
-    spans: number;
   }
   const nodes: Node[] = [];
   for (const ev of sorted) {
@@ -249,7 +349,6 @@ export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
       startMs,
       endMs,
       col: 0,
-      spans: 1,
     });
   }
 
@@ -311,8 +410,7 @@ export function etWeekRangeLabel(start: { y: number; m: number; d: number }, end
   const e = new Date(Date.UTC(end.y, end.m - 1, end.d));
   const fmt = (d: Date, withYear: boolean) =>
     new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) }).format(d);
-  const sameYear = s.getUTCFullYear() === e.getUTCFullYear();
-  return `${fmt(s, false)} – ${fmt(e, true)}${sameYear ? "" : ""}`;
+  return `${fmt(s, false)} – ${fmt(e, true)}`;
 }
 
 export function nowOffsetPct(now: Date): number {

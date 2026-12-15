@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Crown, Flame, Trophy, X } from "lucide-react";
 import { SETTERS } from "../data/seed";
 import { useCrm } from "../state/CrmContext";
 
 /**
- * Setter Summit — an event-triggered pixel-art climbing race popup.
+ * Setter Summit — an event-triggered pixel-art hiking race popup.
  *
- * It is HIDDEN by default. A popup slides in top-right only when an event fires:
- *   - booking: a setter climbs +1
- *   - overtake: a setter passes another (kick animation + "X overtakes Y!")
- *   - first: a setter takes 1st place (crown transfer + kick)
+ * Hidden by default. A popup slides in top-right only when an event fires:
+ *   - booking: a setter walks +1 step up the trail
+ *   - overtake: a setter passes another (knocks them down → BONK + tumble)
+ *   - first: a setter takes 1st place (knock + crown transfer)
  *
- * Events are queued and cycled through in the same popup (never stacked), each
- * held for ~5.5s so the standings stay readable. After the last event the popup
- * auto-dismisses. Clicking the popup expands to the full leaderboard.
+ * Events are queued and cycled in the same popup (never stacked), each held
+ * ~5.5s so the standings stay readable, then the popup auto-dismisses.
+ * Click the popup to expand to the full leaderboard.
  *
  * All motion respects prefers-reduced-motion (handled by CSS media query).
  */
@@ -196,7 +196,7 @@ export function SetterSummit() {
       <div className="flex items-center gap-2 px-3 py-2">
         <Trophy size={13} className="text-amber-300" />
         <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-300">Setter Summit</span>
-        {leader && current && (
+        {leader && (
           <span className="flex items-center gap-1 rounded-full bg-amber-300/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
             <Crown size={10} /> {leader.split(" ")[0]}
           </span>
@@ -221,17 +221,15 @@ export function SetterSummit() {
           </button>
         )}
       </div>
-      {current && (
-        <MountainScene
-          width={W}
-          height={sceneH}
-          ranked={ranked}
-          target={summit.dailyTarget}
-          leader={leader}
-          event={current}
-        />
-      )}
-      {current && <EventToast event={current} />}
+      <TrailScene
+        width={W}
+        height={sceneH}
+        ranked={ranked}
+        target={summit.dailyTarget}
+        leader={leader}
+        event={current}
+      />
+      <EventToast event={current} />
       {expanded && (
         <div className="px-3 pb-3 pt-2">
           <ul className="divide-y divide-white/5 overflow-hidden rounded-lg border border-white/5 bg-black/20">
@@ -267,36 +265,80 @@ function rankedOrder(counts: Record<string, number>): string[] {
   return [...SETTERS].sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0));
 }
 
-/** --- Mountain scene (pixel-art SVG) --- */
+/** --- Zig-zag trail scene --- */
 
-interface SceneProps {
+const TRAIL: readonly { x: number; y: number }[] = [
+  { x: 0.08, y: 0.92 },
+  { x: 0.9, y: 0.78 },
+  { x: 0.16, y: 0.62 },
+  { x: 0.84, y: 0.46 },
+  { x: 0.5, y: 0.14 },
+] as const;
+
+interface TrailPoint {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+}
+
+function trailAt(progress: number, W: number, H: number): TrailPoint {
+  const p = Math.min(1, Math.max(0, progress));
+  const segs = TRAIL.length - 1;
+  const lens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < segs; i++) {
+    const a = TRAIL[i]!;
+    const b = TRAIL[i + 1]!;
+    const dx = (b.x - a.x) * W;
+    const dy = (b.y - a.y) * H;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    lens.push(len);
+    total += len;
+  }
+  let remain = p * total;
+  for (let i = 0; i < segs; i++) {
+    const len = lens[i]!;
+    if (remain <= len || i === segs - 1) {
+      const t = len === 0 ? 0 : Math.min(1, remain / len);
+      const a = TRAIL[i]!;
+      const b = TRAIL[i + 1]!;
+      return {
+        x: (a.x + (b.x - a.x) * t) * W,
+        y: (a.y + (b.y - a.y) * t) * H,
+        facing: b.x >= a.x ? 1 : -1,
+      };
+    }
+    remain -= len;
+  }
+  const last = TRAIL[TRAIL.length - 1]!;
+  return { x: last.x * W, y: last.y * H, facing: 1 };
+}
+
+function TrailScene({
+  width: W,
+  height: H,
+  ranked,
+  target,
+  leader,
+  event,
+}: {
   width: number;
   height: number;
   ranked: RankedRow[];
   target: number;
   leader: string | null;
   event: PopupEvent;
-}
-
-function MountainScene({ width: W, height: H, ranked, target, leader, event }: SceneProps) {
-  // Ranked list drives rope lane order (leader on right-most lane).
-  const lanes = [...ranked].reverse(); // leftmost = lowest rank; rightmost = leader
-  const laneCount = lanes.length;
-
-  const rockLeft = Math.round(W * 0.1);
-  const rockRight = Math.round(W * 0.95);
-  const rockWidth = rockRight - rockLeft;
-  const anchorY = Math.round(H * 0.1);
-  const baseY = Math.round(H - 20);
-
-  const laneX = (laneIdx: number) => rockLeft + ((laneIdx + 0.5) * rockWidth) / laneCount;
-  const progressY = (progress: number) => {
-    const p = Math.min(1.1, Math.max(0, progress));
-    return baseY - (baseY - anchorY) * p;
-  };
-
+}) {
   const activeSetter = event.setter;
   const activeOther = event.kind === "overtake" ? event.overtaken : event.kind === "first" ? event.previous : null;
+
+  const [recoveryStage, setRecoveryStage] = useState<0 | 1>(0);
+  useEffect(() => {
+    setRecoveryStage(0);
+    if (event.kind === "booking") return;
+    const t = window.setTimeout(() => setRecoveryStage(1), 2400);
+    return () => window.clearTimeout(t);
+  }, [event.id, event.kind]);
 
   return (
     <div
@@ -314,177 +356,131 @@ function MountainScene({ width: W, height: H, ranked, target, leader, event }: S
         <defs>
           <linearGradient id="sm-sky" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="#ff5f1f" />
-            <stop offset="40%" stopColor="#ff8a37" />
-            <stop offset="75%" stopColor="#ffb864" />
+            <stop offset="45%" stopColor="#ff9b48" />
             <stop offset="100%" stopColor="#ffd98a" />
           </linearGradient>
-          <linearGradient id="sm-sun" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#fff2b8" />
-            <stop offset="100%" stopColor="#ffd060" />
-          </linearGradient>
         </defs>
-
         {/* Sky */}
         <rect x={0} y={0} width={W} height={H} fill="url(#sm-sky)" />
 
-        {/* Pixel sun — stack of rects for a chunky circle */}
-        <SunPixel cx={W * 0.78} cy={H * 0.55} r={Math.max(8, Math.round(H * 0.12))} />
+        {/* Pixel sun — chunky filled block */}
+        <PixelSun cx={W * 0.82} cy={H * 0.55} r={Math.max(7, Math.round(H * 0.11))} />
 
-        {/* Far ridge (parallax layer 1) */}
+        {/* Distant ridges — parallax */}
         <polygon
           fill="#5f8cb9"
           opacity={0.75}
-          points={`0,${H * 0.65} ${W * 0.1},${H * 0.5} ${W * 0.22},${H * 0.6} ${W * 0.35},${H * 0.45} ${W * 0.48},${H * 0.58} ${W * 0.6},${H * 0.4} ${W * 0.74},${H * 0.55} ${W * 0.88},${H * 0.42} ${W},${H * 0.55} ${W},${H * 0.75} 0,${H * 0.75}`}
+          points={`0,${H * 0.66} ${W * 0.12},${H * 0.52} ${W * 0.26},${H * 0.6} ${W * 0.42},${H * 0.46} ${W * 0.58},${H * 0.56} ${W * 0.74},${H * 0.44} ${W * 0.9},${H * 0.54} ${W},${H * 0.48} ${W},${H * 0.72} 0,${H * 0.72}`}
         />
-        {/* Mid ridge */}
         <polygon
           fill="#3d5e80"
-          opacity={0.88}
-          points={`0,${H * 0.72} ${W * 0.08},${H * 0.6} ${W * 0.2},${H * 0.68} ${W * 0.32},${H * 0.55} ${W * 0.46},${H * 0.68} ${W * 0.58},${H * 0.52} ${W * 0.72},${H * 0.65} ${W * 0.86},${H * 0.55} ${W},${H * 0.68} ${W},${H * 0.82} 0,${H * 0.82}`}
+          opacity={0.92}
+          points={`0,${H * 0.74} ${W * 0.1},${H * 0.62} ${W * 0.26},${H * 0.68} ${W * 0.38},${H * 0.58} ${W * 0.54},${H * 0.68} ${W * 0.66},${H * 0.54} ${W * 0.82},${H * 0.66} ${W},${H * 0.6} ${W},${H * 0.82} 0,${H * 0.82}`}
         />
 
         {/* Main mountain silhouette */}
         <polygon
-          fill="#453136"
-          points={`${-W * 0.05},${H} ${W * 0.08},${H * 0.75} ${W * 0.2},${H * 0.55} ${W * 0.36},${H * 0.3} ${W * 0.5},${H * 0.12} ${W * 0.64},${H * 0.3} ${W * 0.8},${H * 0.55} ${W * 0.92},${H * 0.75} ${W * 1.05},${H}`}
+          fill="#3f2a2f"
+          points={`${-W * 0.05},${H} ${W * 0.06},${H * 0.75} ${W * 0.22},${H * 0.55} ${W * 0.38},${H * 0.3} ${W * 0.5},${H * 0.12} ${W * 0.64},${H * 0.3} ${W * 0.82},${H * 0.55} ${W * 0.94},${H * 0.75} ${W * 1.05},${H}`}
         />
-        {/* Mountain lit face — orange */}
+        {/* Lit face */}
         <polygon
-          fill="#c9743f"
-          points={`${W * 0.2},${H * 0.55} ${W * 0.36},${H * 0.3} ${W * 0.5},${H * 0.12} ${W * 0.42},${H * 0.28} ${W * 0.34},${H * 0.45} ${W * 0.26},${H * 0.6}`}
+          fill="#c66d3b"
+          points={`${W * 0.22},${H * 0.55} ${W * 0.38},${H * 0.3} ${W * 0.5},${H * 0.12} ${W * 0.4},${H * 0.3} ${W * 0.32},${H * 0.46} ${W * 0.26},${H * 0.6}`}
         />
-        {/* Mountain lit face edge highlight */}
-        <polygon
-          fill="#e59457"
-          points={`${W * 0.36},${H * 0.3} ${W * 0.5},${H * 0.12} ${W * 0.48},${H * 0.18} ${W * 0.4},${H * 0.3}`}
-        />
-        {/* Rock texture: scattered ledges and cracks as rects/lines */}
-        <RockTexture W={W} H={H} />
-
         {/* Snow cap */}
         <polygon
           fill="#f8f6f2"
-          points={`${W * 0.44},${H * 0.2} ${W * 0.5},${H * 0.12} ${W * 0.56},${H * 0.2} ${W * 0.52},${H * 0.22} ${W * 0.5},${H * 0.17} ${W * 0.48},${H * 0.22}`}
+          points={`${W * 0.42},${H * 0.22} ${W * 0.5},${H * 0.12} ${W * 0.58},${H * 0.22} ${W * 0.54},${H * 0.22} ${W * 0.5},${H * 0.16} ${W * 0.46},${H * 0.22}`}
         />
         <polygon
           fill="#dfe9f1"
-          points={`${W * 0.48},${H * 0.22} ${W * 0.5},${H * 0.17} ${W * 0.52},${H * 0.22} ${W * 0.515},${H * 0.26} ${W * 0.485},${H * 0.26}`}
+          points={`${W * 0.46},${H * 0.22} ${W * 0.5},${H * 0.16} ${W * 0.54},${H * 0.22} ${W * 0.52},${H * 0.26} ${W * 0.48},${H * 0.26}`}
         />
 
-        {/* Summit flag + anchor */}
-        <rect x={W * 0.498} y={H * 0.06} width={1.5} height={H * 0.08} fill="#2a1f1a" />
-        <polygon
-          points={`${W * 0.502},${H * 0.065} ${W * 0.56},${H * 0.085} ${W * 0.502},${H * 0.105}`}
-          fill="#ff375f"
-        />
-        <rect x={W * 0.49} y={anchorY - 4} width={W * 0.025} height={4} fill="#1a1115" />
-        <rect x={W * 0.495} y={anchorY - 6} width={W * 0.015} height={2} fill="#4a3f3a" />
+        {/* Hiking trail: pixel stepping-stones along the zig-zag */}
+        <TrailPath W={W} H={H} />
+
+        {/* Summit flag */}
+        <g>
+          <rect x={W * 0.498} y={H * 0.06} width={1.5} height={H * 0.08} fill="#2a1f1a" />
+          <polygon
+            points={`${W * 0.502},${H * 0.065} ${W * 0.56},${H * 0.085} ${W * 0.502},${H * 0.105}`}
+            fill="#ff375f"
+          />
+        </g>
 
         {/* Pine tree line at base */}
         <PineLine W={W} H={H} />
-
-        {/* Ropes: one per lane, from summit anchor to lane base. Climbers climb up their own rope. */}
-        {lanes.map((row, idx) => {
-          const x = laneX(idx);
-          const isActive = row.name === activeSetter || row.name === activeOther;
-          return (
-            <Rope
-              key={`rope-${row.name}`}
-              x1={W * 0.5}
-              y1={anchorY}
-              x2={x}
-              y2={baseY + 4}
-              color={isActive ? "#f6f0e4" : "#3a2c25"}
-            />
-          );
-        })}
       </svg>
 
-      {/* Drifting clouds (CSS-animated) */}
+      {/* Drifting clouds */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div
-          className="ls-cloud-drift absolute"
-          style={{
-            top: H * 0.28,
-            left: 0,
-            width: "100%",
-            animation: "ls-cloud-drift 42s linear infinite",
-          }}
-        >
+        <div className="absolute" style={{ top: H * 0.26, width: "100%", animation: "ls-cloud-drift 46s linear infinite" }}>
           <CloudSprite w={48} h={14} />
         </div>
         <div
-          className="ls-cloud-drift absolute"
+          className="absolute"
           style={{
-            top: H * 0.18,
-            left: 0,
+            top: H * 0.16,
             width: "100%",
-            animation: "ls-cloud-drift 68s linear infinite",
-            animationDelay: "-22s",
+            animation: "ls-cloud-drift 72s linear infinite",
+            animationDelay: "-18s",
             opacity: 0.85,
           }}
         >
           <CloudSprite w={34} h={10} />
         </div>
-        <div
-          className="ls-cloud-drift absolute"
-          style={{
-            top: H * 0.42,
-            left: 0,
-            width: "100%",
-            animation: "ls-cloud-drift 54s linear infinite",
-            animationDelay: "-10s",
-            opacity: 0.7,
-          }}
-        >
-          <CloudSprite w={28} h={8} />
-        </div>
       </div>
 
-      {/* Climbers overlay (not in the SVG so each can have its own CSS animation) */}
-      {lanes.map((row, idx) => {
-        const x = laneX(idx);
-        const y = progressY(row.count / target);
+      {/* Walkers (overlay so each has its own animation state) */}
+      {ranked.map((row) => {
+        const isOvertakenInEvent =
+          (event.kind === "overtake" || event.kind === "first") && row.name === activeOther;
+        const fallbackOffset = isOvertakenInEvent && recoveryStage === 0 ? -0.1 : 0;
+        const rawProgress = row.count / target;
+        const effProgress = Math.max(0, rawProgress + fallbackOffset);
+        const pos = trailAt(effProgress, W, H);
         const isActive = row.name === activeSetter;
-        const isOther = row.name === activeOther;
+        const sprite: WalkerPose = isOvertakenInEvent && recoveryStage === 0 ? "fallen" : "walk";
         return (
-          <ClimberNode
+          <WalkerNode
             key={row.name}
             setter={row.name}
             count={row.count}
-            x={x}
-            y={y}
+            x={pos.x}
+            y={pos.y}
+            facing={pos.facing}
+            pose={sprite}
             isLeader={row.name === leader}
-            event={event}
-            isActive={isActive}
-            isOther={isOther}
-            laneIdx={idx}
-            laneCount={laneCount}
+            bookingPing={event.kind === "booking" && isActive}
+            tagSide={row.name.length % 2 === 0 ? "right" : "left"}
           />
         );
       })}
 
-      {/* Overtake / first-place KICK burst between the two climbers */}
+      {/* Bonk burst between the two climbers during an overtake */}
       {(event.kind === "overtake" || event.kind === "first") && activeOther && (
-        <KickBurst
-          lanes={lanes}
-          activeSetter={activeSetter}
-          activeOther={activeOther}
-          laneX={laneX}
-          progressY={progressY}
+        <BonkBurst
+          W={W}
+          H={H}
+          ranked={ranked}
           target={target}
+          overtaker={activeSetter}
+          overtaken={activeOther}
+          visible={recoveryStage === 0}
         />
       )}
 
-      {/* Booking +1 burst above climber */}
+      {/* +1 pop above the booker's walker */}
       {event.kind === "booking" && (
-        <PlusBurst
-          lanes={lanes}
-          setter={activeSetter}
-          laneX={laneX}
-          progressY={progressY}
-          count={event.count}
+        <PlusPop
+          W={W}
+          H={H}
+          ranked={ranked}
           target={target}
+          setter={activeSetter}
+          count={event.count}
         />
       )}
     </div>
@@ -514,57 +510,8 @@ function PineLine({ W, H }: { W: number; H: number }) {
   );
 }
 
-/** Rock texture — scattered chunky rect ledges + a couple of diagonal cracks. */
-function RockTexture({ W, H }: { W: number; H: number }) {
-  const ledges = [
-    { x: 0.26, y: 0.52, w: 0.08, h: 0.015, fill: "#8a5436" },
-    { x: 0.42, y: 0.38, w: 0.1, h: 0.014, fill: "#8a5436" },
-    { x: 0.6, y: 0.5, w: 0.09, h: 0.016, fill: "#8a5436" },
-    { x: 0.72, y: 0.65, w: 0.08, h: 0.015, fill: "#8a5436" },
-    { x: 0.18, y: 0.7, w: 0.09, h: 0.016, fill: "#8a5436" },
-    { x: 0.32, y: 0.62, w: 0.05, h: 0.012, fill: "#5e3929" },
-    { x: 0.5, y: 0.45, w: 0.05, h: 0.012, fill: "#5e3929" },
-    { x: 0.66, y: 0.58, w: 0.04, h: 0.012, fill: "#5e3929" },
-    { x: 0.44, y: 0.6, w: 0.07, h: 0.012, fill: "#8a5436" },
-    { x: 0.56, y: 0.68, w: 0.06, h: 0.014, fill: "#5e3929" },
-  ];
-  const cracks = [
-    { x1: 0.26, y1: 0.38, x2: 0.3, y2: 0.56 },
-    { x1: 0.48, y1: 0.22, x2: 0.44, y2: 0.42 },
-    { x1: 0.68, y1: 0.42, x2: 0.72, y2: 0.62 },
-    { x1: 0.56, y1: 0.5, x2: 0.6, y2: 0.72 },
-  ];
-  const shadingSpots = [
-    { x: 0.2, y: 0.78, w: 0.08, h: 0.03, fill: "#241619" },
-    { x: 0.7, y: 0.78, w: 0.1, h: 0.03, fill: "#241619" },
-    { x: 0.36, y: 0.82, w: 0.1, h: 0.025, fill: "#241619" },
-  ];
-  return (
-    <g shapeRendering="crispEdges">
-      {shadingSpots.map((s, i) => (
-        <rect key={`sh-${i}`} x={s.x * W} y={s.y * H} width={s.w * W} height={s.h * H} fill={s.fill} opacity={0.6} />
-      ))}
-      {ledges.map((l, i) => (
-        <rect key={`l-${i}`} x={l.x * W} y={l.y * H} width={l.w * W} height={l.h * H} fill={l.fill} />
-      ))}
-      {cracks.map((c, i) => (
-        <line
-          key={`c-${i}`}
-          x1={c.x1 * W}
-          y1={c.y1 * H}
-          x2={c.x2 * W}
-          y2={c.y2 * H}
-          stroke="#1a0e0e"
-          strokeWidth={1}
-          opacity={0.6}
-        />
-      ))}
-    </g>
-  );
-}
-
-/** Pixel sun built from stacked rects (chunky circle feel). */
-function SunPixel({ cx, cy, r }: { cx: number; cy: number; r: number }) {
+/** Pixel sun — stacked rects for a chunky circle shape. */
+function PixelSun({ cx, cy, r }: { cx: number; cy: number; r: number }) {
   const rows: { y: number; w: number }[] = [];
   const step = Math.max(1, Math.round(r / 6));
   for (let dy = -r; dy <= r; dy += step) {
@@ -573,16 +520,15 @@ function SunPixel({ cx, cy, r }: { cx: number; cy: number; r: number }) {
   }
   return (
     <g>
+      <circle cx={cx} cy={cy} r={r * 1.4} fill="#ffcf6a" opacity={0.18} />
       {rows.map((row, i) => (
-        <rect key={i} x={cx - row.w / 2} y={row.y} width={row.w} height={step} fill="url(#sm-sun)" />
+        <rect key={i} x={cx - row.w / 2} y={row.y} width={row.w} height={step} fill="#ffe28a" />
       ))}
-      {/* subtle glow */}
-      <circle cx={cx} cy={cy} r={r * 1.35} fill="#ffcf6a" opacity={0.18} />
     </g>
   );
 }
 
-/** Drifting cloud sprite — chunky stacked pixel rects. */
+/** Chunky cloud sprite. */
 function CloudSprite({ w, h }: { w: number; h: number }) {
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} shapeRendering="crispEdges">
@@ -594,96 +540,93 @@ function CloudSprite({ w, h }: { w: number; h: number }) {
   );
 }
 
-/** Rope line with subtle sway via SVG stroke-dash + a slight curve. */
-function Rope({ x1, y1, x2, y2, color }: { x1: number; y1: number; x2: number; y2: number; color: string }) {
-  // Quadratic bezier with subtle midpoint offset for sway.
-  const mx = (x1 + x2) / 2 + (x2 - x1) * 0.04;
-  const my = (y1 + y2) / 2 + 4;
-  return <path d={`M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}`} stroke={color} strokeWidth={1.5} fill="none" opacity={0.8} />;
+/** Zig-zag hiking trail — dashed "stepping stone" segments along each TRAIL segment. */
+function TrailPath({ W, H }: { W: number; H: number }) {
+  const segs = TRAIL.length - 1;
+  const parts: ReactElement[] = [];
+  let k = 0;
+  for (let i = 0; i < segs; i++) {
+    const a = TRAIL[i]!;
+    const b = TRAIL[i + 1]!;
+    const steps = 14;
+    for (let j = 0; j < steps; j++) {
+      const t = (j + 0.5) / steps;
+      const x = (a.x + (b.x - a.x) * t) * W;
+      const y = (a.y + (b.y - a.y) * t) * H;
+      parts.push(<rect key={`st-${k++}`} x={x - 2} y={y - 1} width={4} height={2} fill="#8f6a55" opacity={0.7} />);
+    }
+  }
+  return <g shapeRendering="crispEdges">{parts}</g>;
 }
 
-/** Climber overlay node: positions a 2-frame animated pixel sprite + name tag. */
-function ClimberNode({
+type WalkerPose = "walk" | "fallen";
+
+/** Walker node — positioned on the trail, with stacked name tag. */
+function WalkerNode({
   setter,
   count,
   x,
   y,
+  facing,
+  pose,
   isLeader,
-  event,
-  isActive,
-  isOther,
-  laneIdx,
-  laneCount,
+  bookingPing,
+  tagSide,
 }: {
   setter: string;
   count: number;
   x: number;
   y: number;
+  facing: 1 | -1;
+  pose: WalkerPose;
   isLeader: boolean;
-  event: PopupEvent;
-  isActive: boolean;
-  isOther: boolean;
-  laneIdx: number;
-  laneCount: number;
+  bookingPing: boolean;
+  tagSide: "left" | "right";
 }) {
   const color = CLIMBER_PALETTE[setter] ?? "#fff";
   const helmet = CLIMBER_HELMET[setter] ?? color;
-  // Stagger name tags left/right alternately based on lane index so they never overlap.
-  const tagRight = laneIdx > laneCount / 2;
-  const kick = event.kind !== "booking" && isActive;
-  const swing = event.kind !== "booking" && isOther;
-  const bookingBump = event.kind === "booking" && isActive;
-
   return (
     <div
-      className={bookingBump ? "ls-slide-down-small" : ""}
       style={{
         position: "absolute",
         left: x - 10,
-        top: y - 24,
+        top: y - 22,
         width: 20,
-        transition: "left 420ms ease, top 620ms ease",
-        animation: bookingBump ? "ls-slide-down-small 500ms ease-out both" : undefined,
+        transition: "left 420ms cubic-bezier(0.22,0.9,0.3,1), top 540ms cubic-bezier(0.22,0.9,0.3,1)",
+        animation: bookingPing ? "ls-slide-down-small 500ms ease-out both" : undefined,
       }}
     >
-      {/* Name tag */}
+      {/* Name + count tag — side offset per setter so neighbors don't overlap */}
       <div
-        className="absolute top-[22px] whitespace-nowrap rounded-[3px] bg-black/70 px-1 py-[1px] text-[9px] font-semibold leading-tight shadow"
+        className="absolute whitespace-nowrap rounded-[3px] bg-black/75 px-1 py-[1px] text-[9px] font-semibold leading-tight shadow"
         style={{
           color,
-          left: tagRight ? 20 : undefined,
-          right: tagRight ? undefined : 20,
-          borderLeft: tagRight ? `2px solid ${color}` : undefined,
-          borderRight: tagRight ? undefined : `2px solid ${color}`,
+          top: pose === "fallen" ? 16 : 2,
+          left: tagSide === "right" ? 20 : undefined,
+          right: tagSide === "right" ? undefined : 20,
+          borderLeft: tagSide === "right" ? `2px solid ${color}` : undefined,
+          borderRight: tagSide === "right" ? undefined : `2px solid ${color}`,
         }}
       >
         {setter.split(" ")[0]} ({count})
       </div>
-      {/* Climber sprite */}
       <div
-        className={`relative ${swing ? "origin-top" : ""}`}
         style={{
           width: 20,
-          height: 28,
-          transformOrigin: "top center",
-          animation: swing ? "ls-swing 900ms ease-in-out 2" : undefined,
+          height: 24,
+          transform: `scaleX(${facing})`,
+          transformOrigin: "center",
         }}
       >
-        {kick ? (
-          <ClimberSprite color={color} helmet={helmet} pose="kick" isLeader={isLeader} />
+        {pose === "fallen" ? (
+          <WalkerSprite color={color} helmet={helmet} pose="fallen" isLeader={isLeader} />
         ) : (
           <>
-            <div
-              className="absolute inset-0"
-              style={{ animation: "ls-climb-a 0.6s steps(1) infinite" }}
-            >
-              <ClimberSprite color={color} helmet={helmet} pose="a" isLeader={isLeader} />
+            <div className="absolute inset-0" style={{ animation: "ls-climb-a 0.6s steps(1) infinite" }}>
+              <WalkerSprite color={color} helmet={helmet} pose="walk-a" isLeader={isLeader} />
             </div>
-            <div
-              className="absolute inset-0"
-              style={{ animation: "ls-climb-b 0.6s steps(1) infinite" }}
-            >
-              <ClimberSprite color={color} helmet={helmet} pose="b" isLeader={isLeader} />
+            <div className="absolute inset-0" style={{ animation: "ls-climb-b 0.6s steps(1) infinite" }}>
+              <WalkerSprite color={color} helmet={helmet} pose="walk-b" isLeader={isLeader} />
             </div>
           </>
         )}
@@ -692,8 +635,8 @@ function ClimberNode({
   );
 }
 
-/** Pixel climber sprite with helmet, face, harness, limbs. 3 poses: climb-a, climb-b, kick. */
-function ClimberSprite({
+/** Pixel walker sprite — helmet, face, pack, legs. Poses: walk-a, walk-b, fallen. */
+function WalkerSprite({
   color,
   helmet,
   pose,
@@ -701,14 +644,34 @@ function ClimberSprite({
 }: {
   color: string;
   helmet: string;
-  pose: "a" | "b" | "kick";
+  pose: "walk-a" | "walk-b" | "fallen";
   isLeader: boolean;
 }) {
+  if (pose === "fallen") {
+    return (
+      <svg width={20} height={24} viewBox="0 0 20 24" shapeRendering="crispEdges">
+        {/* Lying on back horizontally */}
+        <rect x={3} y={14} width={12} height={4} fill={color} />
+        <rect x={13} y={13} width={4} height={3} fill={helmet} />
+        <rect x={13} y={16} width={3} height={1} fill="#efc69b" />
+        <rect x={2} y={16} width={4} height={2} fill="#2a1f1a" />
+        <rect x={5} y={18} width={2} height={1} fill="#1a1115" />
+        <rect x={0} y={16} width={3} height={1} fill="#1a1115" />
+        {/* Stars over head */}
+        <g>
+          <rect x={14} y={8} width={1} height={1} fill="#ffd60a" />
+          <rect x={16} y={6} width={1} height={1} fill="#ffd60a" />
+          <rect x={17} y={9} width={1} height={1} fill="#ffd60a" />
+          <rect x={15} y={10} width={1} height={1} fill="#fff" />
+          <rect x={18} y={7} width={1} height={1} fill="#fff" />
+        </g>
+      </svg>
+    );
+  }
   const vb = 20;
-  const vbH = 28;
+  const vbH = 24;
   return (
     <svg width={vb} height={vbH} viewBox={`0 0 ${vb} ${vbH}`} shapeRendering="crispEdges">
-      {/* Crown for leader (sits above helmet) */}
       {isLeader && (
         <g fill="#ffd60a">
           <rect x={7} y={0} width={6} height={1} />
@@ -723,101 +686,77 @@ function ClimberSprite({
       <rect x={5} y={5} width={10} height={1} fill="#1a0e0e" />
       {/* Face */}
       <rect x={6} y={6} width={8} height={2} fill="#efc69b" />
-      <rect x={7} y={7} width={1} height={1} fill="#1a0e0e" />
-      <rect x={12} y={7} width={1} height={1} fill="#1a0e0e" />
-      {/* Body (jacket + harness strap) */}
+      <rect x={8} y={7} width={1} height={1} fill="#1a0e0e" />
+      <rect x={11} y={7} width={1} height={1} fill="#1a0e0e" />
+      {/* Body (jacket + pack) */}
       <rect x={5} y={8} width={10} height={6} fill={color} />
       <rect x={5} y={11} width={10} height={1} fill="#1a0e0e" opacity={0.55} />
       <rect x={6} y={13} width={8} height={1} fill="#1a0e0e" opacity={0.55} />
-      {/* Backpack lump on left */}
-      <rect x={4} y={9} width={1} height={4} fill="#2a1f1a" />
+      {/* Backpack lump on back */}
+      <rect x={3} y={9} width={2} height={4} fill="#2a1f1a" />
+      <rect x={2} y={11} width={1} height={2} fill="#2a1f1a" />
 
-      {pose === "a" && (
+      {pose === "walk-a" && (
         <>
-          {/* Left arm reaching up (gripping rope) */}
-          <rect x={3} y={6} width={1} height={3} fill={color} />
-          <rect x={4} y={5} width={1} height={2} fill={color} />
-          <rect x={3} y={4} width={2} height={1} fill="#efc69b" />
-          {/* Right arm down */}
-          <rect x={15} y={10} width={1} height={4} fill={color} />
-          <rect x={14} y={14} width={2} height={1} fill="#efc69b" />
-          {/* Legs: left bent, right straight */}
+          {/* Arm forward + walking stick */}
+          <rect x={14} y={9} width={1} height={3} fill={color} />
+          <rect x={15} y={10} width={1} height={1} fill="#efc69b" />
+          <rect x={16} y={6} width={1} height={10} fill="#8a5a2a" />
+          {/* Legs: left forward, right back */}
+          <rect x={6} y={14} width={2} height={4} fill="#2a1f1a" />
+          <rect x={10} y={14} width={2} height={3} fill="#2a1f1a" />
+          <rect x={11} y={17} width={2} height={1} fill="#2a1f1a" />
+          <rect x={5} y={18} width={4} height={1} fill="#1a1115" />
+          <rect x={11} y={18} width={3} height={1} fill="#1a1115" />
+        </>
+      )}
+      {pose === "walk-b" && (
+        <>
+          {/* Arm back, walking stick further forward */}
+          <rect x={15} y={9} width={1} height={3} fill={color} />
+          <rect x={15} y={12} width={1} height={1} fill="#efc69b" />
+          <rect x={17} y={5} width={1} height={11} fill="#8a5a2a" />
+          {/* Legs: right forward, left back */}
+          <rect x={10} y={14} width={2} height={4} fill="#2a1f1a" />
           <rect x={6} y={14} width={2} height={3} fill="#2a1f1a" />
-          <rect x={8} y={17} width={2} height={1} fill="#2a1f1a" />
-          <rect x={11} y={14} width={2} height={5} fill="#2a1f1a" />
-          {/* Boots */}
-          <rect x={7} y={17} width={3} height={2} fill="#1a1115" />
-          <rect x={10} y={18} width={3} height={2} fill="#1a1115" />
-        </>
-      )}
-      {pose === "b" && (
-        <>
-          {/* Right arm reaching up */}
-          <rect x={16} y={6} width={1} height={3} fill={color} />
-          <rect x={15} y={5} width={1} height={2} fill={color} />
-          <rect x={15} y={4} width={2} height={1} fill="#efc69b" />
-          {/* Left arm down */}
-          <rect x={4} y={10} width={1} height={4} fill={color} />
-          <rect x={3} y={14} width={2} height={1} fill="#efc69b" />
-          {/* Legs: right bent, left straight */}
-          <rect x={7} y={14} width={2} height={5} fill="#2a1f1a" />
-          <rect x={12} y={14} width={2} height={3} fill="#2a1f1a" />
-          <rect x={10} y={17} width={2} height={1} fill="#2a1f1a" />
-          <rect x={6} y={18} width={3} height={2} fill="#1a1115" />
-          <rect x={10} y={17} width={3} height={2} fill="#1a1115" />
-        </>
-      )}
-      {pose === "kick" && (
-        <>
-          {/* Both arms holding rope above */}
-          <rect x={4} y={4} width={2} height={4} fill={color} />
-          <rect x={3} y={3} width={3} height={1} fill="#efc69b" />
-          {/* Right arm swings — kicker leans into the kick */}
-          <rect x={14} y={6} width={2} height={3} fill={color} />
-          <rect x={16} y={5} width={2} height={1} fill={color} />
-          {/* Supporting leg */}
-          <rect x={7} y={14} width={2} height={5} fill="#2a1f1a" />
-          <rect x={6} y={19} width={4} height={1} fill="#1a1115" />
-          {/* Kicking leg extended to the right */}
-          <rect x={12} y={14} width={5} height={2} fill="#2a1f1a" />
-          <rect x={17} y={14} width={2} height={1} fill="#1a1115" />
-          {/* Motion lines behind the kick */}
-          <rect x={18} y={13} width={1} height={1} fill="#fff" />
-          <rect x={19} y={15} width={1} height={1} fill="#fff" />
+          <rect x={7} y={17} width={2} height={1} fill="#2a1f1a" />
+          <rect x={9} y={18} width={4} height={1} fill="#1a1115" />
+          <rect x={5} y={18} width={3} height={1} fill="#1a1115" />
         </>
       )}
     </svg>
   );
 }
 
-/** Pixel KICK burst — stars + the word KICK! between the two climbers. */
-function KickBurst({
-  lanes,
-  activeSetter,
-  activeOther,
-  laneX,
-  progressY,
+/** BONK! star burst between overtaker and overtaken. */
+function BonkBurst({
+  W,
+  H,
+  ranked,
   target,
+  overtaker,
+  overtaken,
+  visible,
 }: {
-  lanes: RankedRow[];
-  activeSetter: string;
-  activeOther: string;
-  laneX: (idx: number) => number;
-  progressY: (p: number) => number;
+  W: number;
+  H: number;
+  ranked: RankedRow[];
   target: number;
+  overtaker: string;
+  overtaken: string;
+  visible: boolean;
 }) {
-  const a = lanes.findIndex((l) => l.name === activeSetter);
-  const b = lanes.findIndex((l) => l.name === activeOther);
-  if (a < 0 || b < 0) return null;
-  const ax = laneX(a);
-  const bx = laneX(b);
-  const ay = progressY((lanes[a]!.count ?? 0) / target);
-  const by = progressY((lanes[b]!.count ?? 0) / target);
-  const cx = (ax + bx) / 2;
-  const cy = (ay + by) / 2 - 10;
+  if (!visible) return null;
+  const a = ranked.find((r) => r.name === overtaker);
+  const b = ranked.find((r) => r.name === overtaken);
+  if (!a || !b) return null;
+  const pa = trailAt((a.count ?? 0) / target, W, H);
+  const pb = trailAt(Math.max(0, (b.count ?? 0) / target - 0.1), W, H);
+  const cx = (pa.x + pb.x) / 2;
+  const cy = (pa.y + pb.y) / 2 - 14;
   return (
     <div
-      className="ls-kick-flash pointer-events-none absolute"
+      className="pointer-events-none absolute"
       style={{
         left: cx - 28,
         top: cy - 18,
@@ -827,43 +766,45 @@ function KickBurst({
       }}
     >
       <svg width="56" height="36" viewBox="0 0 56 36" shapeRendering="crispEdges">
-        {/* Impact starburst */}
-        <polygon points="28,2 32,14 44,10 36,20 50,24 34,24 32,34 26,24 10,26 22,20 6,12 24,14" fill="#fff6c8" stroke="#ffb400" strokeWidth={1} />
-        {/* KICK! text as pixel letters */}
+        <polygon
+          points="28,2 32,14 44,10 36,20 50,24 34,24 32,34 26,24 10,26 22,20 6,12 24,14"
+          fill="#fff6c8"
+          stroke="#ffb400"
+          strokeWidth={1}
+        />
         <g fill="#8a1e00" transform="translate(13,13)">
-          <PixelText text="KICK!" />
+          <PixelText text="BONK!" />
         </g>
       </svg>
     </div>
   );
 }
 
-/** +1 pop above a climber when they book. */
-function PlusBurst({
-  lanes,
-  setter,
-  laneX,
-  progressY,
-  count,
+/** +1 pop above the booker's walker. */
+function PlusPop({
+  W,
+  H,
+  ranked,
   target,
+  setter,
+  count,
 }: {
-  lanes: RankedRow[];
-  setter: string;
-  laneX: (idx: number) => number;
-  progressY: (p: number) => number;
-  count: number;
+  W: number;
+  H: number;
+  ranked: RankedRow[];
   target: number;
+  setter: string;
+  count: number;
 }) {
-  const idx = lanes.findIndex((l) => l.name === setter);
-  if (idx < 0) return null;
-  const x = laneX(idx);
-  const y = progressY(count / target) - 26;
+  const row = ranked.find((r) => r.name === setter);
+  if (!row) return null;
+  const pos = trailAt((row.count ?? count) / target, W, H);
   return (
     <div
       className="pointer-events-none absolute"
       style={{
-        left: x - 14,
-        top: y,
+        left: pos.x - 14,
+        top: pos.y - 36,
         animation: "ls-summit-plus 1100ms ease-out forwards",
       }}
     >
@@ -877,9 +818,30 @@ function PlusBurst({
   );
 }
 
-/** Pixel letters for "KICK!" — tiny 3x5 glyphs. */
+/** Pixel letters for short burst text ("BONK!" etc). 3x5 glyphs. */
 function PixelText({ text }: { text: string }) {
   const glyphs: Record<string, number[][]> = {
+    B: [
+      [1, 1, 0],
+      [1, 0, 1],
+      [1, 1, 0],
+      [1, 0, 1],
+      [1, 1, 0],
+    ],
+    O: [
+      [0, 1, 0],
+      [1, 0, 1],
+      [1, 0, 1],
+      [1, 0, 1],
+      [0, 1, 0],
+    ],
+    N: [
+      [1, 0, 1],
+      [1, 1, 1],
+      [1, 1, 1],
+      [1, 0, 1],
+      [1, 0, 1],
+    ],
     K: [
       [1, 0, 1],
       [1, 1, 0],
@@ -887,30 +849,10 @@ function PixelText({ text }: { text: string }) {
       [1, 1, 0],
       [1, 0, 1],
     ],
-    I: [
-      [1, 1, 1],
-      [0, 1, 0],
-      [0, 1, 0],
-      [0, 1, 0],
-      [1, 1, 1],
-    ],
-    C: [
-      [0, 1, 1],
-      [1, 0, 0],
-      [1, 0, 0],
-      [1, 0, 0],
-      [0, 1, 1],
-    ],
-    "!": [
-      [1],
-      [1],
-      [1],
-      [0],
-      [1],
-    ],
+    "!": [[1], [1], [1], [0], [1]],
   };
   let x = 0;
-  const parts: { x: number; y: number; w: number; h: number }[] = [];
+  const parts: { x: number; y: number }[] = [];
   for (const ch of text) {
     const g = glyphs[ch];
     if (!g) {
@@ -920,7 +862,7 @@ function PixelText({ text }: { text: string }) {
     const w = g[0]!.length;
     for (let r = 0; r < g.length; r++) {
       for (let c = 0; c < w; c++) {
-        if (g[r]![c]) parts.push({ x: x + c, y: r, w: 1, h: 1 });
+        if (g[r]![c]) parts.push({ x: x + c, y: r });
       }
     }
     x += w + 1;
@@ -928,26 +870,22 @@ function PixelText({ text }: { text: string }) {
   return (
     <>
       {parts.map((p, i) => (
-        <rect key={i} x={p.x} y={p.y} width={p.w} height={p.h} />
+        <rect key={i} x={p.x} y={p.y} width={1} height={1} />
       ))}
     </>
   );
 }
 
-/** Bottom toast — short description of the current event. */
+/** Bottom toast — one-line event description. */
 function EventToast({ event }: { event: PopupEvent }) {
   const label =
     event.kind === "booking"
       ? `${firstName(event.setter)} just booked a set · ${event.count}`
       : event.kind === "overtake"
-        ? `${firstName(event.setter)} overtakes ${firstName(event.overtaken)}!`
+        ? `${firstName(event.setter)} knocks down ${firstName(event.overtaken)}!`
         : `${firstName(event.setter)} takes 1st from ${firstName(event.previous ?? "")}!`;
   const color =
-    event.kind === "booking"
-      ? "#30d158"
-      : event.kind === "first"
-        ? "#ffd60a"
-        : "#ff9f0a";
+    event.kind === "booking" ? "#30d158" : event.kind === "first" ? "#ffd60a" : "#ff9f0a";
   return (
     <div
       className="flex items-center gap-2 border-t border-white/10 px-3 py-2 text-[11px] font-semibold text-white"

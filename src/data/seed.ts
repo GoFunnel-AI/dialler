@@ -1370,6 +1370,9 @@ export function createSeed(now = new Date()): CrmState {
       const hr = hourSlots[slotIdx]!;
       const min = i % 2 === 0 ? 0 : 30;
       const confirmed = (sIdx + i) % 3 !== 0; // ~2/3 confirmed, 1/3 unconfirmed for a realistic mix
+      // Mix booking TYPE across setter × index — every setter gets triaged, outbound and direct bookings today.
+      const typeIdx = (sIdx * 2 + i) % 3;
+      const via: "setter" | "outbound" | "direct" = typeIdx === 0 ? "setter" : typeIdx === 1 ? "outbound" : "direct";
       const demoAt = atOffset(clock, 0, hr, min);
       const contact = primaryContact(lead.id);
       opportunities.push({
@@ -1379,11 +1382,11 @@ export function createSeed(now = new Date()): CrmState {
         status: "Demo Booked",
         confidence: confirmed ? 50 : 25,
         value: 18000,
-        note: `Set by ${plan.setter.split(" ")[0]} with ${lead.closer!.split(" ")[0]}.`,
+        note: `Set by ${plan.setter.split(" ")[0]} with ${lead.closer!.split(" ")[0]} (${via}).`,
         setAt: new Date(nowMs - (i + 1) * 30 * 60_000).toISOString(),
         demoAt,
         confirmed,
-        bookedVia: "setter",
+        bookedVia: via,
       });
     }
   });
@@ -1398,6 +1401,8 @@ export function createSeed(now = new Date()): CrmState {
       const hr = 9 + ((sIdx + d) % 8);
       const min = d % 2 === 0 ? 0 : 30;
       const confirmed = (sIdx + d) % 2 === 0;
+      const typeIdx = (sIdx + d) % 3;
+      const via: "setter" | "outbound" | "direct" = typeIdx === 0 ? "setter" : typeIdx === 1 ? "outbound" : "direct";
       const demoAt = atOffset(clock, d, hr, min);
       const contact = primaryContact(lead.id);
       opportunities.push({
@@ -1407,11 +1412,11 @@ export function createSeed(now = new Date()): CrmState {
         status: "Demo Booked",
         confidence: confirmed ? 45 : 25,
         value: 18000,
-        note: `Set by ${plan.setter.split(" ")[0]} with ${lead.closer!.split(" ")[0]}.`,
+        note: `Set by ${plan.setter.split(" ")[0]} with ${lead.closer!.split(" ")[0]} (${via}).`,
         setAt: new Date(nowMs - d * 24 * 3600_000).toISOString(),
         demoAt,
         confirmed,
-        bookedVia: "setter",
+        bookedVia: via,
       });
     }
   });

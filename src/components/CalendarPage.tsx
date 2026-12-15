@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, Flame, UserPlus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Flame, UserPlus, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import {
@@ -14,16 +14,19 @@ import {
   buildCalendarEvents,
   DAY_START_HOUR,
   daysOfWeek,
+  EDGE_COLORS,
+  EDGE_LEGEND,
   etDayLabel,
   etWeekRangeLabel,
   EVENT_KINDS,
+  FILL_LEGEND,
   hoursInView,
   layoutDay,
-  LEGEND_KINDS,
   nowOffsetPct,
   sameCivilDay,
   startOfWeekET,
   type CalEvent,
+  type EdgeKind,
   type EventType,
 } from "../lib/calendar";
 import { Avatar, OppChip, PageHeader, useDismiss } from "./ui";
@@ -88,38 +91,51 @@ export function CalendarPage() {
    * Team meetings carry an `attendees` group; a Setter view sees setter-wide meetings, etc.
    */
   const visibleEvents = useMemo(() => {
-    return allEvents.filter((ev) => {
-      if (tab === "mine") {
-        if (ev.type.startsWith("booking-")) {
-          return ev.closer === CURRENT_USER || ev.setter === CURRENT_USER;
-        }
-        return ev.attendees === "all";
-      }
+    const matchesBooking = (ev: CalEvent): boolean => {
+      if (tab === "mine") return ev.closer === CURRENT_USER || ev.setter === CURRENT_USER;
       if (tab === "setter") {
-        if (ev.type.startsWith("booking-")) {
-          if (!ev.setter) return false;
-          if (setterPick === ALL_SETTERS) return (SETTERS as readonly string[]).includes(ev.setter);
-          return ev.setter === setterPick;
-        }
-        return ev.attendees === "all" || ev.attendees === "setters";
+        if (!ev.setter) return false;
+        if (setterPick === ALL_SETTERS) return (SETTERS as readonly string[]).includes(ev.setter);
+        return ev.setter === setterPick;
       }
       if (tab === "closer") {
-        if (ev.type.startsWith("booking-")) {
-          if (!ev.closer) return false;
-          if (closerPick === ALL_CLOSERS) return (CLOSERS as readonly string[]).includes(ev.closer);
-          return ev.closer === closerPick;
-        }
-        return ev.attendees === "all" || ev.attendees === "closers";
+        if (!ev.closer) return false;
+        if (closerPick === ALL_CLOSERS) return (CLOSERS as readonly string[]).includes(ev.closer);
+        return ev.closer === closerPick;
       }
-      // team view: everything
       return true;
+    };
+    const matchesMeeting = (ev: CalEvent): boolean => {
+      if (tab === "mine") return ev.attendees === "all";
+      if (tab === "setter") return ev.attendees === "all" || ev.attendees === "setters";
+      if (tab === "closer") return ev.attendees === "all" || ev.attendees === "closers";
+      return true;
+    };
+    const matchesBlock = (ev: CalEvent): boolean => {
+      if (!ev.rep) return false;
+      if (tab === "mine") return ev.rep === CURRENT_USER;
+      if (tab === "setter") {
+        if (setterPick === ALL_SETTERS) return (SETTERS as readonly string[]).includes(ev.rep);
+        return ev.rep === setterPick;
+      }
+      if (tab === "closer") {
+        if (closerPick === ALL_CLOSERS) return (CLOSERS as readonly string[]).includes(ev.rep);
+        return ev.rep === closerPick;
+      }
+      return true;
+    };
+    return allEvents.filter((ev) => {
+      const meta = EVENT_KINDS[ev.type];
+      if (meta.family === "booking") return matchesBooking(ev);
+      if (meta.family === "meeting") return matchesMeeting(ev);
+      return matchesBlock(ev);
     });
   }, [allEvents, tab, setterPick, closerPick]);
 
   const onFireUnconfirmed = useMemo(() => {
     const seen = new Set<string>();
     return allEvents.filter((ev) => {
-      if (ev.type !== "booking-unconfirmed") return false;
+      if (ev.edge !== "edge-unconfirmed") return false;
       if (!ev.leadId) return false;
       if (seen.has(ev.leadId)) return false;
       const start = new Date(ev.startISO);
@@ -213,17 +229,13 @@ export function CalendarPage() {
               <ChevronRight size={14} />
             </button>
           </div>
-          <div className="text-[13px] font-medium text-slate-300">
+          <div className="ml-auto text-[13px] font-medium text-slate-300">
             {etWeekRangeLabel(days[0]!, days[6]!)}
-          </div>
-
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-[11px] text-slate-400">
-            {LEGEND_KINDS.map((kind) => (
-              <LegendChip key={kind} type={kind} />
-            ))}
           </div>
         </div>
       )}
+
+      {tab !== "calendly" && tab !== "unbooked" && <CalendarLegend />}
 
       {tab !== "calendly" && tab !== "unbooked" && onFireUnconfirmed.length > 0 && (
         <div className="shrink-0 px-6 pb-2">
@@ -256,7 +268,9 @@ export function CalendarPage() {
 
       {tab === "unbooked" && (
         <UnbookedList
-          events={allEvents.filter((ev) => ev.type === "booking-unconfirmed" && ev.bookedVia === "direct")}
+          events={allEvents.filter(
+            (ev) => ev.edge === "edge-unconfirmed" && (ev.bookedVia === "direct" || ev.bookedVia === "calendly"),
+          )}
           state={state}
           now={now}
           onConfirm={(oppId, name) => {
@@ -289,7 +303,7 @@ export function CalendarPage() {
             if (selected.oppId) {
               updateOpportunity(selected.oppId, { confirmed: true });
               flash(`Confirmed ${selected.leadName ?? "booking"}`);
-              setSelected({ ...selected, confirmed: true, type: "booking-confirmed" });
+              setSelected({ ...selected, confirmed: true, edge: "edge-confirmed" });
             }
           }}
         />
@@ -326,35 +340,77 @@ function TabDropdown({
         <ChevronDown size={12} />
       </button>
       {open && (
-        <div className="glass-pane absolute left-0 top-full z-30 mt-1 min-w-[180px] rounded-xl py-1">
-          {options.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => {
-                onPick(opt);
-                setOpen(false);
-              }}
-              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] transition ${
-                opt === selected ? "bg-white/[0.1] text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
-              }`}
-            >
-              {opt !== "All Setters" && opt !== "All Closers" && <Avatar name={opt} size={18} />}
-              {opt}
-            </button>
-          ))}
+        <div className="glass-menu absolute left-0 top-full mt-1 min-w-[200px] rounded-xl py-1.5">
+          {options.map((opt) => {
+            const isSelected = opt === selected;
+            return (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => {
+                  onPick(opt);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] transition ${
+                  isSelected ? "bg-white/[0.08] text-white" : "text-slate-200 hover:bg-white/[0.06] hover:text-white"
+                }`}
+              >
+                {opt !== "All Setters" && opt !== "All Closers" && <Avatar name={opt} size={20} />}
+                <span className="min-w-0 flex-1 truncate">{opt}</span>
+                {isSelected && <Check size={14} className="text-sky-300" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-function LegendChip({ type }: { type: EventType }) {
+/** Top-of-calendar legend bar. Two groups: edge (confirmation) and fill (type). */
+function CalendarLegend() {
+  return (
+    <div className="shrink-0 px-6 pb-2">
+      <div className="glass-pane flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl px-4 py-2 text-[11px] text-slate-300">
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Edge</span>
+          {EDGE_LEGEND.map((e) => (
+            <EdgeLegendChip key={e.id} edge={e.id} label={e.label} />
+          ))}
+        </div>
+        <div className="h-4 w-px bg-white/10" />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Fill</span>
+          {FILL_LEGEND.map((e) => (
+            <FillLegendChip key={e.id} type={e.id} label={e.label} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EdgeLegendChip({ edge, label }: { edge: EdgeKind; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5">
+      <span className="h-3 w-[3px] rounded-sm" style={{ background: EDGE_COLORS[edge] }} />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+function FillLegendChip({ type, label }: { type: EventType; label: string }) {
   const meta = EVENT_KINDS[type];
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-0.5">
-      <span className="h-2 w-2 rounded-full" style={{ background: meta.accent }} />
-      <span>{meta.label}</span>
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5">
+      <span
+        className="h-3 w-4 rounded-sm"
+        style={{
+          background: meta.fill,
+          border: type === "block" ? "1px dashed rgba(255,255,255,0.22)" : undefined,
+        }}
+      />
+      <span>{label}</span>
     </span>
   );
 }
@@ -575,29 +631,35 @@ function EventBlock({
   laid: ReturnType<typeof layoutDay>[number];
   onSelect: (ev: CalEvent) => void;
 }) {
-  const meta = EVENT_KINDS[laid.event.type];
+  const ev = laid.event;
+  const meta = EVENT_KINDS[ev.type];
+  const edge = EDGE_COLORS[ev.edge];
+  const isBlock = meta.family === "block";
   const style: CSSProperties = {
     position: "absolute",
     top: `${laid.topPct}%`,
     height: `${laid.heightPct}%`,
     left: `calc(${laid.leftPct}% + 2px)`,
     width: `calc(${laid.widthPct}% - 4px)`,
-    background: meta.color,
-    borderLeft: `3px solid ${meta.accent}`,
+    background: isBlock
+      ? `repeating-linear-gradient(135deg, rgba(255,255,255,0.03) 0 4px, rgba(255,255,255,0.09) 4px 8px), ${meta.fill}`
+      : meta.fill,
+    borderLeft: `4px solid ${edge}`,
     color: meta.text,
+    opacity: isBlock ? 0.85 : 1,
   };
-  const timeStr = formatTime(laid.event.startISO).replace(" ET", "");
+  const timeStr = formatTime(ev.startISO).replace(" ET", "");
   return (
     <button
       type="button"
-      onClick={() => onSelect(laid.event)}
+      onClick={() => onSelect(ev)}
       style={style}
       className="overflow-hidden rounded-md px-1.5 py-1 text-left text-[11px] leading-tight transition hover:brightness-125"
     >
-      <div className="truncate font-semibold">{laid.event.title}</div>
+      <div className="truncate font-semibold">{ev.title}</div>
       <div className="truncate text-[10px] opacity-80">
         {timeStr}
-        {laid.event.oppStatus ? ` · ${laid.event.oppStatus}` : ""}
+        {!isBlock && ev.oppStatus ? ` · ${ev.oppStatus}` : ""}
       </div>
     </button>
   );
@@ -614,23 +676,55 @@ function EventPopover({
 }) {
   const ref = useDismiss(true, onClose);
   const meta = EVENT_KINDS[event.type];
+  const edgeColor = EDGE_COLORS[event.edge];
   const { state } = useCrm();
   const lead = event.leadId ? state.leads.find((l) => l.id === event.leadId) : null;
   const endP = partsET(new Date(event.endISO));
   const endLabel = `${endP.hour % 12 === 0 ? 12 : endP.hour % 12}:${String(endP.minute).padStart(2, "0")} ${endP.hour < 12 ? "AM" : "PM"} ET`;
-  const isBooking = event.type.startsWith("booking-");
+  const isBooking = meta.family === "booking";
+  const isBlock = meta.family === "block";
+  const familyLabel = isBooking ? "Lead booking" : meta.family === "meeting" ? "Team meeting" : "Personal block";
+
+  // Blocks: only "Block" + time, nothing else. No details.
+  if (isBlock) {
+    return (
+      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
+        <div ref={ref} className="glass-pane w-full max-w-sm rounded-3xl p-5">
+          <div className="mb-3 flex items-start gap-3">
+            <span className="mt-1 h-3 w-[4px] rounded-sm" style={{ background: edgeColor }} />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-[16px] font-semibold text-white">Block</h3>
+              <p className="text-[12px] text-slate-400">Personal block</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full p-1 text-slate-400 hover:text-white"
+              aria-label="Close"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <p className="text-[13px] text-slate-200">
+            {formatDayYear(event.startISO)} · {formatTime(event.startISO).replace(" ET", "")} – {endLabel}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
       <div ref={ref} className="glass-pane w-full max-w-md rounded-3xl p-5">
         <div className="mb-3 flex items-start gap-3">
           <span
-            className="mt-1 h-3 w-3 rounded-full"
-            style={{ background: meta.accent, boxShadow: `0 0 10px ${meta.accent}` }}
+            className="mt-1 h-4 w-[4px] rounded-sm"
+            style={{ background: edgeColor, boxShadow: `0 0 10px ${edgeColor}` }}
           />
           <div className="min-w-0 flex-1">
             <h3 className="text-[16px] font-semibold text-white">{event.title}</h3>
             <p className="text-[12px] text-slate-400">
-              {isBooking ? "Lead booking" : "Team meeting"} · {meta.label}
+              {familyLabel} · {meta.label}
             </p>
           </div>
           <button

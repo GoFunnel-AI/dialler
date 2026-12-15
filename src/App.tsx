@@ -44,7 +44,7 @@ function Gate() {
       <SetterSummit />
       <Routes>
       <Route element={<Shell />}>
-        <Route index element={<Navigate to="/dialer" replace />} />
+        <Route index element={<Navigate to="/calendar" replace />} />
         <Route path="dialer" element={<Dialer />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="inbox" element={<LeadList listKey="inbox" />} />
@@ -60,7 +60,7 @@ function Gate() {
         <Route path="reports" element={<Reports />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="help" element={<HelpPage />} />
-        <Route path="*" element={<Navigate to="/dialer" replace />} />
+        <Route path="*" element={<Navigate to="/calendar" replace />} />
       </Route>
       </Routes>
     </>
