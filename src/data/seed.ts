@@ -19,6 +19,7 @@ import {
   type Activity,
   type Contact,
   type CrmState,
+  type FunnelType,
   type Lead,
   type LeadStatus,
   type Opportunity,
@@ -1237,12 +1238,46 @@ export function createSeed(now = new Date()): CrmState {
   });
 
   // Make Raff own a handful of leads as setter so Today's Sets / My Future Sets have rows.
-  const raffLeads = leads.filter((l) => !directNoTriageCandidates.includes(l) && !freshRaff.includes(l)).slice(0, 4);
+  const raffLeads = leads.filter((l) => !directNoTriageCandidates.includes(l) && !freshRaff.includes(l)).slice(0, 6);
+
+  // Today's Sets demo mix: spread across confirmed/unconfirmed, direct/triage,
+  // multiple sources (Facebook Ads, Instagram Organic, YouTube, Webinar,
+  // Referral, Google Ads). Order mirrors the "Time (EST)" column (asc).
+  const todaysSetsMix: Array<{
+    hour: number;
+    minute: number;
+    confirmed: boolean;
+    bookedVia: Opportunity["bookedVia"];
+    source: Source;
+    channel: "paid" | "organic";
+    sourceDetail?: string;
+    funnelType?: FunnelType;
+    closer: string;
+  }> = [
+    { hour: 10, minute: 0, confirmed: false, bookedVia: "direct", source: "facebook", channel: "paid", sourceDetail: "Facebook Ads", closer: CLOSERS[0]! },
+    { hour: 11, minute: 30, confirmed: true, bookedVia: "direct", source: "referral", channel: "organic", sourceDetail: "Referral", closer: CLOSERS[1] ?? CLOSERS[0]! },
+    { hour: 13, minute: 30, confirmed: true, bookedVia: "setter", source: "instagram", channel: "organic", sourceDetail: "Instagram Organic", closer: CLOSERS[2] ?? CLOSERS[0]! },
+    { hour: 15, minute: 0, confirmed: false, bookedVia: "direct", source: "organic", channel: "organic", sourceDetail: "Webinar", funnelType: "webinar", closer: CLOSERS[0]! },
+    { hour: 16, minute: 30, confirmed: true, bookedVia: "setter", source: "youtube", channel: "paid", sourceDetail: "YouTube", closer: CLOSERS[1] ?? CLOSERS[0]! },
+    { hour: 17, minute: 0, confirmed: false, bookedVia: "setter", source: "organic", channel: "paid", sourceDetail: "Google Ads", closer: CLOSERS[2] ?? CLOSERS[0]! },
+  ];
+
   raffLeads.forEach((lead, i) => {
     lead.setter = CURRENT_USER;
     if (lead.status === "Potential") lead.owner = CURRENT_USER;
+    const mix = todaysSetsMix[i];
+    if (mix) {
+      lead.source = mix.source;
+      lead.channel = mix.channel;
+      lead.sourceDetail = mix.sourceDetail;
+      if (mix.funnelType) lead.funnelType = mix.funnelType;
+      lead.closer = mix.closer;
+    }
     const contact = primaryContact(lead.id);
     // Set today → Today's Sets. Future demo → My Future Sets.
+    const demoAtISO = mix
+      ? atOffset(clock, 0, mix.hour, mix.minute)
+      : atOffset(clock, -(i + 1), 15, 30);
     opportunities.push({
       id: id(++nOpp, "opp"),
       leadId: lead.id,
@@ -1251,10 +1286,12 @@ export function createSeed(now = new Date()): CrmState {
       confidence: 40,
       value: 22000,
       note: "Set by Raff today, demo scheduled.",
-      setAt: new Date(nowMs - (1 + i) * 30 * 60_000).toISOString(),
-      demoAt: atOffset(clock, -(i + 1), 15, 30),
-      confirmed: true,
-      bookedVia: "setter",
+      // Set very recently (seconds ago) so this opp wins primary/today's-set
+      // selection over any legacy opp for the same lead.
+      setAt: new Date(nowMs - i * 1000).toISOString(),
+      demoAt: demoAtISO,
+      confirmed: mix ? mix.confirmed : true,
+      bookedVia: mix ? mix.bookedVia : "setter",
     });
     // Add a non-dispositioned triage call so My Non-Dispositioned populates for Raff.
     if (i < 3) {

@@ -15,6 +15,7 @@ import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { CURRENT_USER } from "../data/seed";
 import { createSession } from "../lib/powerDialerStore";
+import { DEFAULT_DISPOSITION, DISPOSITIONS, type Disposition } from "../lib/dispositions";
 import { Menu, MenuItem, OppChip, PageHeader, leadStatusClass } from "./ui";
 
 type SortKey = "name" | "status" | "owner" | "source" | "last" | "opp" | "created" | "demo" | "channel" | "age";
@@ -41,8 +42,13 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const isRga = viewId?.startsWith("rga-");
   const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
   const isUrgent = viewId === "urgent-dials-3m";
+  const isTodaysSets = viewId === "todays-sets";
   const hideOwner =
     viewId === "urgent-dials-3m" || viewId === "speed-to-lead-all" || viewId === "opt-in-leads";
+
+  // Per-row disposition for Today's Sets. Ephemeral in this build — swap to
+  // persisted state when the real disposition model lands.
+  const [dispositions, setDispositions] = useState<Record<string, Disposition>>({});
 
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -84,7 +90,16 @@ export function LeadList({ listKey }: { listKey?: string }) {
     return `${lead.name} ${lead.status} ${lead.owner} ${lead.source} ${opp?.status ?? ""}`.toLowerCase().includes(query);
   });
 
-  const rows = [...filtered].sort((a, b) => compare(a, b, sort, latest, state.opportunities));
+  const rows = [...filtered].sort((a, b) => {
+    if (isTodaysSets && sort.key === "demo") {
+      const ao = todaysSetOpp(a.id, state.opportunities);
+      const bo = todaysSetOpp(b.id, state.opportunities);
+      const at = ao ? new Date(ao.demoAt).getTime() : 0;
+      const bt = bo ? new Date(bo.demoAt).getTime() : 0;
+      return (at - bt) * (sort.dir === "asc" ? 1 : -1);
+    }
+    return compare(a, b, sort, latest, state.opportunities);
+  });
 
   function toggle(next: SortKey) {
     setSort((current) => (current.key === next ? { key: next, dir: current.dir === "asc" ? "desc" : "asc" } : { key: next, dir: next === "name" ? "asc" : "desc" }));
@@ -225,28 +240,43 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   className="h-3.5 w-3.5 cursor-pointer accent-sky-500"
                 />
               </th>
-              <Th label="Name" onClick={() => toggle("name")} />
-              {isUrgent ? (
+              {isTodaysSets ? (
                 <>
-                  <Th label="Countdown" onClick={() => toggle("age")} />
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Type</th>
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Status</th>
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Booking Type</th>
+                  <Th label="Name" onClick={() => toggle("name")} />
+                  <Th label="Time (EST)" onClick={() => toggle("demo")} />
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Closer</th>
+                  <Th label="Source" onClick={() => toggle("source")} />
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Disposition</th>
                   <th className="w-24 px-4 py-2" />
                 </>
               ) : (
                 <>
-                  {isInbox ? (
-                    <Th label="Channel" onClick={() => toggle("channel")} />
+                  <Th label="Name" onClick={() => toggle("name")} />
+                  {isUrgent ? (
+                    <>
+                      <Th label="Countdown" onClick={() => toggle("age")} />
+                      <th className="px-4 py-2 font-semibold uppercase tracking-wide">Type</th>
+                      <th className="w-24 px-4 py-2" />
+                    </>
                   ) : (
-                    <Th label="Status" onClick={() => toggle("status")} />
+                    <>
+                      {isInbox ? (
+                        <Th label="Channel" onClick={() => toggle("channel")} />
+                      ) : (
+                        <Th label="Status" onClick={() => toggle("status")} />
+                      )}
+                      {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
+                      <Th label="Source" onClick={() => toggle("source")} />
+                      {isRevival && <Th label="Signal" onClick={() => toggle("last")} />}
+                      {isRga && <Th label="Program" onClick={() => toggle("name")} />}
+                      {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
+                      {isNurture && <Th label="Tagged" onClick={() => toggle("last")} />}
+                      <Th label="Last activity" onClick={() => toggle("last")} />
+                      <Th label="Opp status" onClick={() => toggle("opp")} />
+                    </>
                   )}
-                  {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
-                  <Th label="Source" onClick={() => toggle("source")} />
-                  {isRevival && <Th label="Signal" onClick={() => toggle("last")} />}
-                  {isRga && <Th label="Program" onClick={() => toggle("name")} />}
-                  {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
-                  {isNurture && <Th label="Tagged" onClick={() => toggle("last")} />}
-                  <Th label="Last activity" onClick={() => toggle("last")} />
-                  <Th label="Opp status" onClick={() => toggle("opp")} />
                 </>
               )}
             </tr>
@@ -280,6 +310,18 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       className="h-3.5 w-3.5 cursor-pointer accent-sky-500"
                     />
                   </td>
+                  {isTodaysSets ? (
+                    <TodaysSetsRow
+                      lead={lead}
+                      opp={todaysSetOpp(lead.id, state.opportunities) ?? primaryOpp(lead.id, state.opportunities)}
+                      disposition={dispositions[lead.id] ?? DEFAULT_DISPOSITION}
+                      onDispositionChange={(value) =>
+                        setDispositions((prev) => ({ ...prev, [lead.id]: value }))
+                      }
+                      onCall={() => startSingleLeadDialer(lead.id)}
+                    />
+                  ) : (
+                    <>
                   <td className="px-4 py-2.5 font-medium text-slate-900">
                     <span className="flex items-center gap-2">
                       <span>{lead.name}</span>
@@ -340,6 +382,8 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       )}
                       <td className="px-4 py-2.5 text-slate-500">{last ? `${kindLabel(last)} · ${formatRowWhen(last.at)}` : "—"}</td>
                       <td className="px-4 py-2.5">{opp ? <OppChip status={opp.status} /> : <span className="text-slate-400">—</span>}</td>
+                    </>
+                  )}
                     </>
                   )}
                 </tr>
@@ -531,6 +575,142 @@ function compare(
   const at = latest.get(a.id) ? new Date(latest.get(a.id)!.at).getTime() : 0;
   const bt = latest.get(b.id) ? new Date(latest.get(b.id)!.at).getTime() : 0;
   return (at - bt) * dir;
+}
+
+function sameEtDay(iso: string, now = new Date()): boolean {
+  const fmt = (d: Date) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(d);
+  return fmt(new Date(iso)) === fmt(now);
+}
+
+function todaysSetOpp(
+  leadId: string,
+  opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
+) {
+  const now = new Date();
+  return opportunities
+    .filter((o) => o.leadId === leadId && sameEtDay(o.setAt, now))
+    .sort((a, b) => +new Date(b.setAt) - +new Date(a.setAt))[0];
+}
+
+function formatEtTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(iso));
+}
+
+function sourceDisplay(lead: Lead): string {
+  if (lead.funnelType === "webinar") return "Webinar";
+  if (lead.sourceDetail) return lead.sourceDetail;
+  const paid = lead.channel === "paid";
+  switch (lead.source) {
+    case "facebook":
+      return paid ? "Facebook Ads" : "Facebook Organic";
+    case "instagram":
+      return paid ? "Instagram Ads" : "Instagram Organic";
+    case "youtube":
+      return paid ? "YouTube Ads" : "YouTube";
+    case "organic":
+      return "Organic";
+    case "referral":
+      return "Referral";
+  }
+}
+
+function TodaysSetsRow({
+  lead,
+  opp,
+  disposition,
+  onDispositionChange,
+  onCall,
+}: {
+  lead: Lead;
+  opp: ReturnType<typeof primaryOpp>;
+  disposition: Disposition;
+  onDispositionChange: (value: Disposition) => void;
+  onCall: () => void;
+}) {
+  const confirmed = opp?.confirmed !== false;
+  const direct = opp?.bookedVia === "direct";
+  return (
+    <>
+      <td className="px-4 py-2.5">
+        <span
+          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+            confirmed
+              ? "border border-emerald-400/70 bg-emerald-100 text-emerald-800"
+              : "border border-red-400/70 bg-red-100 text-red-800"
+          }`}
+        >
+          {confirmed ? "Confirmed" : "Unconfirmed"}
+        </span>
+      </td>
+      <td className="px-4 py-2.5">
+        <span
+          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+            direct
+              ? "border border-sky-400/70 bg-sky-100 text-sky-800"
+              : "border border-amber-400/70 bg-amber-100 text-amber-900"
+          }`}
+        >
+          {direct ? "Direct" : "Triage"}
+        </span>
+      </td>
+      <td className="px-4 py-2.5 font-medium text-slate-900">
+        <span className="flex items-center gap-2">
+          <span>{lead.name}</span>
+          {lead.dnc && (
+            <span
+              title="Do Not Call"
+              className="inline-flex items-center rounded border border-red-200 bg-red-50 px-1 py-[1px] text-[9px] font-bold uppercase tracking-wide text-red-700"
+            >
+              <CircleSlash size={10} className="mr-0.5" />
+              DNC
+            </span>
+          )}
+        </span>
+      </td>
+      <td className="px-4 py-2.5 tabular-nums text-slate-700">
+        {opp ? formatEtTime(opp.demoAt) : "—"}
+      </td>
+      <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>
+      <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
+      <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+        <select
+          value={disposition}
+          onChange={(e) => onDispositionChange(e.target.value as Disposition)}
+          aria-label={`Disposition for ${lead.name}`}
+          className={`cursor-pointer rounded-md border px-2 py-1 text-[12px] font-medium outline-none focus:border-sky-400 ${
+            disposition === DEFAULT_DISPOSITION
+              ? "border-slate-300 bg-slate-50 text-slate-600"
+              : "border-slate-300 bg-white text-slate-900"
+          }`}
+        >
+          {DISPOSITIONS.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+      </td>
+      <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          aria-label={`Call ${lead.name}`}
+          onClick={onCall}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-sky-500 text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:brightness-110"
+        >
+          <PhoneCall size={14} />
+        </button>
+      </td>
+    </>
+  );
 }
 
 function ChannelBadge({ kind }: { kind: "sms" | "email" | "call" | "task" | "note" | "meeting" | "status" }) {

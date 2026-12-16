@@ -3,7 +3,16 @@ import { civilInET } from "./format";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
-export type ViewGroup = "setter" | "speed" | "nurture" | "working" | "webinar" | "revival" | "rga";
+export type ViewGroup =
+  | "setter"
+  | "speed"
+  | "nurture"
+  | "working"
+  | "rebooking"
+  | "textEmail"
+  | "webinar"
+  | "revival"
+  | "rga";
 export type SortDir = "asc" | "desc";
 export type SortBy = "name" | "created" | "demo" | "last";
 
@@ -32,6 +41,8 @@ export const GROUPS: SmartGroup[] = [
   { id: "speed", label: "Speed To Lead" },
   { id: "nurture", label: "My Callback / Nurture" },
   { id: "working", label: "Working Lists" },
+  { id: "rebooking", label: "Rebooking" },
+  { id: "textEmail", label: "Text & Email" },
   { id: "webinar", label: "Webinar Intensive" },
   { id: "revival", label: "Revival" },
   { id: "rga", label: "RGA · Signed Clients" },
@@ -194,7 +205,7 @@ export const SMART_VIEWS: SmartView[] = [
     id: "direct-bookings-no-triage",
     name: "Direct Bookings (No Triage)",
     dot: "red",
-    group: "working",
+    group: "speed",
     sortBy: "demo",
     sortDir: "asc",
     match: (lead, state) =>
@@ -224,7 +235,7 @@ export const SMART_VIEWS: SmartView[] = [
     id: "ns-ca-rs",
     name: "NS/CA/RS",
     dot: "red",
-    group: "working",
+    group: "rebooking",
     sortBy: "demo",
     sortDir: "asc",
     match: (lead, state) =>
@@ -258,7 +269,7 @@ export const SMART_VIEWS: SmartView[] = [
     id: "show-no-close-14",
     name: "Show No Close (14 Days+)",
     dot: "warn",
-    group: "working",
+    group: "rebooking",
     sortBy: "demo",
     sortDir: "desc",
     match: (lead, state, now) => {
@@ -273,7 +284,7 @@ export const SMART_VIEWS: SmartView[] = [
     id: "text-email-response",
     name: "Text/Email Response",
     dot: "green",
-    group: "working",
+    group: "textEmail",
     sortBy: "last",
     sortDir: "desc",
     match: (lead, state, now) =>
@@ -289,7 +300,7 @@ export const SMART_VIEWS: SmartView[] = [
     id: "text-email-opened",
     name: "Text/Email Opened",
     dot: "neutral",
-    group: "working",
+    group: "textEmail",
     sortBy: "last",
     sortDir: "desc",
     match: (lead, state) =>
