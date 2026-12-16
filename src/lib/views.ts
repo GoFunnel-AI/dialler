@@ -14,8 +14,13 @@ export interface SmartView {
   group: ViewGroup;
   sortBy?: SortBy;
   sortDir?: SortDir;
+  /** If "red", the sidebar count badge renders in red to signal urgency. */
+  badgeTone?: "red" | "neutral";
   match: (lead: Lead, state: CrmState, now: Date, me: string) => boolean;
 }
+
+export const URGENT_WINDOW_MS = 3 * 60 * 1000;
+export const URGENT_WARNING_MS = 30 * 1000;
 
 export interface SmartGroup {
   id: ViewGroup;
@@ -117,6 +122,30 @@ export const SMART_VIEWS: SmartView[] = [
   },
 
   {
+    id: "urgent-dials-3m",
+    name: "Urgent Dials (3m)",
+    dot: "red",
+    badgeTone: "red",
+    group: "speed",
+    sortBy: "created",
+    sortDir: "asc",
+    match: (lead, state, now) => {
+      const nowMs = now.getTime();
+      const hasCall = hasCallBy(lead.id, state);
+      if (!hasCall) {
+        const ageMs = nowMs - new Date(lead.createdAt).getTime();
+        if (ageMs >= 0 && ageMs <= URGENT_WINDOW_MS) return true;
+      }
+      return state.tasks.some((task) => {
+        if (task.leadId !== lead.id) return false;
+        if (task.completed) return false;
+        if (!/callback/i.test(task.text)) return false;
+        const diff = new Date(task.dueAt).getTime() - nowMs;
+        return diff <= URGENT_WINDOW_MS && diff >= -5_000;
+      });
+    },
+  },
+  {
     id: "speed-to-lead-all",
     name: "Speed To Lead",
     dot: "green",
@@ -179,7 +208,7 @@ export const SMART_VIEWS: SmartView[] = [
     sortBy: "created",
     sortDir: "desc",
     match: (lead, _state, now) =>
-      lead.source === "organic" && hoursSince(lead.createdAt, now) < 7 * 24,
+      lead.channel === "organic" && hoursSince(lead.createdAt, now) < 7 * 24,
   },
   {
     id: "paid-under-7",
@@ -189,7 +218,7 @@ export const SMART_VIEWS: SmartView[] = [
     sortBy: "created",
     sortDir: "desc",
     match: (lead, _state, now) =>
-      PAID_SOURCES.has(lead.source) && hoursSince(lead.createdAt, now) < 7 * 24,
+      lead.channel === "paid" && hoursSince(lead.createdAt, now) < 7 * 24,
   },
   {
     id: "ns-ca-rs",

@@ -325,6 +325,32 @@ function sourceFor(i: number): Source {
   return "facebook";
 }
 
+const PAID_SOURCE_DETAIL: Record<Source, string> = {
+  facebook: "Meta Ads",
+  instagram: "Meta Ads",
+  youtube: "YouTube Ads",
+  organic: "Organic",
+  referral: "Referral",
+};
+
+const ORGANIC_SOURCE_DETAIL: Record<Source, string> = {
+  facebook: "Organic Social",
+  instagram: "Organic IG",
+  organic: "Organic Search",
+  youtube: "YouTube Organic",
+  referral: "Partner Referral",
+};
+
+function channelFor(source: Source, i: number): "organic" | "paid" {
+  if (source === "organic" || source === "referral") return "organic";
+  if (source === "youtube") return i % 3 === 0 ? "organic" : "paid";
+  return "paid";
+}
+
+function sourceDetailFor(source: Source, channel: "organic" | "paid"): string {
+  return channel === "paid" ? PAID_SOURCE_DETAIL[source] : ORGANIC_SOURCE_DETAIL[source];
+}
+
 function campaignFor(source: Source, i: number) {
   if (source === "organic") return ORGANIC_C;
   if (source === "referral") return REFERRAL_C;
@@ -386,6 +412,7 @@ export function createSeed(now = new Date()): CrmState {
     const source = sourceFor(i);
     const camp = campaignFor(source, i);
     const noPhone = i >= 12 && i <= 17;
+    const channel = channelFor(source, i);
     const lead: Lead = {
       id: id(++nLead, "lead"),
       name,
@@ -413,6 +440,10 @@ export function createSeed(now = new Date()): CrmState {
       leadMagnet: i >= 18 && i <= 27,
       lostFromHot: i >= 33 && i <= 37,
       files: [],
+      funnelType: i >= 18 && i <= 27 ? "resource" : "offer",
+      channel,
+      sourceDetail: sourceDetailFor(source, channel),
+      dnc: i === 37 || i === 44,
     };
     leads.push(lead);
     contacts.push({
@@ -1122,6 +1153,7 @@ export function createSeed(now = new Date()): CrmState {
   const webinarOptNS = webinarPool.slice(8, 12);
   [...webinarDirect, ...webinarNB, ...webinarOptNS].forEach((l) => {
     l.isWebinar = true;
+    l.funnelType = "webinar";
   });
   webinarDirect.forEach((lead, i) => {
     const contact = primaryContact(lead.id);
@@ -1456,6 +1488,35 @@ export function createSeed(now = new Date()): CrmState {
     });
   });
 
+  // Urgent Dials (3m) demo pool: a handful of leads with no call activity whose
+  // createdAt sits inside the 3-min window so the list has visible entries on
+  // first load. The refresher in Notifications.tsx rotates fresh ones in so it
+  // stays populated during the demo.
+  const urgentOffsetsSec = [15, 55, 95, 140, 170];
+  const urgentPool = leads
+    .filter((l) => !activities.some((a) => a.leadId === l.id && a.kind === "call"))
+    .slice(-urgentOffsetsSec.length);
+  urgentPool.forEach((lead, i) => {
+    const offset = urgentOffsetsSec[i] ?? 60;
+    lead.createdAt = new Date(clock.getTime() - offset * 1000).toISOString();
+  });
+
+  // Seed one callback task due within the 3-min window so the list also shows
+  // the callback branch of the match.
+  const callbackCandidate = leads.find(
+    (l) => !activities.some((a) => a.leadId === l.id && a.kind === "call") && !urgentPool.includes(l),
+  );
+  if (callbackCandidate) {
+    tasks.push({
+      id: id(++nTask, "task"),
+      leadId: callbackCandidate.id,
+      text: `Callback: ${callbackCandidate.name.split(" ")[0]}`,
+      dueAt: new Date(clock.getTime() + 110 * 1000).toISOString(),
+      completed: false,
+      assignee: CURRENT_USER,
+    });
+  }
+
   // A short seed of claim notifications so the top-right queue is populated on first load.
   const freshClaimLeads = [...leads]
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
@@ -1468,87 +1529,9 @@ export function createSeed(now = new Date()): CrmState {
     title: `New Lead: ${lead.name}`,
   }));
 
-  // Team Chat: channels + a DM with each setter and closer, pre-seeded with realistic example messages.
-  const conversations: import("../types").Conversation[] = [
-    { id: "chan-general", kind: "channel", name: "#general", description: "Team-wide updates and wins." },
-    { id: "chan-setters", kind: "channel", name: "#setters", description: "Setter room: triage, speed to lead, handoffs." },
-    { id: "chan-closers", kind: "channel", name: "#closers", description: "Closer room: demo prep, pipeline, objections." },
-    { id: "chan-wins", kind: "channel", name: "#wins", description: "Celebrate closed deals and milestone hits." },
-    ...[...SETTERS, ...CLOSERS].map<import("../types").Conversation>((name) => ({
-      id: `dm-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
-      kind: "dm",
-      name,
-      members: [CURRENT_USER, name],
-    })),
-  ];
-
-  const chatMsg = (minsAgo: number, convoId: string, user: string, body: string): import("../types").ChatMessage => ({
-    id: id(++nAct, "chat"),
-    at: new Date(clock.getTime() - minsAgo * 60_000).toISOString(),
-    user,
-    body,
-    conversationId: convoId,
-  });
-
-  const chat: import("../types").ChatMessage[] = [
-    chatMsg(180, "chan-general", "Raff Talbot", "Morning team. Meta budget bumped 20% for this week — expect more triage."),
-    chatMsg(170, "chan-general", "Natalie Borovska", "Fresh Meta drop is live, triage coming in hot."),
-    chatMsg(120, "chan-general", "Harry Mundi", "Heads up: Elena Vasquez moved her 2 PM demo to 3 PM. Calendar synced."),
-    chatMsg(90, "chan-general", "Peter Bennett", "Pipeline Review at 10 tomorrow. Bring your top 3 open deals."),
-    chatMsg(40, "chan-general", "James Boon", "Just set one off the organic page. Owner was warm from the VSL."),
-    chatMsg(9, "chan-general", "Hamza", "Who's picking up the direct booking at 3 PM ET? Unbooked list has it."),
-
-    chatMsg(240, "chan-setters", "Natalie Borovska", "Speed to lead target is 15 min today — queue is stacking."),
-    chatMsg(190, "chan-setters", "Junior Samuels", "Pattern interrupt is landing well — switched opener to the scorecard line."),
-    chatMsg(110, "chan-setters", "David Pedzai", "Which Whisperflow template do we send when the lead went to VM twice?"),
-    chatMsg(102, "chan-setters", "James Boon", "Use the 3rd one — 'just gave you a quick ring' line. Highest reply rate."),
-    chatMsg(50, "chan-setters", "Hamza", "Just got a direct inbound asking about the done-for-you add-on. Routing to Peter."),
-
-    chatMsg(220, "chan-closers", "Harry Mundi", "Demo in 30 — Priya Shah. She's price-sensitive. Lead with ROI calc."),
-    chatMsg(180, "chan-closers", "Orlando Ncube", "Signed Ruby Ellis for $24k. Deposit hit the account."),
-    chatMsg(120, "chan-closers", "Daniel Graham", "Objection pattern this week: payment terms. Updated the loop in the playbook."),
-    chatMsg(60, "chan-closers", "Kur Arob", "Demo no-show: Marcus Hale. Rescheduling for Thu 2 PM."),
-    chatMsg(15, "chan-closers", "Peter Bennett", "On with Diego Alvarez now — looks like a strong close."),
-
-    chatMsg(150, "chan-wins", "Orlando Ncube", "Closed Elena Vasquez · $18,000. Partnership tier."),
-    chatMsg(95, "chan-wins", "Peter Bennett", "Closed Ruby Ellis · $24,000. Add-on included."),
-    chatMsg(45, "chan-wins", "Harry Mundi", "Priya Shah signed · $18,000. Thanks James for the warm handoff."),
-    chatMsg(6, "chan-wins", "Raff Talbot", "Team at $60k today before noon. Let's go."),
-
-    chatMsg(200, "dm-james-boon", "James Boon", "Hey Raff, thoughts on moving the 9 AM huddle to 9:15? Fresh triage drops at 9 and I miss the first wave."),
-    chatMsg(195, "dm-james-boon", "Raff Talbot", "Fair point. Let me float it in #general today."),
-    chatMsg(35, "dm-james-boon", "James Boon", "Priya Shah set for 3 PM. Warm — spent 4 min on discovery."),
-
-    chatMsg(260, "dm-natalie-borovska", "Natalie Borovska", "Can I shadow one of Peter's demos later? Prep for closer transition."),
-    chatMsg(250, "dm-natalie-borovska", "Raff Talbot", "Yes — he's got Priya Shah at 3 PM, jump in read-only."),
-    chatMsg(20, "dm-natalie-borovska", "Natalie Borovska", "Set two in the last hour. Scorecard opener is working."),
-
-    chatMsg(300, "dm-junior-samuels", "Junior Samuels", "DPL is creeping up on my list — getting lots of VMs today."),
-    chatMsg(295, "dm-junior-samuels", "Raff Talbot", "Pull back on the second dial and send a Whisperflow — see if replies pick up."),
-    chatMsg(75, "dm-junior-samuels", "Junior Samuels", "Changed approach — two replies back already."),
-
-    chatMsg(330, "dm-david-pedzai", "David Pedzai", "Need a quick sync — stuck on the pattern interrupt line, keep getting hung up on."),
-    chatMsg(320, "dm-david-pedzai", "Raff Talbot", "5 PM ET works for me. Let's record a couple of live attempts."),
-
-    chatMsg(210, "dm-hamza", "Hamza", "Orlando asked for a direct handoff on the 3 PM — want me to pre-qualify first?"),
-    chatMsg(205, "dm-hamza", "Raff Talbot", "Yes please — 2 min discovery then warm transfer."),
-    chatMsg(12, "dm-hamza", "Hamza", "Transfer done. He's rolling with Peter now."),
-
-    chatMsg(170, "dm-harry-mundi", "Harry Mundi", "Need the Partnership deck v4 — the one with the ROI calc updated."),
-    chatMsg(160, "dm-harry-mundi", "Raff Talbot", "Just dropped it in Drive. Link in #closers."),
-
-    chatMsg(145, "dm-orlando-ncube", "Orlando Ncube", "Closed Ruby — $24k. Add-on included. Comm sheet updated."),
-    chatMsg(140, "dm-orlando-ncube", "Raff Talbot", "Huge. Posting in #wins."),
-
-    chatMsg(220, "dm-peter-bennett", "Peter Bennett", "Pipeline is thinning — can we push the Meta spend harder this week?"),
-    chatMsg(215, "dm-peter-bennett", "Raff Talbot", "Already bumped 20% this morning. Let's talk again Thursday."),
-
-    chatMsg(260, "dm-daniel-graham", "Daniel Graham", "Objection playbook update is pushed — payment terms section is clean now."),
-    chatMsg(255, "dm-daniel-graham", "Raff Talbot", "Reviewed — good edits. Let's run a team role-play Friday."),
-
-    chatMsg(100, "dm-kur-arob", "Kur Arob", "Marcus Hale no-showed. Rescheduling for Thu 2 PM."),
-    chatMsg(95, "dm-kur-arob", "Raff Talbot", "Thanks. Flag it in the opp — I'll keep an eye on it."),
-  ];
+  // Team Chat was removed from the UI; keep empty placeholders so persisted state still deserialises.
+  const conversations: import("../types").Conversation[] = [];
+  const chat: import("../types").ChatMessage[] = [];
 
   const session: SessionState = {
     signedInAs: null,

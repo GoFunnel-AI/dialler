@@ -21,6 +21,11 @@ export type RgaCallType = (typeof RGA_CALL_TYPES)[number];
 export const SOURCES = ["facebook", "instagram", "organic", "youtube", "referral"] as const;
 export type Source = (typeof SOURCES)[number];
 
+export const FUNNEL_TYPES = ["offer", "resource", "webinar"] as const;
+export type FunnelType = (typeof FUNNEL_TYPES)[number];
+
+export type LeadChannel = "organic" | "paid";
+
 export const SERVICES = [
   "BizOps Offer",
   "License Partnership",
@@ -74,6 +79,14 @@ export interface Lead {
   program?: ProgramName;
   /** Recommended next call for signed clients. */
   rgaCallType?: RgaCallType;
+  /** Which funnel this lead came in through. Drives notification titles + accent colour. */
+  funnelType: FunnelType;
+  /** Whether the traffic that produced the lead was paid or organic. */
+  channel: LeadChannel;
+  /** Human-readable traffic source (e.g. "Meta Ads", "YouTube", "Google Ads"). */
+  sourceDetail?: string;
+  /** Do-not-call flag — skipped by the power dialer. */
+  dnc?: boolean;
 }
 
 export interface Contact {
@@ -235,4 +248,4 @@ export interface CrmState {
   summit: SummitState;
 }
 
-export const CRM_VERSION = 3;
+export const CRM_VERSION = 4;

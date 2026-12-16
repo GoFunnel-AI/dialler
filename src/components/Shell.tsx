@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import {
   BarChart3,
   BookUser,
-  Calendar,
   CalendarRange,
   ChevronDown,
   ChevronRight,
@@ -11,18 +10,15 @@ import {
   Hammer,
   Inbox,
   LogOut,
-  MessageSquare,
   Search,
   Settings,
   Users,
 } from "lucide-react";
 import { CURRENT_USER } from "../data/seed";
-import { formatRowWhen } from "../lib/format";
 import { GROUPS, SMART_VIEWS, unreadCount, viewCount, type DotKind, type ViewGroup } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
 import { Avatar, Menu, MenuItem, StatusDot } from "./ui";
 import { Notifications } from "./Notifications";
-import { ChatPanel } from "./ChatPanel";
 import { TopTicker } from "./TopTicker";
 
 function BrandMark() {
@@ -42,6 +38,12 @@ function navClass(active: boolean) {
 export function Shell() {
   const { state, toast, reset } = useCrm();
   const { pathname, search } = useLocation();
+  // Force a re-render every second so urgent counters (sidebar badge) stay live.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((v) => (v + 1) % 1000), 1000);
+    return () => window.clearInterval(t);
+  }, []);
   const params = new URLSearchParams(search);
   const list = pathname.startsWith("/leads/") ? params.get("list") || "leads" : "";
   const active =
@@ -51,23 +53,21 @@ export function Shell() {
       ? "dialer"
       : pathname === "/calendar"
         ? "calendar"
-        : pathname.startsWith("/chat")
-          ? "chat"
-          : pathname === "/inbox"
-            ? "inbox"
-            : pathname === "/leads"
-              ? "leads"
-              : pathname === "/contacts"
-                ? "contacts"
-                : pathname === "/reports"
-                  ? "reports"
-                  : pathname === "/settings"
-                    ? "settings"
-                    : pathname === "/help"
-                      ? "help"
-                      : pathname === "/views"
-                        ? "views"
-                        : "");
+        : pathname === "/inbox"
+          ? "inbox"
+          : pathname === "/leads"
+            ? "leads"
+            : pathname === "/contacts"
+              ? "contacts"
+              : pathname === "/reports"
+                ? "reports"
+                : pathname === "/settings"
+                  ? "settings"
+                  : pathname === "/help"
+                    ? "help"
+                    : pathname === "/views"
+                      ? "views"
+                      : "");
 
   const unread = unreadCount(state);
   const me = state.session.signedInAs ?? CURRENT_USER;
@@ -109,7 +109,6 @@ export function Shell() {
         <nav className="px-2 pt-1" aria-label="Main">
           <SideLink to="/dialer" active={active === "dialer"} icon={<Hammer size={16} />} label="Whakamole" />
           <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
-          <SideLink to="/chat" active={active === "chat"} icon={<MessageSquare size={16} />} label="Team Chat" />
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="My Responses" badge={unread} />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
           <SideLink to="/contacts" active={active === "contacts"} icon={<BookUser size={16} />} label="Contacts" />
@@ -171,7 +170,13 @@ export function Shell() {
                         <StatusDot kind={view.dot as DotKind} />
                         <span className="min-w-0 flex-1 truncate">{view.name}</span>
                         {n > 0 && (
-                          <span className="ml-auto rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                          <span
+                            className={`ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              view.badgeTone === "red"
+                                ? "bg-red-500/90 text-white shadow-[0_0_8px_rgba(239,68,68,0.5)]"
+                                : "bg-white/[0.08] text-slate-300"
+                            }`}
+                          >
                             {n}
                           </span>
                         )}
@@ -194,6 +199,12 @@ export function Shell() {
           <SideLink to="/settings" active={active === "settings"} icon={<Settings size={16} />} label="Settings" />
           <SideLink to="/help" active={active === "help"} icon={<CircleHelp size={16} />} label="Help" />
           <UserMenu onReset={reset} />
+          <p
+            title="These records are example data, not a live CRM."
+            className="px-2 pt-2 text-[10px] tracking-wide text-white/25"
+          >
+            Sample data
+          </p>
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -203,7 +214,6 @@ export function Shell() {
         </main>
       </div>
       <Notifications />
-      <ChatPanel />
       {toast && (
         <div className="glass-pane fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[13px] text-white">
           {toast}
@@ -322,7 +332,6 @@ function TopBar() {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [cal, setCal] = useState(false);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -354,15 +363,6 @@ function TopBar() {
     if (!q) return [];
     return state.contacts.filter((contact) => `${contact.name} ${contact.email} ${contact.phone}`.toLowerCase().includes(q)).slice(0, 4);
   }, [q, state.contacts]);
-
-  const meetings = state.activities
-    .filter((activity) => activity.kind === "meeting" && new Date(activity.at).getTime() >= Date.now() - 3600_000)
-    .sort((a, b) => +new Date(a.at) - +new Date(b.at))
-    .slice(0, 5);
-  const tasks = state.tasks
-    .filter((task) => !task.completed)
-    .sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt))
-    .slice(0, 5);
 
   function openLead(id: string) {
     setOpen(false);
@@ -427,71 +427,6 @@ function TopBar() {
         </div>
       </form>
       <TopTicker />
-      <span
-        title="These records are example data, not a live CRM."
-        className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800"
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-        Example data
-      </span>
-      <Menu
-        open={cal}
-        onClose={() => setCal(false)}
-        menuClassName="right-0 top-full mt-1 w-80"
-        menu={
-          <div className="max-h-96 overflow-auto py-1">
-            <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Meetings · US Eastern</p>
-            {meetings.length === 0 && <p className="px-3 py-1 text-slate-500">No upcoming meetings.</p>}
-            {meetings.map((meeting) => {
-              const lead = state.leads.find((item) => item.id === meeting.leadId);
-              return (
-                <button
-                  key={meeting.id}
-                  type="button"
-                  className="block w-full px-3 py-1.5 text-left hover:bg-slate-50"
-                  onClick={() => {
-                    setCal(false);
-                    navigate(`/leads/${meeting.leadId}?list=leads`);
-                  }}
-                >
-                  <span className="block font-medium">{meeting.title || "Meeting"}</span>
-                  <span className="block text-[12px] text-slate-500">
-                    {lead?.name} · {formatRowWhen(meeting.at)}
-                  </span>
-                </button>
-              );
-            })}
-            <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Open tasks</p>
-            {tasks.length === 0 && <p className="px-3 py-1 text-slate-500">No open tasks.</p>}
-            {tasks.map((task) => {
-              const lead = state.leads.find((item) => item.id === task.leadId);
-              return (
-                <button
-                  key={task.id}
-                  type="button"
-                  className="block w-full px-3 py-1.5 text-left hover:bg-slate-50"
-                  onClick={() => {
-                    setCal(false);
-                    navigate(`/leads/${task.leadId}?list=leads`);
-                  }}
-                >
-                  <span className="block font-medium">{task.text}</span>
-                  <span className="block text-[12px] text-slate-500">
-                    {lead?.name} · {formatRowWhen(task.dueAt)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        }
-      >
-        <button type="button" aria-label="Calendar" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" onClick={() => setCal((v) => !v)}>
-          <Calendar size={18} />
-        </button>
-      </Menu>
-      <Link to="/help" aria-label="Help" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-        <CircleHelp size={18} />
-      </Link>
     </header>
   );
 }

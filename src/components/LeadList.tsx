@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Mail, MessageCircle } from "lucide-react";
-import { findView, getList, latestByLead, primaryOpp, revivalSignal } from "../lib/views";
+import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone } from "lucide-react";
+import {
+  findView,
+  getList,
+  latestByLead,
+  primaryOpp,
+  revivalSignal,
+  URGENT_WARNING_MS,
+  URGENT_WINDOW_MS,
+} from "../lib/views";
 import { formatRowWhen } from "../lib/format";
 import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { CURRENT_USER } from "../data/seed";
-import { OppChip, PageHeader, leadStatusClass } from "./ui";
+import { createSession } from "../lib/powerDialerStore";
+import { Menu, MenuItem, OppChip, PageHeader, leadStatusClass } from "./ui";
 
-type SortKey = "name" | "status" | "owner" | "source" | "last" | "opp" | "created" | "demo" | "channel";
+type SortKey = "name" | "status" | "owner" | "source" | "last" | "opp" | "created" | "demo" | "channel" | "age";
 
 function kindLabel(activity: Activity): string {
   if (activity.kind === "sms") return "SMS";
@@ -23,7 +32,7 @@ function kindLabel(activity: Activity): string {
 export function LeadList({ listKey }: { listKey?: string }) {
   const { viewId } = useParams();
   const navigate = useNavigate();
-  const { state } = useCrm();
+  const { state, flash } = useCrm();
   const me = state.session.signedInAs ?? CURRENT_USER;
   const view = viewId ? findView(viewId) : undefined;
   const key = listKey ?? (viewId ? `view:${viewId}` : "leads");
@@ -31,16 +40,34 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const isRevival = viewId === "revival-30-90";
   const isRga = viewId?.startsWith("rga-");
   const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
+  const isUrgent = viewId === "urgent-dials-3m";
+
   const [q, setQ] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [phoneMenu, setPhoneMenu] = useState(false);
+
   const defaultSort: { key: SortKey; dir: "asc" | "desc" } = view
-    ? { key: (view.sortBy as SortKey) ?? "last", dir: view.sortDir ?? "desc" }
+    ? {
+        key: (isUrgent ? "age" : (view.sortBy as SortKey)) ?? "last",
+        dir: view.sortDir ?? "desc",
+      }
     : { key: "last", dir: "desc" };
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>(defaultSort);
   // Reset the sort when the user clicks into a different view.
   useEffect(() => {
     setSort(defaultSort);
+    setSelected(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewId, key]);
+
+  // Tick every second so the Urgent list stays live and its age columns update.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!isUrgent) return;
+    const t = window.setInterval(() => setTick((v) => (v + 1) % 1000), 1000);
+    return () => window.clearInterval(t);
+  }, [isUrgent]);
+
   const latest = useMemo(() => latestByLead(state.activities), [state.activities]);
 
   if (viewId && !view) {
@@ -61,10 +88,111 @@ export function LeadList({ listKey }: { listKey?: string }) {
     setSort((current) => (current.key === next ? { key: next, dir: current.dir === "asc" ? "desc" : "asc" } : { key: next, dir: next === "name" ? "asc" : "desc" }));
   }
 
+  function toggleRow(leadId: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(leadId)) next.delete(leadId);
+      else next.add(leadId);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected((prev) => {
+      if (prev.size === rows.length) return new Set();
+      return new Set(rows.map((r) => r.id));
+    });
+  }
+
+  function startPowerDialer(mode: "all" | "selected") {
+    const picks = mode === "selected" ? rows.filter((r) => selected.has(r.id)) : rows;
+    if (picks.length === 0) {
+      flash(mode === "selected" ? "Select at least one row first" : "No leads in this list");
+      return;
+    }
+    const sessionId = createSession({
+      listTitle: list.title,
+      listKey: key,
+      leadIds: picks.map((lead) => lead.id),
+    });
+    navigate(`/power-dialer?session=${sessionId}`);
+  }
+
+  const toolbar = (
+    <>
+      <button
+        type="button"
+        onClick={() => flash("Bulk email composer isn't wired in this build")}
+        aria-label="Email list"
+        className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white/80 hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
+      >
+        <Mail size={15} />
+      </button>
+      <Menu
+        open={phoneMenu}
+        onClose={() => setPhoneMenu(false)}
+        menuClassName="right-0 top-full mt-1 w-56"
+        menu={
+          <>
+            <MenuItem onClick={() => { setPhoneMenu(false); startPowerDialer("all"); }}>
+              <div className="flex flex-col text-left">
+                <span className="font-medium">Start Power Dialer</span>
+                <span className="text-[11px] text-slate-500">Call every lead in order</span>
+              </div>
+            </MenuItem>
+            <MenuItem onClick={() => { setPhoneMenu(false); startPowerDialer("selected"); }}>
+              <div className="flex flex-col text-left">
+                <span className="font-medium">Start from selected</span>
+                <span className="text-[11px] text-slate-500">
+                  {selected.size === 0 ? "No rows selected" : `${selected.size} selected`}
+                </span>
+              </div>
+            </MenuItem>
+          </>
+        }
+      >
+        <span className="relative inline-flex overflow-hidden rounded-lg border border-white/10 bg-white/[0.04]">
+          <button
+            type="button"
+            onClick={() => startPowerDialer("all")}
+            aria-label="Start Power Dialer"
+            className="flex h-9 items-center justify-center px-2.5 text-white/80 hover:bg-white/[0.08] hover:text-white"
+          >
+            <Phone size={15} />
+          </button>
+          <span className="w-px bg-white/10" aria-hidden />
+          <button
+            type="button"
+            onClick={() => setPhoneMenu((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={phoneMenu}
+            aria-label="Power dialer options"
+            className="flex h-9 items-center justify-center px-1.5 text-white/60 hover:bg-white/[0.08] hover:text-white"
+          >
+            <ChevronDown size={14} />
+          </button>
+        </span>
+      </Menu>
+    </>
+  );
+
+  const meta = query ? `${rows.length} of ${list.leads.length}` : String(list.leads.length);
+
   return (
     <div className="flex h-full flex-col bg-black">
-      <PageHeader title={list.title} meta={query ? `${rows.length} of ${list.leads.length}` : String(list.leads.length)} dot={view?.dot} />
-      <div className="flex items-center justify-end border-b border-slate-100 px-6 py-2">
+      <PageHeader title={list.title} meta={meta} dot={view?.dot} rightSlot={toolbar} />
+      {isUrgent && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-red-500/20 bg-red-500/10 px-6 py-2 text-[12px] text-red-200">
+          <span className="font-semibold uppercase tracking-wide">Urgent</span>
+          <span className="text-red-200/80">
+            Dial within 3 minutes or the lead drops back to Speed To Lead.
+          </span>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-2">
+        <div className="text-[12px] text-slate-500">
+          {selected.size > 0 ? `${selected.size} selected` : ""}
+        </div>
         <input
           value={q}
           onChange={(event) => setQ(event.target.value)}
@@ -76,7 +204,18 @@ export function LeadList({ listKey }: { listKey?: string }) {
         <table className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-10 bg-[#1c1c1e] text-[11px] font-semibold uppercase tracking-wide text-white/45">
             <tr>
+              <th className="w-10 px-4 py-2">
+                <input
+                  type="checkbox"
+                  aria-label="Select all"
+                  checked={rows.length > 0 && selected.size === rows.length}
+                  onChange={toggleAll}
+                  onClick={(e) => e.stopPropagation()}
+                  className="h-3.5 w-3.5 cursor-pointer accent-sky-500"
+                />
+              </th>
               <Th label="Name" onClick={() => toggle("name")} />
+              {isUrgent && <Th label="Age" onClick={() => toggle("age")} />}
               {isInbox ? (
                 <Th label="Channel" onClick={() => toggle("channel")} />
               ) : (
@@ -112,7 +251,34 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   }}
                   tabIndex={0}
                 >
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{lead.name}</td>
+                  <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${lead.name}`}
+                      checked={selected.has(lead.id)}
+                      onChange={() => toggleRow(lead.id)}
+                      className="h-3.5 w-3.5 cursor-pointer accent-sky-500"
+                    />
+                  </td>
+                  <td className="px-4 py-2.5 font-medium text-slate-900">
+                    <span className="flex items-center gap-2">
+                      <span>{lead.name}</span>
+                      {lead.dnc && (
+                        <span
+                          title="Do Not Call"
+                          className="inline-flex items-center rounded border border-red-200 bg-red-50 px-1 py-[1px] text-[9px] font-bold uppercase tracking-wide text-red-700"
+                        >
+                          <CircleSlash size={10} className="mr-0.5" />
+                          DNC
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  {isUrgent && (
+                    <td className="px-4 py-2.5">
+                      <UrgentAge lead={lead} state={state} />
+                    </td>
+                  )}
                   {isInbox ? (
                     <td className="px-4 py-2.5">
                       <ChannelBadge kind={inboundLast?.kind ?? "email"} />
@@ -159,6 +325,47 @@ function Th({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
+function urgentAgeMs(lead: Lead, state: ReturnType<typeof useCrm>["state"], nowMs = Date.now()): number {
+  // Returns elapsed time in the urgent window. For callbacks we show the time
+  // remaining converted into "age" by inverting from URGENT_WINDOW_MS.
+  const createdAgeMs = nowMs - new Date(lead.createdAt).getTime();
+  const task = state.tasks.find(
+    (t) =>
+      t.leadId === lead.id &&
+      !t.completed &&
+      /callback/i.test(t.text) &&
+      new Date(t.dueAt).getTime() - nowMs <= URGENT_WINDOW_MS &&
+      new Date(t.dueAt).getTime() - nowMs >= -5_000,
+  );
+  if (task) {
+    const dueAgo = nowMs - (new Date(task.dueAt).getTime() - URGENT_WINDOW_MS);
+    return Math.max(createdAgeMs, dueAgo);
+  }
+  return createdAgeMs;
+}
+
+function UrgentAge({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
+  const ageMs = urgentAgeMs(lead, state);
+  const remainingMs = Math.max(0, URGENT_WINDOW_MS - ageMs);
+  const danger = remainingMs <= URGENT_WARNING_MS;
+  const mins = Math.floor(ageMs / 60_000);
+  const secs = Math.max(0, Math.floor((ageMs % 60_000) / 1000));
+  const label = `${mins}:${String(secs).padStart(2, "0")}`;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${
+        danger
+          ? "border-red-300 bg-red-50 text-red-700"
+          : "border-amber-200 bg-amber-50 text-amber-700"
+      }`}
+      title={`${label} of 3:00`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${danger ? "bg-red-500 animate-pulse" : "bg-amber-500"}`} />
+      {label}
+    </span>
+  );
+}
+
 function compare(
   a: Lead,
   b: Lead,
@@ -171,7 +378,9 @@ function compare(
   if (sort.key === "owner") return a.owner.localeCompare(b.owner) * dir;
   if (sort.key === "source") return a.source.localeCompare(b.source) * dir;
   if (sort.key === "status" || sort.key === "channel") return (LEAD_STATUSES.indexOf(a.status) - LEAD_STATUSES.indexOf(b.status)) * dir;
-  if (sort.key === "created") return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
+  if (sort.key === "created" || sort.key === "age") {
+    return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
+  }
   if (sort.key === "demo") {
     const ad = primaryOpp(a.id, opportunities)?.demoAt;
     const bd = primaryOpp(b.id, opportunities)?.demoAt;
