@@ -5,6 +5,11 @@ dist
 .vite
 .vercel
 
+# Local dev-only smoke / verification scripts — never ship. Recreate
+# locally as needed; credentials must come from SMOKE_EMAIL /
+# SMOKE_PASSWORD env vars, never hardcoded.
+scripts/
+
 # Secrets and generated data — never commit
 .env*
 !.env.example
