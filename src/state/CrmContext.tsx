@@ -15,7 +15,9 @@ import type {
 import { partsET } from "../lib/format";
 
 export const COOLDOWN_SECONDS = 300;
-export const IDLE_SIGNOUT_SECONDS = 5 * 60;
+// A setter is signed out after 10 minutes with no user input anywhere in the
+// app (clicks, key presses, or tab becoming visible). Calls pause the timer.
+export const IDLE_SIGNOUT_SECONDS = 10 * 60;
 export const DPL_TARGET_LOW = 2.5;
 export const DPL_TARGET_HIGH = 3.5;
 export const COMPANY_DOMAIN = "licenseandscale.com";
@@ -44,6 +46,7 @@ interface CrmApi {
   signIn: (email: string, password: string) => SignInResult;
   signOut: (reason?: string) => void;
   touchDial: () => void;
+  setOnCall: (active: boolean) => void;
   claimLead: (leadId: string, startedFromMole?: boolean) => Lead | undefined;
   postChat: (body: string, conversationId?: string) => void;
   dismissNotification: (id: string) => void;
@@ -229,12 +232,26 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         session: { ...current.session, signedInAs: null, email: null, sessionStart: null, lastDialAt: null },
       }));
       if (reason === "idle") setNeedsReauth(true);
-      flash(reason === "idle" ? "Signed out — 5 min with no dialing" : "Signed out");
+      flash(reason === "idle" ? "Signed out — 10 min with no activity" : "Signed out");
     },
     [flash],
   );
 
   const touchDial = useCallback(() => {
+    setState((current) => ({ ...current, session: { ...current.session, lastDialAt: new Date().toISOString() } }));
+  }, []);
+
+  // A setter on a call (ringing or connected) never counts as idle, however
+  // long the call runs. The Power Dialer flips this when its phase changes;
+  // the idle timer skips signing the user out while it is true, and refreshes
+  // the stamp on both edges so the moment a call ends the full 10 minutes
+  // starts fresh.
+  const onCallRef = useRef(false);
+  const [onCallTick, setOnCallTick] = useState(0);
+  const setOnCall = useCallback<CrmApi["setOnCall"]>((active) => {
+    if (onCallRef.current === active) return;
+    onCallRef.current = active;
+    setOnCallTick((v) => v + 1);
     setState((current) => ({ ...current, session: { ...current.session, lastDialAt: new Date().toISOString() } }));
   }, []);
 
@@ -418,10 +435,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [state.session.cooldowns],
   );
 
-  // Idle timer: sign the user out after 5 min with no dialing.
+  // Idle timer: sign the user out after 10 min with no user input anywhere in
+  // the app. Any click, keypress or tab becoming visible resets it (see the
+  // global listener effect below). Mouse movement alone does not count. While
+  // onCallRef is true the check is paused.
   useEffect(() => {
     if (!state.session.signedInAs || !state.session.lastDialAt) return;
     const interval = window.setInterval(() => {
+      if (onCallRef.current) return;
       const current = stateRef.current;
       if (!current.session.signedInAs || !current.session.lastDialAt) return;
       const idleMs = Date.now() - new Date(current.session.lastDialAt).getTime();
@@ -430,7 +451,27 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       }
     }, 15_000);
     return () => window.clearInterval(interval);
-  }, [signOut, state.session.signedInAs, state.session.lastDialAt]);
+  }, [signOut, state.session.signedInAs, state.session.lastDialAt, onCallTick]);
+
+  // Any click, key press or tab becoming visible counts as activity and
+  // refreshes the idle timer. Mouse movement on its own does not — the owner
+  // asked for actual input, not cursor jiggling. Listeners are only wired
+  // while someone is signed in to avoid leaking work from the sign-in screen.
+  useEffect(() => {
+    if (!state.session.signedInAs) return;
+    const touch = () => touchDial();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") touch();
+    };
+    document.addEventListener("pointerdown", touch, { passive: true });
+    document.addEventListener("keydown", touch, { passive: true });
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("pointerdown", touch);
+      document.removeEventListener("keydown", touch);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [state.session.signedInAs, touchDial]);
 
   const clearReauth = useCallback(() => setNeedsReauth(false), []);
 
@@ -452,6 +493,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       touchDial,
+      setOnCall,
       claimLead,
       postChat,
       dismissNotification,
@@ -482,6 +524,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       touchDial,
+      setOnCall,
       claimLead,
       postChat,
       dismissNotification,

@@ -63,7 +63,7 @@ const SKIP_MS = 1500;
 export function PowerDialerPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { state, updateLead, logDial, logSummitSet, touchDial } = useCrm();
+  const { state, updateLead, logDial, logSummitSet, touchDial, setOnCall } = useCrm();
 
   const sessionId = params.get("session") ?? "";
   const seed = useMemo(() => (sessionId ? readSession(sessionId) : undefined), [sessionId]);
@@ -81,14 +81,22 @@ export function PowerDialerPage() {
   const [phase, setPhase] = useState<Phase>("ringing");
 
   // Suppress notification chimes while actually on a call so the user isn't
-  // distracted mid-conversation; toasts still show up visually.
+  // distracted mid-conversation; toasts still show up visually. Also flip the
+  // CRM's onCall flag so the 10-min idle signout is paused for the whole time
+  // the call is active (ringing or connected). When the phase leaves the call,
+  // the timer resets so the full 10 minutes starts fresh.
   useEffect(() => {
-    setCallActive(phase === "ringing" || phase === "connected");
-    return () => setCallActive(false);
-  }, [phase]);
+    const active = phase === "ringing" || phase === "connected";
+    setCallActive(active);
+    setOnCall(active);
+    return () => {
+      setCallActive(false);
+      setOnCall(false);
+    };
+  }, [phase, setOnCall]);
 
-  // A ringing or connected call never counts as idle, however long it runs,
-  // so keep refreshing the idle timer while on the call.
+  // Defence in depth: even with onCall paused, keep refreshing the dial
+  // stamp every minute while on a call in case anything else clears it.
   useEffect(() => {
     if (phase !== "ringing" && phase !== "connected") return;
     touchDial();

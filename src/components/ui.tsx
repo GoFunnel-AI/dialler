@@ -146,18 +146,21 @@ export function PageHeader({
   title,
   meta,
   dot,
+  leftSlot,
   rightSlot,
 }: {
   title: string;
   meta?: string;
   dot?: DotKind;
+  leftSlot?: ReactNode;
   rightSlot?: ReactNode;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black px-6 py-4">
+    <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black px-4 py-4">
       {dot && <StatusDot kind={dot} />}
       <h1 className="text-[18px] font-semibold text-slate-900">{title}</h1>
       {meta && <span className="text-slate-400">{meta}</span>}
+      {leftSlot && <div className="ml-3 flex items-center gap-2">{leftSlot}</div>}
       {rightSlot && <div className="ml-auto flex items-center gap-2">{rightSlot}</div>}
     </div>
   );

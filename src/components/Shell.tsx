@@ -7,9 +7,9 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  Hammer,
   Inbox,
   LogOut,
+  PhoneCall,
   Search,
   Settings,
   Users,
@@ -107,7 +107,7 @@ export function Shell() {
       <aside className="glass-pane flex h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-3xl text-[13px]">
         <OrgSwitcher />
         <nav className="px-2 pt-1" aria-label="Main">
-          <SideLink to="/dialer" active={active === "dialer"} icon={<Hammer size={16} />} label="Whakamole" />
+          <SideLink to="/dialer" active={active === "dialer"} icon={<PhoneCall size={16} />} label="Power Dialer" />
           <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="My Responses" badge={unread} />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
@@ -394,7 +394,7 @@ function TopBar() {
   }
 
   return (
-    <header className="glass-pane relative flex h-16 shrink-0 items-center gap-3 rounded-3xl px-4">
+    <header className="glass-pane relative flex h-[72px] shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
         className="relative w-[440px] max-w-[38%] min-w-[260px] shrink"
         onSubmit={(event) => {

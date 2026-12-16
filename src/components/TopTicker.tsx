@@ -1,10 +1,10 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Minus } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { partsET } from "../lib/format";
 import { CURRENT_USER, SETTERS } from "../data/seed";
 
-// Team cash target: $1.83M / month. Pro-rate for day and week.
+// Team cash target: $1.83M / month. Pro-rated for the day, week and month.
 const MONTHLY_CASH_TARGET = 1_830_000;
 const WEEKLY_CASH_TARGET = MONTHLY_CASH_TARGET / 4.33;
 const DAILY_CASH_TARGET = MONTHLY_CASH_TARGET / 22;
@@ -72,22 +72,30 @@ function partsETWeekdayIdx(now: Date): number {
   return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
 }
 
-type TickerTrend = "up" | "down" | "flat";
 type TickerMode = "full" | "compact" | "today-only";
+
+interface AltValue {
+  label: string;
+  value: string;
+  actual: number;
+  target: number;
+}
 
 interface MetricView {
   id: TickerId;
   subLabel: string;
   value: string;
-  trend: TickerTrend;
+  // Delta is computed against this pro-rated target; null = no pill (rank).
+  actual?: number;
+  target?: number;
   title: string;
-  primary?: boolean; // shown in today-only mode
+  primary?: boolean;
   rank?: { current: number; total: number };
-  altValues?: { label: string; value: string; trend: TickerTrend }[];
+  altValues?: AltValue[];
 }
 
 interface Cluster {
-  id: string;
+  id: "cash" | "showed" | "pipeline";
   label: string;
   metrics: MetricView[];
 }
@@ -115,7 +123,6 @@ export function TopTicker() {
   });
 
   const prevRankRef = useRef<number | null>(null);
-  const prevRankMoveRef = useRef<TickerTrend>("flat");
 
   function flash(id: TickerId) {
     setFlashes((prev) => ({ ...prev, [id]: true }));
@@ -124,7 +131,6 @@ export function TopTicker() {
     }, 1200);
   }
 
-  // Cash tick: lift Today, WTD and MTD together with the same inflow.
   useEffect(() => {
     const cashAmounts = [12_500, 18_000, 7_500, 24_000, 9_750];
     let i = 0;
@@ -142,7 +148,6 @@ export function TopTicker() {
     return () => window.clearInterval(t);
   }, []);
 
-  // Show + booked ticks keep the strip alive.
   useEffect(() => {
     const t1 = window.setInterval(() => {
       setShowedToday((v) => v + 1);
@@ -166,7 +171,6 @@ export function TopTicker() {
   const weekE = weekElapsedPct(now);
   const monthE = monthElapsedPct(now);
 
-  // Resolve the signed-in rep and their position on today's leaderboard.
   const me = state.session.signedInAs ?? CURRENT_USER;
   const totalSetters = SETTERS.length;
   const { rank, myCount } = useMemo(() => {
@@ -179,18 +183,8 @@ export function TopTicker() {
     return { rank: idx + 1, myCount: counts[me] ?? 0 };
   }, [state.summit.counts, me]);
 
-  const rankMove: TickerTrend = useMemo(() => {
-    if (prevRankRef.current == null) {
-      prevRankRef.current = rank;
-      return prevRankMoveRef.current;
-    }
-    if (rank < prevRankRef.current) {
-      prevRankMoveRef.current = "up";
-    } else if (rank > prevRankRef.current) {
-      prevRankMoveRef.current = "down";
-    }
+  useEffect(() => {
     prevRankRef.current = rank;
-    return prevRankMoveRef.current;
   }, [rank]);
 
   useEffect(() => {
@@ -200,13 +194,12 @@ export function TopTicker() {
 
   const pbc = bookedToday > 0 ? cashToday / bookedToday : 0;
 
-  const cashTodayTrend: TickerTrend = cashToday >= DAILY_CASH_TARGET * dayE * 0.9 ? "up" : "down";
-  const cashWtdTrend: TickerTrend = cashWtd >= WEEKLY_CASH_TARGET * weekE * 0.9 ? "up" : "down";
-  const cashMtdTrend: TickerTrend = cashMtd >= MONTHLY_CASH_TARGET * monthE * 0.9 ? "up" : "down";
-  const showedTodayTrend: TickerTrend = showedToday >= DAILY_SHOW_TARGET * dayE * 0.9 ? "up" : "down";
-  const showedWtdTrend: TickerTrend = showedWtd >= WEEKLY_SHOW_TARGET * weekE * 0.9 ? "up" : "down";
-  const showedMtdTrend: TickerTrend = showedMtd >= MONTHLY_SHOW_TARGET * monthE * 0.9 ? "up" : "down";
-  const pbcTrend: TickerTrend = pbc >= PBC_TARGET ? "up" : "down";
+  const cashTargetDay = DAILY_CASH_TARGET * dayE;
+  const cashTargetWeek = WEEKLY_CASH_TARGET * weekE;
+  const cashTargetMonth = MONTHLY_CASH_TARGET * monthE;
+  const showedTargetDay = DAILY_SHOW_TARGET * dayE;
+  const showedTargetWeek = WEEKLY_SHOW_TARGET * weekE;
+  const showedTargetMonth = MONTHLY_SHOW_TARGET * monthE;
 
   const clusters: Cluster[] = [
     {
@@ -217,27 +210,30 @@ export function TopTicker() {
           id: "cashToday",
           subLabel: "Today",
           value: fmtMoney(cashToday),
-          trend: cashTodayTrend,
-          title: `${fmtMoneyFull(cashToday)} vs pro-rated daily target ${fmtMoneyFull(DAILY_CASH_TARGET * dayE)} (of ${fmtMoneyFull(DAILY_CASH_TARGET)} for the full workday).`,
+          actual: cashToday,
+          target: cashTargetDay,
+          title: `${fmtMoneyFull(cashToday)} vs pro-rated daily target ${fmtMoneyFull(cashTargetDay)} (of ${fmtMoneyFull(DAILY_CASH_TARGET)} for the full workday).`,
           primary: true,
           altValues: [
-            { label: "WTD", value: fmtMoney(cashWtd), trend: cashWtdTrend },
-            { label: "MTD", value: fmtMoney(cashMtd), trend: cashMtdTrend },
+            { label: "WTD", value: fmtMoney(cashWtd), actual: cashWtd, target: cashTargetWeek },
+            { label: "MTD", value: fmtMoney(cashMtd), actual: cashMtd, target: cashTargetMonth },
           ],
         },
         {
           id: "cashWtd",
           subLabel: "WTD",
           value: fmtMoney(cashWtd),
-          trend: cashWtdTrend,
-          title: `${fmtMoneyFull(cashWtd)} vs pro-rated WTD target ${fmtMoneyFull(WEEKLY_CASH_TARGET * weekE)} (of ${fmtMoneyFull(WEEKLY_CASH_TARGET)} for the full week).`,
+          actual: cashWtd,
+          target: cashTargetWeek,
+          title: `${fmtMoneyFull(cashWtd)} vs pro-rated WTD target ${fmtMoneyFull(cashTargetWeek)} (of ${fmtMoneyFull(WEEKLY_CASH_TARGET)} for the full week).`,
         },
         {
           id: "cashMtd",
           subLabel: "MTD",
           value: fmtMoney(cashMtd),
-          trend: cashMtdTrend,
-          title: `${fmtMoneyFull(cashMtd)} vs pro-rated MTD target ${fmtMoneyFull(MONTHLY_CASH_TARGET * monthE)} (of ${fmtMoneyFull(MONTHLY_CASH_TARGET)} for the full month).`,
+          actual: cashMtd,
+          target: cashTargetMonth,
+          title: `${fmtMoneyFull(cashMtd)} vs pro-rated MTD target ${fmtMoneyFull(cashTargetMonth)} (of ${fmtMoneyFull(MONTHLY_CASH_TARGET)} for the full month).`,
         },
       ],
     },
@@ -249,27 +245,30 @@ export function TopTicker() {
           id: "showedToday",
           subLabel: "Today",
           value: fmtCount(showedToday),
-          trend: showedTodayTrend,
-          title: `${showedToday} shows today vs pro-rated ${Math.round(DAILY_SHOW_TARGET * dayE)} (of ${DAILY_SHOW_TARGET} for the full workday).`,
+          actual: showedToday,
+          target: showedTargetDay,
+          title: `${showedToday} shows today vs pro-rated ${Math.round(showedTargetDay)} (of ${DAILY_SHOW_TARGET} for the full workday).`,
           primary: true,
           altValues: [
-            { label: "WTD", value: fmtCount(showedWtd), trend: showedWtdTrend },
-            { label: "MTD", value: fmtCount(showedMtd), trend: showedMtdTrend },
+            { label: "WTD", value: fmtCount(showedWtd), actual: showedWtd, target: showedTargetWeek },
+            { label: "MTD", value: fmtCount(showedMtd), actual: showedMtd, target: showedTargetMonth },
           ],
         },
         {
           id: "showedWtd",
           subLabel: "WTD",
           value: fmtCount(showedWtd),
-          trend: showedWtdTrend,
-          title: `${showedWtd} shows WTD vs pro-rated ${Math.round(WEEKLY_SHOW_TARGET * weekE)} (of ${WEEKLY_SHOW_TARGET} for the full week).`,
+          actual: showedWtd,
+          target: showedTargetWeek,
+          title: `${showedWtd} shows WTD vs pro-rated ${Math.round(showedTargetWeek)} (of ${WEEKLY_SHOW_TARGET} for the full week).`,
         },
         {
           id: "showedMtd",
           subLabel: "MTD",
           value: fmtCount(showedMtd),
-          trend: showedMtdTrend,
-          title: `${showedMtd} shows MTD vs pro-rated ${Math.round(MONTHLY_SHOW_TARGET * monthE)} (of ${MONTHLY_SHOW_TARGET} for the full month).`,
+          actual: showedMtd,
+          target: showedTargetMonth,
+          title: `${showedMtd} shows MTD vs pro-rated ${Math.round(showedTargetMonth)} (of ${MONTHLY_SHOW_TARGET} for the full month).`,
         },
       ],
     },
@@ -281,7 +280,8 @@ export function TopTicker() {
           id: "pbc",
           subLabel: "$PBC",
           value: fmtMoney(pbc),
-          trend: pbcTrend,
+          actual: pbc,
+          target: PBC_TARGET,
           title: `Cash per booked call today: ${fmtMoneyFull(pbc)} = ${fmtMoneyFull(cashToday)} cash ÷ ${bookedToday} booked calls. Target ${fmtMoneyFull(PBC_TARGET)}/call.`,
           primary: true,
         },
@@ -289,8 +289,7 @@ export function TopTicker() {
           id: "rankToday",
           subLabel: "Rank",
           value: `#${rank} of ${totalSetters}`,
-          trend: rankMove,
-          title: `${me} · #${rank} of ${totalSetters} on today's leaderboard${rankMove !== "flat" ? ` (${rankMove === "up" ? "climbed" : "dropped"} since earlier today)` : ""}.`,
+          title: `${me} · #${rank} of ${totalSetters} on today's leaderboard.`,
           primary: true,
           rank: { current: rank, total: totalSetters },
         },
@@ -309,9 +308,7 @@ export function TopTicker() {
     const compactRef = compactMeasureRef.current;
     if (!outer || !fullRef || !compactRef) return;
     const check = () => {
-      // The bar fills the outer flex, minus the bar's own 24px padding and
-      // 2px border. Compare that to each layout's natural width.
-      const available = outer.clientWidth - 26;
+      const available = outer.clientWidth;
       const fullW = fullRef.scrollWidth;
       const compactW = compactRef.scrollWidth;
       if (fullW <= available) setMode("full");
@@ -333,9 +330,8 @@ export function TopTicker() {
       className="relative flex min-w-0 flex-1 items-stretch"
     >
       {/* Off-flow measurers mirror the full and compact layouts so we can
-          pick the widest variant that actually fits the available space.
-          Each sits in its own absolute wrapper so it sizes to its own
-          content instead of sharing the parent's shrink-to-fit width. */}
+          pick the widest variant that actually fits. Each sits in its own
+          absolute wrapper so it sizes to its own content. */}
       <div aria-hidden className="pointer-events-none invisible">
         <div className="absolute left-0 top-0 whitespace-nowrap">
           <ClustersRow ref={fullMeasureRef} clusters={clusters} mode="full" flashes={NO_FLASHES} />
@@ -344,7 +340,7 @@ export function TopTicker() {
           <ClustersRow ref={compactMeasureRef} clusters={clusters} mode="compact" flashes={NO_FLASHES} />
         </div>
       </div>
-      <div className="flex h-11 min-w-0 flex-1 items-center overflow-visible rounded-xl border border-white/10 bg-white/[0.035] px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+      <div className="flex min-w-0 flex-1 items-stretch overflow-visible">
         <ClustersRow clusters={clusters} mode={mode} flashes={flashes} />
       </div>
     </div>
@@ -366,36 +362,45 @@ const ClustersRow = forwardRef<
   HTMLDivElement,
   { clusters: Cluster[]; mode: TickerMode; flashes: Record<TickerId, boolean> }
 >(function ClustersRow({ clusters, mode, flashes }, ref) {
-  const outerGap = mode === "full" ? "gap-3.5" : "gap-1.5";
-  const clusterGap = mode === "full" ? "gap-3" : "gap-1.5";
-  const metricGap = mode === "full" ? "gap-3" : "gap-1.5";
   return (
-    <div ref={ref} className={`flex items-center ${outerGap}`}>
-      {clusters.map((cluster, i) => (
-        <div key={cluster.id} className={`flex items-center ${clusterGap}`}>
-          {i > 0 && (
-            <span
-              className={`${mode === "full" ? "h-6" : "h-5"} w-px shrink-0 bg-white/10`}
-              aria-hidden
-            />
-          )}
-          <ClusterLabel>{cluster.label}</ClusterLabel>
-          <div className={`flex items-center ${metricGap}`}>
-            {cluster.metrics
-              .filter((m) => (mode === "today-only" ? m.primary : true))
-              .map((m) => (
-                <MetricCell key={m.id} metric={m} mode={mode} flashing={flashes[m.id]} />
-              ))}
-          </div>
-        </div>
+    <div ref={ref} className="flex min-w-0 flex-1 items-stretch gap-2">
+      {clusters.map((cluster) => (
+        <ClusterCard key={cluster.id} cluster={cluster} mode={mode} flashes={flashes} />
       ))}
     </div>
   );
 });
 
+function ClusterCard({
+  cluster,
+  mode,
+  flashes,
+}: {
+  cluster: Cluster;
+  mode: TickerMode;
+  flashes: Record<TickerId, boolean>;
+}) {
+  const metricGap = mode === "full" ? "gap-4" : "gap-3";
+  const metrics = cluster.metrics.filter((m) => (mode === "today-only" ? m.primary : true));
+  return (
+    <div
+      className="flex shrink-0 items-stretch rounded-2xl border border-white/10 bg-white/[0.035] px-3.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+    >
+      <div className="flex flex-col items-start justify-center leading-none">
+        <ClusterLabel>{cluster.label}</ClusterLabel>
+        <div className={`mt-1.5 flex items-end ${metricGap}`}>
+          {metrics.map((m) => (
+            <MetricCell key={m.id} metric={m} mode={mode} flashing={flashes[m.id]} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ClusterLabel({ children }: { children: ReactNode }) {
   return (
-    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/35">
+    <span className="text-[11px] font-medium text-white/55">
       {children}
     </span>
   );
@@ -411,20 +416,19 @@ function MetricCell({
   flashing: boolean;
 }) {
   const isRank = Boolean(metric.rank);
-  const showSub = mode === "full";
   const hasPopover = mode === "today-only" && metric.altValues && metric.altValues.length > 0;
 
-  const rowContent = isRank && metric.rank ? (
+  const valueRow = isRank && metric.rank ? (
     <div className="flex items-center gap-1.5">
       <RankMedal rank={metric.rank.current} />
-      <span className="text-[11px] font-medium tabular-nums text-white/50">
-        of {metric.rank.total}
+      <span className="text-[12px] font-semibold tabular-nums text-white/75">
+        #{metric.rank.current} of {metric.rank.total}
       </span>
     </div>
   ) : (
-    <div className={`flex items-center ${mode === "full" ? "gap-1.5" : "gap-1"}`}>
+    <div className="flex items-center gap-1.5 leading-none">
       <span
-        className={`text-[14px] font-semibold tabular-nums leading-none transition-colors duration-500 ${
+        className={`text-[15px] font-semibold tabular-nums leading-none transition-colors duration-500 ${
           flashing
             ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
             : "text-white"
@@ -432,36 +436,32 @@ function MetricCell({
       >
         {metric.value}
       </span>
-      {mode === "full" ? (
-        <TrendPill trend={metric.trend} />
-      ) : (
-        <TrendChevron trend={metric.trend} />
+      {typeof metric.actual === "number" && typeof metric.target === "number" && (
+        <DeltaPill actual={metric.actual} target={metric.target} />
       )}
     </div>
   );
 
-  const valueBlock = (
-    <div className="flex min-w-0 shrink-0 flex-col items-start gap-[2px] leading-none">
-      {showSub && (
-        <span className="text-[10px] font-medium uppercase tracking-wide text-white/45">
-          {metric.subLabel}
-        </span>
-      )}
-      {rowContent}
+  const block = (
+    <div className="flex min-w-0 shrink-0 flex-col items-start gap-[3px] leading-none">
+      <span className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-white/45">
+        {metric.subLabel}
+      </span>
+      {valueRow}
     </div>
   );
 
   if (!hasPopover) {
     return (
       <div className="shrink-0" title={metric.title}>
-        {valueBlock}
+        {block}
       </div>
     );
   }
 
   return (
     <div className="group relative shrink-0" title={metric.title}>
-      {valueBlock}
+      {block}
       <div className="pointer-events-none invisible absolute left-1/2 top-full z-40 mt-2 -translate-x-1/2 opacity-0 transition duration-150 group-hover:visible group-hover:opacity-100">
         <div className="rounded-xl border border-white/10 bg-[#161619]/95 px-3 py-2 shadow-xl backdrop-blur-md">
           <div className="flex flex-col gap-1.5">
@@ -474,7 +474,7 @@ function MetricCell({
                   <span className="text-[12px] font-semibold tabular-nums text-white">
                     {alt.value}
                   </span>
-                  <TrendPill trend={alt.trend} />
+                  <DeltaPill actual={alt.actual} target={alt.target} />
                 </div>
               </div>
             ))}
@@ -482,6 +482,42 @@ function MetricCell({
         </div>
       </div>
     </div>
+  );
+}
+
+function deltaPct(actual: number, target: number): number | null {
+  if (!isFinite(target) || target <= 0) return null;
+  const d = actual / target - 1;
+  const pct = Math.round(d * 100);
+  if (!isFinite(pct)) return null;
+  return pct;
+}
+
+function DeltaPill({ actual, target }: { actual: number; target: number }) {
+  const pct = deltaPct(actual, target);
+  if (pct == null) return null;
+  const up = pct >= 0;
+  const abs = Math.abs(pct);
+  // Cap the displayed magnitude so one huge delta can't blow out the ticker
+  // layout. The full number is still available in the cell's tooltip.
+  const display = abs > 99 ? "99+" : String(abs);
+  return (
+    <span
+      className={`inline-flex h-[17px] shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-semibold leading-none tabular-nums ${
+        up
+          ? "bg-emerald-500/15 text-emerald-300"
+          : "bg-rose-500/15 text-rose-300"
+      }`}
+      aria-label={`${up ? "ahead of" : "behind"} pace by ${abs}%`}
+    >
+      {up ? (
+        <ChevronUp size={10} strokeWidth={2.8} aria-hidden />
+      ) : (
+        <ChevronDown size={10} strokeWidth={2.8} aria-hidden />
+      )}
+      {up ? "+" : "−"}
+      {display}%
+    </span>
   );
 }
 
@@ -502,7 +538,7 @@ const MEDAL_PALETTE: Record<MedalTier, {
     top: "#fff4bf", mid: "#f6c042", bot: "#a9680f",
     ring: "rgba(94,58,0,0.55)", text: "#3a2200",
     ribbonA: "#dc2626", ribbonB: "#1e40af",
-    glow: "drop-shadow(0 0 4px rgba(251,191,36,0.6))",
+    glow: "drop-shadow(0 0 5px rgba(251,191,36,0.65))",
   },
   silver: {
     top: "#f8fafc", mid: "#cbd0d8", bot: "#6c7380",
@@ -527,8 +563,8 @@ function RankMedal({ rank }: { rank: number }) {
   const gradId = `rankMedal-${tier}`;
   return (
     <svg
-      width="22"
-      height="26"
+      width="26"
+      height="30"
       viewBox="0 0 22 26"
       role="img"
       aria-label={`Rank ${rank}`}
@@ -541,23 +577,11 @@ function RankMedal({ rank }: { rank: number }) {
           <stop offset="100%" stopColor={p.bot} />
         </linearGradient>
       </defs>
-      {/* Ribbon tabs behind the disc */}
       <path d="M4.5 1 L8.5 1 L10.5 10 L2.5 10 Z" fill={p.ribbonA} opacity="0.9" />
       <path d="M13.5 1 L17.5 1 L19.5 10 L11.5 10 Z" fill={p.ribbonB} opacity="0.9" />
-      {/* Disc */}
-      <circle
-        cx="11"
-        cy="16"
-        r="8.5"
-        fill={`url(#${gradId})`}
-        stroke={p.ring}
-        strokeWidth="0.75"
-      />
-      {/* Inner rim */}
+      <circle cx="11" cy="16" r="8.5" fill={`url(#${gradId})`} stroke={p.ring} strokeWidth="0.75" />
       <circle cx="11" cy="16" r="7" fill="none" stroke="rgba(0,0,0,0.12)" strokeWidth="0.4" />
-      {/* Sheen */}
       <ellipse cx="7.5" cy="12.8" rx="3.2" ry="1.6" fill="white" opacity="0.35" />
-      {/* Number */}
       <text
         x="11"
         y="19.3"
@@ -570,42 +594,5 @@ function RankMedal({ rank }: { rank: number }) {
         {rank}
       </text>
     </svg>
-  );
-}
-
-function TrendChevron({ trend }: { trend: TickerTrend }) {
-  if (trend === "flat") {
-    return <Minus size={10} strokeWidth={2.6} className="text-white/45" aria-hidden />;
-  }
-  const up = trend === "up";
-  return up ? (
-    <ChevronUp size={12} strokeWidth={2.8} className="text-emerald-300" aria-hidden />
-  ) : (
-    <ChevronDown size={12} strokeWidth={2.8} className="text-rose-300" aria-hidden />
-  );
-}
-
-function TrendPill({ trend }: { trend: TickerTrend }) {
-  if (trend === "flat") {
-    return (
-      <span className="inline-flex h-[16px] items-center justify-center rounded-full bg-white/[0.06] px-1 text-white/45">
-        <Minus size={9} strokeWidth={2.4} aria-hidden />
-      </span>
-    );
-  }
-  const up = trend === "up";
-  return (
-    <span
-      className={`inline-flex h-[16px] items-center justify-center rounded-full px-1 ${
-        up ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/15 text-rose-300"
-      }`}
-      aria-label={up ? "on pace" : "behind pace"}
-    >
-      {up ? (
-        <ChevronUp size={11} strokeWidth={2.5} aria-hidden />
-      ) : (
-        <ChevronDown size={11} strokeWidth={2.5} aria-hidden />
-      )}
-    </span>
   );
 }

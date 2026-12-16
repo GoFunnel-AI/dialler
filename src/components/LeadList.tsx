@@ -144,69 +144,71 @@ export function LeadList({ listKey }: { listKey?: string }) {
     navigate(`/power-dialer?session=${sessionId}`);
   }
 
-  const toolbar = (
-    <>
-      <button
-        type="button"
-        onClick={() => flash("Bulk email composer isn't wired in this build")}
-        aria-label="Email list"
-        className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white/80 hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
-      >
-        <Mail size={15} />
-      </button>
-      <Menu
-        open={phoneMenu}
-        onClose={() => setPhoneMenu(false)}
-        menuClassName="right-0 top-full mt-1 w-56"
-        menu={
-          <>
-            <MenuItem onClick={() => { setPhoneMenu(false); startPowerDialer("all"); }}>
-              <div className="flex flex-col text-left">
-                <span className="font-medium">Start Power Dialer</span>
-                <span className="text-[11px] text-slate-500">Call every lead in order</span>
-              </div>
-            </MenuItem>
-            <MenuItem onClick={() => { setPhoneMenu(false); startPowerDialer("selected"); }}>
-              <div className="flex flex-col text-left">
-                <span className="font-medium">Start from selected</span>
-                <span className="text-[11px] text-slate-500">
-                  {selected.size === 0 ? "No rows selected" : `${selected.size} selected`}
-                </span>
-              </div>
-            </MenuItem>
-          </>
-        }
-      >
-        <span className="relative inline-flex overflow-hidden rounded-lg border border-white/10 bg-white/[0.04]">
-          <button
-            type="button"
-            onClick={() => startPowerDialer("all")}
-            aria-label="Start Power Dialer"
-            className="flex h-9 items-center justify-center px-2.5 text-white/80 hover:bg-white/[0.08] hover:text-white"
-          >
-            <Phone size={15} />
-          </button>
-          <span className="w-px bg-white/10" aria-hidden />
-          <button
-            type="button"
-            onClick={() => setPhoneMenu((v) => !v)}
-            aria-haspopup="menu"
-            aria-expanded={phoneMenu}
-            aria-label="Power dialer options"
-            className="flex h-9 items-center justify-center px-1.5 text-white/60 hover:bg-white/[0.08] hover:text-white"
-          >
-            <ChevronDown size={14} />
-          </button>
-        </span>
-      </Menu>
-    </>
+  const dialerButton = (
+    <Menu
+      open={phoneMenu}
+      onClose={() => setPhoneMenu(false)}
+      menuClassName="left-0 top-full mt-1 w-60"
+      menu={
+        <>
+          <MenuItem onClick={() => { setPhoneMenu(false); startPowerDialer("all"); }}>
+            <div className="flex flex-col text-left">
+              <span className="font-medium">Start Dialling · all leads</span>
+              <span className="text-[11px] text-slate-500">Call every lead in this list in order</span>
+            </div>
+          </MenuItem>
+          <MenuItem onClick={() => { setPhoneMenu(false); startPowerDialer("selected"); }}>
+            <div className="flex flex-col text-left">
+              <span className="font-medium">Start from selected</span>
+              <span className="text-[11px] text-slate-500">
+                {selected.size === 0 ? "No rows selected" : `${selected.size} selected`}
+              </span>
+            </div>
+          </MenuItem>
+        </>
+      }
+    >
+      <span className="relative inline-flex h-9 overflow-hidden rounded-lg border border-emerald-400/40 bg-emerald-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md">
+        <button
+          type="button"
+          onClick={() => startPowerDialer("all")}
+          aria-label="Start Dialling"
+          className="flex h-9 items-center gap-1.5 px-3 text-[13px] font-semibold text-emerald-50 hover:bg-emerald-500/30"
+        >
+          <Phone size={14} className="shrink-0" />
+          <span>Start Dialling</span>
+        </button>
+        <span className="w-px bg-emerald-400/40" aria-hidden />
+        <button
+          type="button"
+          onClick={() => setPhoneMenu((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={phoneMenu}
+          aria-label="Dialling options"
+          className="flex h-9 items-center px-1.5 text-emerald-100/85 hover:bg-emerald-500/30 hover:text-white"
+        >
+          <ChevronDown size={14} />
+        </button>
+      </span>
+    </Menu>
+  );
+
+  const emailButton = (
+    <button
+      type="button"
+      onClick={() => flash("Bulk email composer isn't wired in this build")}
+      aria-label="Email list"
+      className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white/80 hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
+    >
+      <Mail size={15} />
+    </button>
   );
 
   const meta = query ? `${rows.length} of ${list.leads.length}` : String(list.leads.length);
 
   return (
     <div className="flex h-full flex-col bg-black">
-      <PageHeader title={list.title} meta={meta} dot={view?.dot} rightSlot={toolbar} />
+      <PageHeader title={list.title} meta={meta} dot={view?.dot} leftSlot={dialerButton} rightSlot={emailButton} />
       {isUrgent && (
         <div className="flex shrink-0 items-center gap-2 border-b border-red-500/20 bg-red-500/10 px-6 py-2 text-[12px] text-red-200">
           <span className="font-semibold uppercase tracking-wide">Urgent</span>

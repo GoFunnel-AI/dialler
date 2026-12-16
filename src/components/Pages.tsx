@@ -92,8 +92,9 @@ export function SettingsPage() {
           <h2 className="font-semibold">Signed In As</h2>
           <p className="mt-1 text-slate-700">{me} · {email}</p>
           <p className="text-[12px] text-slate-500">
-            Hours worked this session: {hoursInSession}h. Signed out automatically after 5 min with no dialing; verification
-            uses the email + password sign-in screen.
+            Hours worked this session: {hoursInSession}h. Signed out automatically after 10 min with no activity (clicks,
+            keypresses or tab changes; being on a call never counts as idle); verification uses the email + password sign-in
+            screen.
           </p>
           <p className="mt-2 text-[12px] text-slate-500">
             Prototype sign-in: this build only checks that the email ends in @licenseandscale.com and always opens the demo
@@ -112,7 +113,7 @@ export function SettingsPage() {
           </span>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-          <h2 className="font-semibold">Whakamole numbers · auto-rotation</h2>
+          <h2 className="font-semibold">Power Dialer numbers · auto-rotation</h2>
           <ul className="mt-1 grid gap-1 text-[13px] text-slate-700">
             {ROTATION_NUMBERS.map((num, i) => (
               <li key={num} className="flex items-center justify-between">
@@ -176,10 +177,10 @@ export function HelpPage() {
         <p>Open a lead from My Responses, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
         <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost.</p>
         <p>Reports is the Setter Power Dialing view. Headline tiles track dials, pickups (answered calls, with pickup % under the number), and conversations of 4 minutes or more (with % of pickups under the number) against today's target. The Setter Leaderboard adds outbound vs triage split, sets, set rate, show rate, DPL (dials ÷ leads dialed, target 2.5–3.5), hours, speed to lead and talk time. Today, week to date and month to date are US Eastern. Green is on target, amber within 20%, red behind.</p>
-        <p>Whakamole is the setter home: a mole pops on the dirt when a new lead arrives, click it to claim and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead. Every 100 dials fires a confetti celebration and broadcasts to the whole team. The leaderboard ranks setters by sets booked today.</p>
+        <p>Power Dialer is the setter home: when a new lead arrives it pops onto the field, click it to claim and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead. Every 100 dials fires a confetti celebration and broadcasts to the whole team. The leaderboard ranks setters by sets booked today.</p>
         <p>Calendar shows your demos, the team view, and Unbooked for direct bookings that need confirmation; a demo booked today that is still unconfirmed shows a fire glow.</p>
         <p>Top-right notifications are the Apple-style claim stack. The side chat sits on a button at the bottom right.</p>
-        <p>Signed out after 5 minutes with no dialing. The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>
+        <p>Signed out after 10 minutes with no activity (clicks, keypresses or tab changes; being on a call never counts as idle, however long). The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>
         <p>Press / to jump to search.</p>
       </div>
     </div>

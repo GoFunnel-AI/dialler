@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Hammer, Phone, Target, Zap } from "lucide-react";
+import { Phone, Target, Zap } from "lucide-react";
 import { useCrm, COOLDOWN_SECONDS } from "../state/CrmContext";
 import { CURRENT_USER, SETTERS } from "../data/seed";
 import { Avatar } from "./ui";
@@ -17,17 +17,19 @@ interface Mole {
   hit?: boolean;
 }
 
+interface Hit { cell: number; at: number }
+
 /**
- * Whack-a-mole dialer. A mole appears on a dirt tile for a few seconds whenever an
- * unclaimed lead is in the queue; clicking it claims the lead, pushes it to Close
- * (a mock activity), and logs a dial (which respects the per-lead cooldown that
- * blocks power dialing).
+ * Power Dialer home. A fresh lead pops onto the field whenever one lands in the
+ * unclaimed queue; clicking it claims the lead, pushes it to Close (a mock
+ * activity), and logs a dial (which respects the per-lead cooldown that blocks
+ * repeat dialing).
  */
 export function Dialer() {
   const { state, claimLead, logDial, sendWhisperflow, cooldownRemaining, touchDial } = useCrm();
   const navigate = useNavigate();
   const [mole, setMole] = useState<Mole | null>(null);
-  const [hammerAt, setHammerAt] = useState<{ cell: number; at: number } | null>(null);
+  const [hitAt, setHitAt] = useState<Hit | null>(null);
   const [blocked, setBlocked] = useState<{ leadId: string; name: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const timerRef = useRef<number | null>(null);
@@ -83,10 +85,10 @@ export function Dialer() {
   function hit(cell: number) {
     if (!mole || mole.cell !== cell || mole.hit) return;
     setMole({ ...mole, hit: true });
-    setHammerAt({ cell, at: Date.now() });
+    setHitAt({ cell, at: Date.now() });
     const lead = claimLead(mole.leadId, true);
     window.setTimeout(() => {
-      setHammerAt(null);
+      setHitAt(null);
       setMole(null);
       scheduleNext();
     }, 450);
@@ -118,7 +120,7 @@ export function Dialer() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto p-6">
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-semibold tracking-tight">Whakamole</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight">Power Dialer</h1>
         <span className="pill-button flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] text-white">
           <Target size={13} className="text-emerald-400" /> {mySets} sets today
         </span>
@@ -146,7 +148,7 @@ export function Dialer() {
           >
             {Array.from({ length: GRID }, (_, cell) => {
               const hasMole = mole?.cell === cell;
-              const hasHammer = hammerAt?.cell === cell;
+              const hasHit = hitAt?.cell === cell;
               return (
                 <button
                   key={cell}
@@ -177,9 +179,9 @@ export function Dialer() {
                       <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[36px]">🐹</span>
                     </span>
                   )}
-                  {hasHammer && (
-                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[48px]">
-                      <Hammer className="rotate-[-25deg] text-amber-300" size={42} />
+                  {hasHit && (
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                      <Zap className="text-sky-300 drop-shadow-[0_0_8px_rgba(56,189,248,0.75)]" size={44} />
                     </span>
                   )}
                 </button>
