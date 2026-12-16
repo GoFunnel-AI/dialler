@@ -164,8 +164,6 @@ export function Notifications() {
           onDismiss={dismissNotification}
           onClaim={claimAndDial}
           onCallNow={claimAndDial}
-          onTriageNow={triageNow}
-          onViewCalendar={viewCalendar}
         />
       ))}
     </div>
@@ -179,17 +177,6 @@ export function Notifications() {
     touchDial();
     navigate(`/leads/${notification.leadId}?list=leads`);
   }
-
-  function triageNow(notification: Ntf) {
-    if (!notification.leadId) return;
-    claimLead(notification.leadId);
-    navigate(`/leads/${notification.leadId}?list=direct-bookings-no-triage`);
-  }
-
-  function viewCalendar(notification: Ntf) {
-    dismissNotification(notification.id);
-    navigate("/calendar");
-  }
 }
 
 function Card({
@@ -197,15 +184,11 @@ function Card({
   onDismiss,
   onClaim,
   onCallNow,
-  onTriageNow,
-  onViewCalendar,
 }: {
   notification: Ntf;
   onDismiss: (id: string) => void;
   onClaim: (n: Ntf) => void;
   onCallNow: (n: Ntf) => void;
-  onTriageNow: (n: Ntf) => void;
-  onViewCalendar: (n: Ntf) => void;
 }) {
   const { state } = useCrm();
 
@@ -321,17 +304,17 @@ function Card({
               <button
                 type="button"
                 className="flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold text-white"
-                style={{ background: "linear-gradient(135deg, #0a84ff 0%, #409cff 100%)" }}
-                onClick={() => onTriageNow(notification)}
+                style={{ background: "linear-gradient(135deg, #34c759 0%, #0a84ff 100%)" }}
+                onClick={() => onCallNow(notification)}
               >
-                <Phone size={12} /> Triage now
+                <Phone size={12} /> Call now
               </button>
               <button
                 type="button"
-                className="flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1 text-[12px] text-slate-200 hover:text-white"
-                onClick={() => onViewCalendar(notification)}
+                className="rounded-full px-3 py-1 text-[12px] text-slate-400 hover:text-white"
+                onClick={() => onDismiss(notification.id)}
               >
-                <CalendarClock size={12} /> View on calendar
+                Later
               </button>
             </div>
           )}
