@@ -45,13 +45,18 @@ export function Notifications() {
   const generatedRef = useRef(false);
   const tickRef = useRef(0);
 
+  // Webinar only ever lands as a Direct Booking — exclude it from Lead and Opt-In rotations.
   const freshLeads = useMemo(
-    () => [...state.leads].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 20),
+    () =>
+      [...state.leads]
+        .filter((lead) => lead.funnelType !== "webinar")
+        .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+        .slice(0, 20),
     [state.leads],
   );
 
   const optInLeads = useMemo(
-    () => state.leads.filter((lead) => lead.leadMagnet || lead.funnelType === "webinar").slice(0, 16),
+    () => state.leads.filter((lead) => lead.leadMagnet && lead.funnelType !== "webinar").slice(0, 16),
     [state.leads],
   );
 
