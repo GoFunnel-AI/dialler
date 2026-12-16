@@ -123,7 +123,7 @@ export const SMART_VIEWS: SmartView[] = [
 
   {
     id: "urgent-dials-3m",
-    name: "Urgent Dials (3m)",
+    name: "Urgent Dials 3m",
     dot: "red",
     badgeTone: "red",
     group: "speed",

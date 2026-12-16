@@ -1488,7 +1488,7 @@ export function createSeed(now = new Date()): CrmState {
     });
   });
 
-  // Urgent Dials (3m) demo pool: a handful of leads with no call activity whose
+  // Urgent Dials 3m demo pool: a handful of leads with no call activity whose
   // createdAt sits inside the 3-min window so the list has visible entries on
   // first load. The refresher in Notifications.tsx rotates fresh ones in so it
   // stays populated during the demo.
@@ -1500,6 +1500,57 @@ export function createSeed(now = new Date()): CrmState {
     const offset = urgentOffsetsSec[i] ?? 60;
     lead.createdAt = new Date(clock.getTime() - offset * 1000).toISOString();
   });
+
+  // Force a visible mix of Type pills across the urgent pool: Opt-In Resource,
+  // Opt-In Offer, Webinar Direct Booking, FB Ads 7FRT, Organic Lead, + Callback.
+  if (urgentPool[0]) {
+    urgentPool[0].leadMagnet = true;
+    urgentPool[0].funnelType = "resource";
+    urgentPool[0].channel = "organic";
+    urgentPool[0].source = "organic";
+    urgentPool[0].sourceDetail = "Organic Search";
+  }
+  if (urgentPool[1]) {
+    urgentPool[1].leadMagnet = true;
+    urgentPool[1].funnelType = "offer";
+    urgentPool[1].channel = "paid";
+    urgentPool[1].source = "facebook";
+    urgentPool[1].sourceDetail = "Meta Ads";
+  }
+  if (urgentPool[2]) {
+    urgentPool[2].isWebinar = true;
+    urgentPool[2].funnelType = "webinar";
+    urgentPool[2].leadMagnet = false;
+    const contact = contacts.find((c) => c.leadId === urgentPool[2]!.id);
+    opportunities.push({
+      id: id(++nOpp, "opp"),
+      leadId: urgentPool[2]!.id,
+      contactId: contact?.id ?? "",
+      status: "Demo Booked",
+      confidence: 40,
+      value: 24000,
+      note: "Booked through the webinar replay. Needs setter confirmation.",
+      setAt: new Date(clock.getTime() - 4 * 60_000).toISOString(),
+      demoAt: new Date(clock.getTime() + 90 * 60_000).toISOString(),
+      confirmed: false,
+      bookedVia: "direct",
+    });
+  }
+  if (urgentPool[3]) {
+    urgentPool[3].funnelType = "offer";
+    urgentPool[3].channel = "paid";
+    urgentPool[3].source = "facebook";
+    urgentPool[3].program = "7FRT Lifetime";
+    urgentPool[3].leadMagnet = false;
+    urgentPool[3].sourceDetail = "Meta Ads";
+  }
+  if (urgentPool[4]) {
+    urgentPool[4].funnelType = "offer";
+    urgentPool[4].channel = "organic";
+    urgentPool[4].source = "organic";
+    urgentPool[4].leadMagnet = false;
+    urgentPool[4].sourceDetail = "Organic Search";
+  }
 
   // Seed one callback task due within the 3-min window so the list also shows
   // the callback branch of the match.

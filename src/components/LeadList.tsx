@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone } from "lucide-react";
+import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone, PhoneCall } from "lucide-react";
 import {
   findView,
   getList,
@@ -41,6 +41,8 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const isRga = viewId?.startsWith("rga-");
   const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
   const isUrgent = viewId === "urgent-dials-3m";
+  const hideOwner =
+    viewId === "urgent-dials-3m" || viewId === "speed-to-lead-all" || viewId === "opt-in-leads";
 
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -114,6 +116,15 @@ export function LeadList({ listKey }: { listKey?: string }) {
       listTitle: list.title,
       listKey: key,
       leadIds: picks.map((lead) => lead.id),
+    });
+    navigate(`/power-dialer?session=${sessionId}`);
+  }
+
+  function startSingleLeadDialer(leadId: string) {
+    const sessionId = createSession({
+      listTitle: list.title,
+      listKey: key,
+      leadIds: [leadId],
     });
     navigate(`/power-dialer?session=${sessionId}`);
   }
@@ -215,20 +226,29 @@ export function LeadList({ listKey }: { listKey?: string }) {
                 />
               </th>
               <Th label="Name" onClick={() => toggle("name")} />
-              {isUrgent && <Th label="Age" onClick={() => toggle("age")} />}
-              {isInbox ? (
-                <Th label="Channel" onClick={() => toggle("channel")} />
+              {isUrgent ? (
+                <>
+                  <Th label="Countdown" onClick={() => toggle("age")} />
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Type</th>
+                  <th className="w-24 px-4 py-2" />
+                </>
               ) : (
-                <Th label="Status" onClick={() => toggle("status")} />
+                <>
+                  {isInbox ? (
+                    <Th label="Channel" onClick={() => toggle("channel")} />
+                  ) : (
+                    <Th label="Status" onClick={() => toggle("status")} />
+                  )}
+                  {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
+                  <Th label="Source" onClick={() => toggle("source")} />
+                  {isRevival && <Th label="Signal" onClick={() => toggle("last")} />}
+                  {isRga && <Th label="Program" onClick={() => toggle("name")} />}
+                  {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
+                  {isNurture && <Th label="Tagged" onClick={() => toggle("last")} />}
+                  <Th label="Last activity" onClick={() => toggle("last")} />
+                  <Th label="Opp status" onClick={() => toggle("opp")} />
+                </>
               )}
-              <Th label="Owner" onClick={() => toggle("owner")} />
-              <Th label="Source" onClick={() => toggle("source")} />
-              {isRevival && <Th label="Signal" onClick={() => toggle("last")} />}
-              {isRga && <Th label="Program" onClick={() => toggle("name")} />}
-              {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
-              {isNurture && <Th label="Tagged" onClick={() => toggle("last")} />}
-              <Th label="Last activity" onClick={() => toggle("last")} />
-              <Th label="Opp status" onClick={() => toggle("opp")} />
             </tr>
           </thead>
           <tbody>
@@ -274,36 +294,54 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       )}
                     </span>
                   </td>
-                  {isUrgent && (
-                    <td className="px-4 py-2.5">
-                      <UrgentAge lead={lead} state={state} />
-                    </td>
-                  )}
-                  {isInbox ? (
-                    <td className="px-4 py-2.5">
-                      <ChannelBadge kind={inboundLast?.kind ?? "email"} />
-                    </td>
+                  {isUrgent ? (
+                    <>
+                      <td className="px-4 py-2.5">
+                        <UrgentCountdown lead={lead} state={state} />
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <UrgentTypePill lead={lead} state={state} />
+                      </td>
+                      <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          aria-label={`Call ${lead.name}`}
+                          onClick={() => startSingleLeadDialer(lead.id)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-sky-500 text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:brightness-110"
+                        >
+                          <PhoneCall size={14} />
+                        </button>
+                      </td>
+                    </>
                   ) : (
-                    <td className="px-4 py-2.5">
-                      <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${leadStatusClass(lead.status)}`}>{lead.status}</span>
-                    </td>
+                    <>
+                      {isInbox ? (
+                        <td className="px-4 py-2.5">
+                          <ChannelBadge kind={inboundLast?.kind ?? "email"} />
+                        </td>
+                      ) : (
+                        <td className="px-4 py-2.5">
+                          <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${leadStatusClass(lead.status)}`}>{lead.status}</span>
+                        </td>
+                      )}
+                      {!hideOwner && <td className="px-4 py-2.5 text-slate-700">{lead.owner}</td>}
+                      <td className="px-4 py-2.5 text-slate-700">{lead.source}</td>
+                      {isRevival && (
+                        <td className="px-4 py-2.5 text-slate-500">
+                          {signal ? `${signal.label} · ${formatRowWhen(signal.at)}` : "—"}
+                        </td>
+                      )}
+                      {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.program ?? "—"}</td>}
+                      {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.rgaCallType ?? "—"}</td>}
+                      {isNurture && (
+                        <td className="px-4 py-2.5 text-slate-500">
+                          {lead.nurtureTaggedAt ? formatRowWhen(lead.nurtureTaggedAt) : "—"}
+                        </td>
+                      )}
+                      <td className="px-4 py-2.5 text-slate-500">{last ? `${kindLabel(last)} · ${formatRowWhen(last.at)}` : "—"}</td>
+                      <td className="px-4 py-2.5">{opp ? <OppChip status={opp.status} /> : <span className="text-slate-400">—</span>}</td>
+                    </>
                   )}
-                  <td className="px-4 py-2.5 text-slate-700">{lead.owner}</td>
-                  <td className="px-4 py-2.5 text-slate-700">{lead.source}</td>
-                  {isRevival && (
-                    <td className="px-4 py-2.5 text-slate-500">
-                      {signal ? `${signal.label} · ${formatRowWhen(signal.at)}` : "—"}
-                    </td>
-                  )}
-                  {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.program ?? "—"}</td>}
-                  {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.rgaCallType ?? "—"}</td>}
-                  {isNurture && (
-                    <td className="px-4 py-2.5 text-slate-500">
-                      {lead.nurtureTaggedAt ? formatRowWhen(lead.nurtureTaggedAt) : "—"}
-                    </td>
-                  )}
-                  <td className="px-4 py-2.5 text-slate-500">{last ? `${kindLabel(last)} · ${formatRowWhen(last.at)}` : "—"}</td>
-                  <td className="px-4 py-2.5">{opp ? <OppChip status={opp.status} /> : <span className="text-slate-400">—</span>}</td>
                 </tr>
               );
             })}
@@ -325,10 +363,14 @@ function Th({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
-function urgentAgeMs(lead: Lead, state: ReturnType<typeof useCrm>["state"], nowMs = Date.now()): number {
-  // Returns elapsed time in the urgent window. For callbacks we show the time
-  // remaining converted into "age" by inverting from URGENT_WINDOW_MS.
-  const createdAgeMs = nowMs - new Date(lead.createdAt).getTime();
+function urgentRemainingMs(
+  lead: Lead,
+  state: ReturnType<typeof useCrm>["state"],
+  nowMs = Date.now(),
+): number {
+  // Countdown of time left before the lead drops out of the urgent list.
+  // For callbacks, count down to the task's dueAt. For fresh leads, count down
+  // from the 3-min window.
   const task = state.tasks.find(
     (t) =>
       t.leadId === lead.id &&
@@ -337,28 +379,121 @@ function urgentAgeMs(lead: Lead, state: ReturnType<typeof useCrm>["state"], nowM
       new Date(t.dueAt).getTime() - nowMs <= URGENT_WINDOW_MS &&
       new Date(t.dueAt).getTime() - nowMs >= -5_000,
   );
+  const createdRemaining = Math.max(
+    0,
+    URGENT_WINDOW_MS - (nowMs - new Date(lead.createdAt).getTime()),
+  );
   if (task) {
-    const dueAgo = nowMs - (new Date(task.dueAt).getTime() - URGENT_WINDOW_MS);
-    return Math.max(createdAgeMs, dueAgo);
+    const taskRemaining = Math.max(0, new Date(task.dueAt).getTime() - nowMs);
+    // If both branches are active (fresh lead AND callback), show whichever
+    // expires first so the pill reflects the next action.
+    return Math.min(createdRemaining, taskRemaining);
   }
-  return createdAgeMs;
+  return createdRemaining;
 }
 
-function UrgentAge({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
-  const ageMs = urgentAgeMs(lead, state);
-  const remainingMs = Math.max(0, URGENT_WINDOW_MS - ageMs);
+type TypeTone = "offer" | "resource" | "webinar" | "directBooking" | "paid" | "organic" | "callback";
+
+function typeToneClass(tone: TypeTone): string {
+  switch (tone) {
+    case "offer":
+      return "border-amber-400/70 bg-amber-100 text-amber-900";
+    case "resource":
+      return "border-emerald-400/70 bg-emerald-100 text-emerald-900";
+    case "webinar":
+      return "border-violet-400/70 bg-violet-100 text-violet-900";
+    case "directBooking":
+      return "border-sky-400/70 bg-sky-100 text-sky-900";
+    case "paid":
+      return "border-sky-400/70 bg-sky-100 text-sky-900";
+    case "organic":
+      return "border-slate-400/60 bg-slate-100 text-slate-700";
+    case "callback":
+      return "border-slate-400/60 bg-slate-200 text-slate-700";
+  }
+}
+
+function shortSource(lead: Lead): string {
+  switch (lead.source) {
+    case "facebook":
+      return "FB Ads";
+    case "instagram":
+      return "IG Ads";
+    case "youtube":
+      return "YT Ads";
+    case "organic":
+      return "Organic";
+    case "referral":
+      return "Referral";
+  }
+}
+
+function shortProgram(program: string | undefined): string {
+  if (!program) return "";
+  if (program === "7FRT Lifetime") return "7FRT";
+  if (program === "License & Scale") return "L&S";
+  if (program === "Launch & Land") return "L&L";
+  if (program === "BizOps Install") return "BizOps";
+  return program;
+}
+
+function urgentType(lead: Lead, state: ReturnType<typeof useCrm>["state"]): { label: string; tone: TypeTone } {
+  const nowMs = Date.now();
+  const callback = state.tasks.find(
+    (t) =>
+      t.leadId === lead.id &&
+      !t.completed &&
+      /callback/i.test(t.text) &&
+      new Date(t.dueAt).getTime() - nowMs <= URGENT_WINDOW_MS &&
+      new Date(t.dueAt).getTime() - nowMs >= -5_000,
+  );
+  if (callback) return { label: "Callback", tone: "callback" };
+
+  const directOpp = state.opportunities.find((o) => o.leadId === lead.id && o.bookedVia === "direct");
+  if (directOpp) {
+    if (lead.funnelType === "webinar") return { label: "Webinar Direct Booking", tone: "webinar" };
+    return { label: "Direct Booking", tone: "directBooking" };
+  }
+
+  if (lead.leadMagnet) {
+    if (lead.funnelType === "resource") return { label: "Opt-In Resource", tone: "resource" };
+    return { label: "Opt-In Offer", tone: "offer" };
+  }
+
+  if (lead.channel === "paid") {
+    const src = shortSource(lead);
+    const prog = shortProgram(lead.program);
+    return { label: prog ? `${src} ${prog}` : src, tone: "paid" };
+  }
+
+  return { label: "Organic Lead", tone: "organic" };
+}
+
+function UrgentTypePill({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
+  const { label, tone } = urgentType(lead, state);
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${typeToneClass(tone)}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+function UrgentCountdown({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
+  const remainingMs = urgentRemainingMs(lead, state);
   const danger = remainingMs <= URGENT_WARNING_MS;
-  const mins = Math.floor(ageMs / 60_000);
-  const secs = Math.max(0, Math.floor((ageMs % 60_000) / 1000));
+  const mins = Math.floor(remainingMs / 60_000);
+  const secs = Math.floor((remainingMs % 60_000) / 1000);
   const label = `${mins}:${String(secs).padStart(2, "0")}`;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[12px] font-semibold tabular-nums ${
         danger
-          ? "border-red-300 bg-red-50 text-red-700"
+          ? "border-red-500 bg-red-100 text-red-700 shadow-[0_0_8px_rgba(239,68,68,0.35)]"
           : "border-amber-200 bg-amber-50 text-amber-700"
       }`}
-      title={`${label} of 3:00`}
+      title={danger ? `${label} left — about to drop` : `${label} left of 3:00`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${danger ? "bg-red-500 animate-pulse" : "bg-amber-500"}`} />
       {label}
