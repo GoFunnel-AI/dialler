@@ -93,11 +93,39 @@ interface MetricView {
   title: string;
 }
 
+type PeriodId = "today" | "wtd" | "mtd";
+
 interface Period {
-  id: "today" | "wtd" | "mtd";
+  id: PeriodId;
   label: string;
   cells: MetricView[]; // three cells per panel
 }
+
+/** Period tag rendered on the left of each panel. Gradient background-clip
+ *  text, with a faint matching drop-shadow glow at ~35% opacity. */
+const PERIOD_TAG: Record<PeriodId, { text: string; from: string; to: string; shadow: string; tint: string }> = {
+  today: {
+    text: "TDY",
+    from: "#C084FC",
+    to: "#8B5CF6",
+    shadow: "rgba(139,92,246,0.35)",
+    tint: "linear-gradient(135deg, rgba(139,92,246,0.06) 0%, rgba(139,92,246,0) 65%)",
+  },
+  wtd: {
+    text: "WTD",
+    from: "#60A5FA",
+    to: "#3B82F6",
+    shadow: "rgba(59,130,246,0.35)",
+    tint: "linear-gradient(135deg, rgba(59,130,246,0.06) 0%, rgba(59,130,246,0) 65%)",
+  },
+  mtd: {
+    text: "MTD",
+    from: "#6EE7B7",
+    to: "#10B981",
+    shadow: "rgba(16,185,129,0.35)",
+    tint: "linear-gradient(135deg, rgba(16,185,129,0.06) 0%, rgba(16,185,129,0) 65%)",
+  },
+};
 
 export function TopTicker() {
   const { state } = useCrm();
@@ -238,13 +266,15 @@ export function TopTicker() {
       cells: [
         {
           id: "outboundSetsToday",
-          subLabel: "Outbound Sets",
+          // Shortened from "Outbound Sets" so it fits in the 1/3-of-panel
+          // cell width at 1440px. The tooltip still gives full context.
+          subLabel: "Outbound",
           value: fmtCount(outboundSetsToday),
           title: `${outboundSetsToday} outbound sets today (sets booked from outbound dials).`,
         },
         {
           id: "totalSetsToday",
-          subLabel: "Total Sets",
+          subLabel: "Total",
           value: fmtCount(bookedToday),
           title: `${bookedToday} total sets today (outbound + inbound + callbacks).`,
         },
@@ -317,7 +347,8 @@ export function TopTicker() {
     <div
       ref={outerRef}
       aria-label="Team performance ticker (example data)"
-      className="relative flex h-[68px] min-w-0 flex-1 items-stretch overflow-hidden rounded-2xl border border-white/10 bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+      className="relative flex min-w-0 flex-1 items-stretch overflow-hidden rounded-full border border-white/10 bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+      style={{ height: "var(--toolbar-h, 44px)" }}
     >
       {visiblePeriods.map((p, i) => (
         <PeriodPanel
@@ -354,10 +385,10 @@ function useContainerWideEnough(
 }
 
 /**
- * One of the period panels. Vertically centred stack: panel title (11px,
- * Title Case, muted) with a grid of three cells below. Values are only
- * numbers now (no delta pills), so the content is comfortably centred
- * inside the 68px-tall bar.
+ * One of the period panels. Single row: a big gradient period tag on the
+ * left (TDY / WTD / MTD), vertically centred, then three evenly-spaced
+ * metric cells. Panel background carries a subtle tint in the tag's
+ * colour (~6% opacity) so the eye groups the three metrics together.
  */
 function PeriodPanel({
   period,
@@ -368,20 +399,31 @@ function PeriodPanel({
   flashes: Record<TickerId, boolean>;
   hasLeftDivider: boolean;
 }) {
+  const tag = PERIOD_TAG[period.id];
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col justify-center px-4"
-      style={hasLeftDivider ? { borderLeft: "1px solid rgba(255,255,255,0.08)" } : undefined}
+      className="relative flex min-w-0 flex-1 items-center gap-2.5 px-3.5"
+      style={{
+        borderLeft: hasLeftDivider ? "1px solid rgba(255,255,255,0.08)" : undefined,
+        background: tag.tint,
+      }}
     >
       <span
-        className="truncate text-[11px] font-medium leading-none text-white/55"
-        style={{ letterSpacing: "0.02em" }}
+        className="shrink-0 select-none whitespace-nowrap font-extrabold leading-none"
+        style={{
+          fontSize: 16,
+          letterSpacing: "-0.01em",
+          backgroundImage: `linear-gradient(135deg, ${tag.from} 0%, ${tag.to} 100%)`,
+          WebkitBackgroundClip: "text",
+          backgroundClip: "text",
+          color: "transparent",
+          WebkitTextFillColor: "transparent",
+          filter: `drop-shadow(0 0 6px ${tag.shadow})`,
+        }}
       >
-        {period.label}
+        {tag.text}
       </span>
-      <div
-        className="mt-2 grid min-w-0 grid-cols-3 items-start gap-x-4"
-      >
+      <div className="grid min-w-0 flex-1 grid-cols-3 items-center gap-x-3">
         {period.cells.map((m) => (
           <MetricCell key={m.id} metric={m} flashing={flashes[m.id]} />
         ))}
@@ -391,29 +433,27 @@ function PeriodPanel({
 }
 
 /**
- * One cell: muted sub-label on top, 18px semibold tabular value below,
- * whitespace-nowrap, min-w-0 so overflow stays within the cell.
+ * One cell: 10px muted sub-label on top, 15px semibold tabular value below.
+ * Tight line-heights (10 + 2 gap + 15 = 27px) so the stack sits comfortably
+ * inside the ~40px toolbar-height bar with ~6-8px of breathing room each
+ * side. No emerald flash — flash is a subtle white glow only.
  */
 function MetricCell({ metric, flashing }: { metric: MetricView; flashing: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col items-start leading-none" title={metric.title}>
+    <div className="flex min-w-0 flex-col leading-none" title={metric.title}>
       <span
-        className="truncate text-[10px] font-medium text-white/45"
+        className="block w-full truncate text-[10px] font-medium leading-none text-white/50"
         style={{ letterSpacing: "0.02em" }}
       >
         {metric.subLabel}
       </span>
-      <div className="mt-1.5 whitespace-nowrap">
-        <span
-          className={`text-[18px] font-semibold leading-none tabular-nums transition-colors duration-500 ${
-            flashing
-              ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
-              : "text-white"
-          }`}
-        >
-          {metric.value}
-        </span>
-      </div>
+      <span
+        className={`mt-[3px] block w-full truncate text-[15px] font-semibold leading-none tabular-nums text-white transition-[filter] duration-500 ${
+          flashing ? "drop-shadow-[0_0_6px_rgba(255,255,255,0.4)]" : ""
+        }`}
+      >
+        {metric.value}
+      </span>
     </div>
   );
 }
@@ -427,38 +467,60 @@ function trophyTier(rank: number): TrophyTier {
   return "neutral";
 }
 
-// Rounded-square trophy tile palettes. Gradients run top-left → bottom-right.
+// Rounded-square trophy tile palettes. Each tile layers a top-left white
+// radial sheen over a diagonal metallic gradient for a premium feel.
+// `cup` is the colour of the trophy SVG, `text` is the rank number in the
+// bowl. Shadow set includes a 1px coloured ring, a 1px inner-top highlight
+// and a soft outer drop shadow in the same hue.
 const TROPHY_PALETTE: Record<
   TrophyTier,
-  { tile: string; glow: string; text: string }
+  { tile: string; glow: string; text: string; cup: string }
 > = {
   gold: {
-    tile: "linear-gradient(135deg, #F59E0B 0%, #EA580C 100%)",
-    glow: "0 0 0 1px rgba(234,88,12,0.5), inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 12px -4px rgba(234,88,12,0.55)",
-    text: "#9A3412",
+    tile: [
+      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 55%)",
+      "linear-gradient(135deg, #FBBF24 0%, #F59E0B 55%, #EA580C 100%)",
+    ].join(", "),
+    glow: "0 0 0 1px rgba(180,83,9,0.55), inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 12px -4px rgba(234,88,12,0.6)",
+    text: "#7C2D12",
+    cup: "#FFFFFF",
   },
   silver: {
-    tile: "linear-gradient(135deg, #E5E7EB 0%, #64748B 100%)",
-    glow: "0 0 0 1px rgba(71,85,105,0.55), inset 0 1px 0 rgba(255,255,255,0.4), 0 4px 12px -4px rgba(71,85,105,0.45)",
+    tile: [
+      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0) 55%)",
+      "linear-gradient(135deg, #F3F4F6 0%, #E5E7EB 50%, #9CA3AF 100%)",
+    ].join(", "),
+    glow: "0 0 0 1px rgba(100,116,139,0.6), inset 0 1px 0 rgba(255,255,255,0.6), 0 4px 12px -4px rgba(100,116,139,0.5)",
     text: "#1E293B",
+    cup: "#1F2937",
   },
   bronze: {
-    tile: "linear-gradient(135deg, #FBBF77 0%, #B45309 100%)",
-    glow: "0 0 0 1px rgba(146,64,14,0.55), inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 12px -4px rgba(146,64,14,0.5)",
-    text: "#78350F",
+    tile: [
+      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 55%)",
+      "linear-gradient(135deg, #FDBA74 0%, #D97706 55%, #92400E 100%)",
+    ].join(", "),
+    glow: "0 0 0 1px rgba(120,53,15,0.6), inset 0 1px 0 rgba(255,255,255,0.4), 0 4px 12px -4px rgba(146,64,14,0.55)",
+    text: "#431407",
+    cup: "#FFFFFF",
   },
   neutral: {
-    tile: "linear-gradient(135deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.06) 100%)",
-    glow: "0 0 0 1px rgba(255,255,255,0.18), inset 0 1px 0 rgba(255,255,255,0.3)",
-    text: "rgba(255,255,255,0.85)",
+    tile: [
+      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0) 55%)",
+      "linear-gradient(135deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.06) 100%)",
+    ].join(", "),
+    glow: "0 0 0 1px rgba(255,255,255,0.2), inset 0 1px 0 rgba(255,255,255,0.3)",
+    text: "rgba(255,255,255,0.9)",
+    cup: "#FFFFFF",
   },
 };
 
 /**
- * Rank trophy badge at the far right of the bar. 40px rounded-square tile
- * with a warm gradient (gold / silver / bronze / neutral depending on the
- * rank), holding an inline-SVG white trophy cup with the rank number in
- * the bowl in dark same-hue bold text.
+ * Rank trophy badge at the far right of the bar. The tile is sized to the
+ * toolbar height minus a 4px inset (2px top + 2px bottom) so the badge sits
+ * comfortably inside the ticker pill. Metallic tile (gold / silver / bronze
+ * / neutral) with a top-left radial sheen, holding an inline-SVG trophy cup
+ * with the rank number in the bowl in bold same-hue text. Gentle hover
+ * scale of 1.05 so the badge feels tappable.
  */
 function TrophyBadge({
   rank,
@@ -474,22 +536,23 @@ function TrophyBadge({
   const palette = TROPHY_PALETTE[trophyTier(rank)];
   return (
     <div
-      className="flex shrink-0 items-center justify-center px-3"
+      className="flex shrink-0 items-center justify-center px-2"
       style={{ borderLeft: "1px solid rgba(255,255,255,0.08)" }}
       title={`Rank #${rank} of ${total} (MTD cash) · ${me}`}
     >
       <div
-        className={`relative flex h-[40px] w-[40px] items-center justify-center rounded-[10px] transition-transform duration-500 ${
+        className={`relative flex aspect-square items-center justify-center rounded-[10px] transition-transform duration-200 hover:scale-[1.05] ${
           flashing ? "scale-[1.05]" : ""
         }`}
         style={{
+          height: "calc(var(--toolbar-h, 44px) - 4px)",
           background: palette.tile,
           boxShadow: palette.glow,
         }}
         role="img"
         aria-label={`Rank ${rank} of ${total}`}
       >
-        <TrophySvg rank={rank} numberColor={palette.text} />
+        <TrophySvg rank={rank} numberColor={palette.text} cupColor={palette.cup} />
       </div>
     </div>
   );
@@ -503,9 +566,11 @@ function TrophyBadge({
 function TrophySvg({
   rank,
   numberColor,
+  cupColor,
 }: {
   rank: number;
   numberColor: string;
+  cupColor: string;
 }) {
   // Single-digit numbers sit a hair wider; two-digit ranks are rare here
   // (only 5 setters) but keep a fallback anyway.
@@ -513,11 +578,11 @@ function TrophySvg({
   return (
     <svg
       viewBox="0 0 24 24"
-      width={26}
-      height={26}
+      width="68%"
+      height="68%"
       fill="none"
       aria-hidden
-      style={{ color: "#ffffff" }}
+      style={{ color: cupColor }}
     >
       {/* Left handle — soft curved laurel */}
       <path

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BarChart3,
@@ -362,6 +362,8 @@ function TopBar() {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -376,6 +378,28 @@ function TopBar() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Keep the ticker exactly the same height as the search input: measure the
+  // input's rendered height and expose it as the --toolbar-h CSS variable on
+  // the <header>. The ticker (next sibling) reads the same variable, so the
+  // two glass pills line up on the pixel.
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    const input = searchInputRef.current;
+    if (!header || !input) return;
+    const sync = () => {
+      // getBoundingClientRect returns sub-pixel height; offsetHeight rounds
+      // to an integer and can cause a 0.5px vertical mismatch with the
+      // ticker.
+      const h = input.getBoundingClientRect().height;
+      if (h > 0) header.style.setProperty("--toolbar-h", `${h}px`);
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(input);
+    return () => ro.disconnect();
   }, []);
 
   const q = query.trim().toLowerCase();
@@ -424,7 +448,7 @@ function TopBar() {
   }
 
   return (
-    <header className="glass-pane relative flex h-[72px] shrink-0 items-center gap-3 rounded-3xl px-4">
+    <header ref={headerRef} className="glass-pane relative flex h-[72px] shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
         className="relative w-[320px] shrink-0"
         onSubmit={(event) => {
@@ -437,6 +461,7 @@ function TopBar() {
           <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             id="global-search"
+            ref={searchInputRef}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
