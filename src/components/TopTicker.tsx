@@ -266,8 +266,9 @@ export function TopTicker() {
       cells: [
         {
           id: "outboundSetsToday",
-          // Shortened from "Outbound Sets" so it fits in the 1/3-of-panel
-          // cell width at 1440px. The tooltip still gives full context.
+          // 'Outbound Sets' / 'Total Sets' overflow the 1/3-of-panel cell
+          // width at 1440px (grid-cols-3, px-3.5, 16px tag) at the spec's
+          // 10px label font. Keep short labels; tooltip gives full context.
           subLabel: "Outbound",
           value: fmtCount(outboundSetsToday),
           title: `${outboundSetsToday} outbound sets today (sets booked from outbound dials).`,
@@ -487,12 +488,15 @@ const TROPHY_PALETTE: Record<
   },
   silver: {
     tile: [
-      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0) 55%)",
-      "linear-gradient(135deg, #F3F4F6 0%, #E5E7EB 50%, #9CA3AF 100%)",
+      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 55%)",
+      "linear-gradient(135deg, #CBD5E1 0%, #94A3B8 50%, #475569 100%)",
     ].join(", "),
-    glow: "0 0 0 1px rgba(100,116,139,0.6), inset 0 1px 0 rgba(255,255,255,0.6), 0 4px 12px -4px rgba(100,116,139,0.5)",
-    text: "#1E293B",
-    cup: "#1F2937",
+    glow: "0 0 0 1px rgba(51,65,85,0.65), inset 0 1px 0 rgba(255,255,255,0.55), 0 4px 12px -4px rgba(71,85,105,0.5)",
+    text: "#0F172A",
+    // White cup on the darker silver tile so it reads as a silver trophy,
+    // and the dark slate rank number inside the bowl sits clearly on the
+    // white cup surface ("dark slate on silver", per spec).
+    cup: "#FFFFFF",
   },
   bronze: {
     tile: [
@@ -534,6 +538,10 @@ function TrophyBadge({
   flashing: boolean;
 }) {
   const palette = TROPHY_PALETTE[trophyTier(rank)];
+  // 2-digit ranks are rare (team is 5) but keep a fallback. Bowl sits
+  // slightly above the tile's geometric centre; pb nudges the flex-centred
+  // number up into the bowl.
+  const numSize = rank < 10 ? 12 : 10;
   return (
     <div
       className="flex shrink-0 items-center justify-center px-2"
@@ -552,7 +560,17 @@ function TrophyBadge({
         role="img"
         aria-label={`Rank ${rank} of ${total}`}
       >
-        <TrophySvg rank={rank} numberColor={palette.text} cupColor={palette.cup} />
+        <TrophySvg cupColor={palette.cup} />
+        <span
+          className="pointer-events-none absolute inset-0 flex items-center justify-center font-extrabold leading-none tabular-nums"
+          style={{
+            paddingBottom: "22%",
+            fontSize: numSize,
+            color: palette.text,
+          }}
+        >
+          {rank}
+        </span>
       </div>
     </div>
   );
@@ -563,23 +581,12 @@ function TrophyBadge({
  * either side, a stem and a base. The rank number goes inside the bowl in
  * dark same-hue bold. Styled to match the reference tile Raff attached.
  */
-function TrophySvg({
-  rank,
-  numberColor,
-  cupColor,
-}: {
-  rank: number;
-  numberColor: string;
-  cupColor: string;
-}) {
-  // Single-digit numbers sit a hair wider; two-digit ranks are rare here
-  // (only 5 setters) but keep a fallback anyway.
-  const numFontSize = rank < 10 ? 8.5 : 6.5;
+function TrophySvg({ cupColor }: { cupColor: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="68%"
-      height="68%"
+      width="78%"
+      height="78%"
       fill="none"
       aria-hidden
       style={{ color: cupColor }}
@@ -616,19 +623,6 @@ function TrophySvg({
         rx={1}
         fill="currentColor"
       />
-      {/* Rank number inside the cup bowl */}
-      <text
-        x={12}
-        y={11.2}
-        textAnchor="middle"
-        dominantBaseline="middle"
-        fontSize={numFontSize}
-        fontWeight={800}
-        fill={numberColor}
-        fontFamily="system-ui, -apple-system, 'Segoe UI', sans-serif"
-      >
-        {rank}
-      </text>
     </svg>
   );
 }
