@@ -407,7 +407,7 @@ const HEAT_METRIC_LABEL: Record<
     subtitle: "Bookings per hour · darker = more",
   },
   pickups: {
-    title: "Pickups",
+    title: "Pickup Rate",
     nounMore: "pickup rate",
     cellUnit: "percent",
     subtitle: "Pickup rate by hour · darker = higher",
@@ -614,12 +614,15 @@ function MetricSegmented({
             role="tab"
             aria-selected={active}
             onClick={() => onPick(m)}
-            className="relative z-10 flex h-7 min-w-[78px] flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors"
+            className="relative z-10 flex h-7 min-w-[100px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-semibold transition-colors"
             style={{ color: active ? "#ffffff" : "rgba(226,232,240,0.55)" }}
           >
             <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ background: p.dot }}
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{
+                background: p.dot,
+                boxShadow: "0 0 0 1px rgba(0,0,0,0.35), inset 0 0 0 0.5px rgba(255,255,255,0.35)",
+              }}
               aria-hidden
             />
             {HEAT_METRIC_LABEL[m].title}
