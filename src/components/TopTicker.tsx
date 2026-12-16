@@ -13,15 +13,23 @@ const DAILY_SHOW_TARGET = 5;
 const WEEKLY_SHOW_TARGET = 25;
 const MONTHLY_SHOW_TARGET = 100;
 
-const PBC_TARGET = 1_200;
+const DAILY_BOOKING_TARGET = 15;
+const PBC_TARGET = 5_500;
 
-const BASE_CASH_TODAY = 14_250;
-const BASE_CASH_WTD = 62_800;
-const BASE_CASH_MTD = 238_400;
-const BASE_SHOWED_TODAY = 6;
-const BASE_SHOWED_WTD = 23;
-const BASE_SHOWED_MTD = 71;
-const BASE_BOOKED_TODAY = 11;
+// Initial values are computed from the pro-rated target × a plausible
+// delta multiplier (−25% to +35% range). This keeps the demo deltas
+// realistic no matter what time of day the app boots — earlier, a
+// $14k hardcoded Cash Today against a pro-rated 7am target of ~$4k
+// read as "+99+%".
+const INITIAL_DELTA = {
+  cashToday: 0.96,
+  cashWtd: 1.08,
+  cashMtd: 0.94,
+  showedToday: 1.2,
+  showedWtd: 0.92,
+  showedMtd: 1.05,
+  pbc: 1.08,
+};
 
 type TickerId =
   | "cashToday"
@@ -104,13 +112,27 @@ export function TopTicker() {
   const { state } = useCrm();
   const now = useMemo(() => new Date(), []);
 
-  const [cashToday, setCashToday] = useState(BASE_CASH_TODAY);
-  const [cashWtd, setCashWtd] = useState(BASE_CASH_WTD);
-  const [cashMtd, setCashMtd] = useState(BASE_CASH_MTD);
-  const [showedToday, setShowedToday] = useState(BASE_SHOWED_TODAY);
-  const [showedWtd, setShowedWtd] = useState(BASE_SHOWED_WTD);
-  const [showedMtd, setShowedMtd] = useState(BASE_SHOWED_MTD);
-  const [bookedToday, setBookedToday] = useState(BASE_BOOKED_TODAY);
+  const [cashToday, setCashToday] = useState(() =>
+    Math.max(500, Math.round(DAILY_CASH_TARGET * workdayElapsedPct(new Date()) * INITIAL_DELTA.cashToday)),
+  );
+  const [cashWtd, setCashWtd] = useState(() =>
+    Math.max(2500, Math.round(WEEKLY_CASH_TARGET * weekElapsedPct(new Date()) * INITIAL_DELTA.cashWtd)),
+  );
+  const [cashMtd, setCashMtd] = useState(() =>
+    Math.max(10_000, Math.round(MONTHLY_CASH_TARGET * monthElapsedPct(new Date()) * INITIAL_DELTA.cashMtd)),
+  );
+  const [showedToday, setShowedToday] = useState(() =>
+    Math.max(1, Math.round(DAILY_SHOW_TARGET * workdayElapsedPct(new Date()) * INITIAL_DELTA.showedToday)),
+  );
+  const [showedWtd, setShowedWtd] = useState(() =>
+    Math.max(2, Math.round(WEEKLY_SHOW_TARGET * weekElapsedPct(new Date()) * INITIAL_DELTA.showedWtd)),
+  );
+  const [showedMtd, setShowedMtd] = useState(() =>
+    Math.max(5, Math.round(MONTHLY_SHOW_TARGET * monthElapsedPct(new Date()) * INITIAL_DELTA.showedMtd)),
+  );
+  const [bookedToday, setBookedToday] = useState(() =>
+    Math.max(1, Math.round(DAILY_BOOKING_TARGET * workdayElapsedPct(new Date()) * 1.02)),
+  );
   const [flashes, setFlashes] = useState<Record<TickerId, boolean>>({
     cashToday: false,
     cashWtd: false,
@@ -498,9 +520,10 @@ function DeltaPill({ actual, target }: { actual: number; target: number }) {
   if (pct == null) return null;
   const up = pct >= 0;
   const abs = Math.abs(pct);
-  // Cap the displayed magnitude so one huge delta can't blow out the ticker
-  // layout. The full number is still available in the cell's tooltip.
-  const display = abs > 99 ? "99+" : String(abs);
+  // Cap the displayed magnitude at a clean three-digit ceiling so one huge
+  // delta can't blow out the ticker layout. The full number is still in the
+  // cell's tooltip.
+  const display = abs > 999 ? "999+" : String(abs);
   return (
     <span
       className={`inline-flex h-[17px] shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-semibold leading-none tabular-nums ${

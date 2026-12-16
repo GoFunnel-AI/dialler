@@ -35,24 +35,63 @@ export function StatusDot({ kind }: { kind: DotKind }) {
   return <span className={`h-2 w-2 shrink-0 rounded-full ${cls}`} />;
 }
 
+// One pastel pill style used across the whole app: light solid fill,
+// darker same-hue text, thin slightly darker border, rounded. Arbitrary
+// hex values sidestep the dark-mode colour overrides in index.css so
+// every tone reads crisply — unlike the earlier mix of overridden
+// bg-{tone}-100 + text-{tone}-800/900 pairs.
+export type PillTone =
+  | "amber"
+  | "emerald"
+  | "sky"
+  | "rose"
+  | "violet"
+  | "slate"
+  | "slateStrong"
+  | "gold";
+
+export function pillToneClass(tone: PillTone): string {
+  switch (tone) {
+    case "amber":
+      return "border border-amber-300/90 bg-[#fef3c7] text-[#78350f]";
+    case "emerald":
+      return "border border-emerald-300/90 bg-[#d1fae5] text-[#064e3b]";
+    case "sky":
+      return "border border-sky-300/90 bg-[#e0f2fe] text-[#0c4a6e]";
+    case "rose":
+      return "border border-rose-300/90 bg-[#ffe4e6] text-[#881337]";
+    case "violet":
+      return "border border-violet-300/90 bg-[#ede9fe] text-[#4c1d95]";
+    case "slate":
+      return "border border-slate-300/70 bg-[#e2e8f0] text-[#334155]";
+    case "slateStrong":
+      return "border border-slate-300/70 bg-[#cbd5e1] text-[#334155]";
+    case "gold":
+      return "border border-amber-300/90 bg-[#fde68a] text-[#78350f]";
+  }
+}
+
+export const PILL_BASE =
+  "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold";
+
 export function leadStatusClass(status: LeadStatus): string {
-  if (status === "Qualified") return "bg-emerald-100 text-emerald-800";
-  if (status === "Potential") return "bg-sky-100 text-sky-800";
-  if (status === "Bad Fit") return "bg-rose-100 text-rose-800";
-  return "bg-[#3a3a3c] text-white/70";
+  if (status === "Qualified") return pillToneClass("emerald");
+  if (status === "Potential") return pillToneClass("sky");
+  if (status === "Bad Fit") return pillToneClass("rose");
+  return pillToneClass("slate");
 }
 
 export function oppChipClass(status: OppStatus): string {
-  if (status === "Demo Completed") return "bg-[#ffd60a] text-[#1c1c1e]";
-  if (status === "Demo Booked") return "bg-sky-100 text-sky-800";
-  if (status === "No Show") return "bg-rose-100 text-rose-700";
-  if (status === "Won") return "bg-emerald-100 text-emerald-800";
-  if (status === "Lost") return "bg-rose-100 text-rose-700";
-  return "bg-[#3a3a3c] text-white/70";
+  if (status === "Demo Completed") return pillToneClass("gold");
+  if (status === "Demo Booked") return pillToneClass("sky");
+  if (status === "No Show") return pillToneClass("rose");
+  if (status === "Won") return pillToneClass("emerald");
+  if (status === "Lost") return pillToneClass("rose");
+  return pillToneClass("slate");
 }
 
 export function OppChip({ status }: { status: OppStatus }) {
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium ${oppChipClass(status)}`}>{status}</span>;
+  return <span className={`${PILL_BASE} ${oppChipClass(status)}`}>{status}</span>;
 }
 
 export function useDismiss(open: boolean, onClose: () => void) {

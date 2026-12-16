@@ -16,7 +16,7 @@ import { useCrm } from "../state/CrmContext";
 import { CURRENT_USER } from "../data/seed";
 import { createSession } from "../lib/powerDialerStore";
 import { DEFAULT_DISPOSITION, DISPOSITIONS, type Disposition } from "../lib/dispositions";
-import { Menu, MenuItem, OppChip, PageHeader, leadStatusClass } from "./ui";
+import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
 type SortKey = "name" | "status" | "owner" | "source" | "last" | "opp" | "created" | "demo" | "channel" | "age";
 
@@ -50,7 +50,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
   // persisted state when the real disposition model lands.
   const [dispositions, setDispositions] = useState<Record<string, Disposition>>({});
 
-  const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [phoneMenu, setPhoneMenu] = useState(false);
 
@@ -83,14 +82,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   const list = getList(key, state, undefined, me);
-  const query = q.trim().toLowerCase();
-  const filtered = list.leads.filter((lead) => {
-    if (!query) return true;
-    const opp = primaryOpp(lead.id, state.opportunities);
-    return `${lead.name} ${lead.status} ${lead.owner} ${lead.source} ${opp?.status ?? ""}`.toLowerCase().includes(query);
-  });
-
-  const rows = [...filtered].sort((a, b) => {
+  const rows = [...list.leads].sort((a, b) => {
     if (isTodaysSets && sort.key === "demo") {
       const ao = todaysSetOpp(a.id, state.opportunities);
       const bo = todaysSetOpp(b.id, state.opportunities);
@@ -204,7 +196,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
     </button>
   );
 
-  const meta = query ? `${rows.length} of ${list.leads.length}` : String(list.leads.length);
+  const meta = String(list.leads.length);
 
   return (
     <div className="flex h-full flex-col bg-black">
@@ -217,17 +209,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
           </span>
         </div>
       )}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-2">
-        <div className="text-[12px] text-slate-500">
-          {selected.size > 0 ? `${selected.size} selected` : ""}
-        </div>
-        <input
-          value={q}
-          onChange={(event) => setQ(event.target.value)}
-          placeholder="Filter this list"
-          className="w-56 rounded-lg border border-white/10 bg-[#2c2c2e] px-3 py-1.5 text-[13px] outline-none focus:border-[#0a84ff]"
-        />
-      </div>
       <div className="thin-scroll min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-10 bg-[#1c1c1e] text-[11px] font-semibold uppercase tracking-wide text-white/45">
@@ -244,13 +225,13 @@ export function LeadList({ listKey }: { listKey?: string }) {
               </th>
               {isTodaysSets ? (
                 <>
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Status</th>
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Booking Type</th>
                   <Th label="Name" onClick={() => toggle("name")} />
                   <Th label="Time (EST)" onClick={() => toggle("demo")} />
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Booking Type</th>
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Closer</th>
                   <Th label="Source" onClick={() => toggle("source")} />
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Disposition</th>
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Post-Call Disposition</th>
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Status</th>
                   <th className="w-24 px-4 py-2" />
                 </>
               ) : (
@@ -366,7 +347,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
                         </td>
                       ) : (
                         <td className="px-4 py-2.5">
-                          <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${leadStatusClass(lead.status)}`}>{lead.status}</span>
+                          <span className={`${PILL_BASE} ${leadStatusClass(lead.status)}`}>{lead.status}</span>
                         </td>
                       )}
                       {!hideOwner && <td className="px-4 py-2.5 text-slate-700">{lead.owner}</td>}
@@ -442,22 +423,24 @@ function urgentRemainingMs(
 
 type TypeTone = "offer" | "resource" | "webinar" | "directBooking" | "paid" | "organic" | "callback";
 
+// Every lead-type pill routes through pillToneClass so it matches the
+// one pastel style used for status / booking pills across the app.
 function typeToneClass(tone: TypeTone): string {
   switch (tone) {
     case "offer":
-      return "border-amber-400/70 bg-amber-100 text-amber-900";
+      return pillToneClass("amber");
     case "resource":
-      return "border-emerald-400/70 bg-emerald-100 text-emerald-900";
+      return pillToneClass("emerald");
     case "webinar":
-      return "border-violet-400/70 bg-violet-100 text-violet-900";
+      return pillToneClass("violet");
     case "directBooking":
-      return "border-sky-400/70 bg-sky-100 text-sky-900";
+      return pillToneClass("sky");
     case "paid":
-      return "border-sky-400/70 bg-sky-100 text-sky-900";
+      return pillToneClass("sky");
     case "organic":
-      return "border-slate-400/60 bg-slate-100 text-slate-700";
+      return pillToneClass("slate");
     case "callback":
-      return "border-slate-400/60 bg-slate-200 text-slate-700";
+      return pillToneClass("slateStrong");
   }
 }
 
@@ -519,13 +502,7 @@ function urgentType(lead: Lead, state: ReturnType<typeof useCrm>["state"]): { la
 
 function UrgentTypePill({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
   const { label, tone } = urgentType(lead, state);
-  return (
-    <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${typeToneClass(tone)}`}
-    >
-      {label}
-    </span>
-  );
+  return <span className={`${PILL_BASE} ${typeToneClass(tone)}`}>{label}</span>;
 }
 
 function UrgentCountdown({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
@@ -644,28 +621,6 @@ function TodaysSetsRow({
   const direct = opp?.bookedVia === "direct";
   return (
     <>
-      <td className="px-4 py-2.5">
-        <span
-          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-            confirmed
-              ? "border border-emerald-400/70 bg-emerald-100 text-emerald-800"
-              : "border border-red-400/70 bg-red-100 text-red-800"
-          }`}
-        >
-          {confirmed ? "Confirmed" : "Unconfirmed"}
-        </span>
-      </td>
-      <td className="px-4 py-2.5">
-        <span
-          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-            direct
-              ? "border border-sky-400/70 bg-sky-100 text-sky-800"
-              : "border border-amber-400/70 bg-amber-100 text-amber-900"
-          }`}
-        >
-          {direct ? "Direct" : "Triage"}
-        </span>
-      </td>
       <td className="px-4 py-2.5 font-medium text-slate-900">
         <span className="flex items-center gap-2">
           <span>{lead.name}</span>
@@ -683,13 +638,18 @@ function TodaysSetsRow({
       <td className="px-4 py-2.5 tabular-nums text-slate-700">
         {opp ? formatEtTime(opp.demoAt) : "—"}
       </td>
+      <td className="px-4 py-2.5">
+        <span className={`${PILL_BASE} ${pillToneClass(direct ? "sky" : "amber")}`}>
+          {direct ? "Direct" : "Triage"}
+        </span>
+      </td>
       <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>
       <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
       <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
         <select
           value={disposition}
           onChange={(e) => onDispositionChange(e.target.value as Disposition)}
-          aria-label={`Disposition for ${lead.name}`}
+          aria-label={`Post-Call Disposition for ${lead.name}`}
           className={`cursor-pointer rounded-md border px-2 py-1 text-[12px] font-medium outline-none focus:border-sky-400 ${
             disposition === DEFAULT_DISPOSITION
               ? "border-slate-300 bg-slate-50 text-slate-600"
@@ -702,6 +662,11 @@ function TodaysSetsRow({
             </option>
           ))}
         </select>
+      </td>
+      <td className="px-4 py-2.5">
+        <span className={`${PILL_BASE} ${pillToneClass(confirmed ? "emerald" : "rose")}`}>
+          {confirmed ? "Confirmed" : "Unconfirmed"}
+        </span>
       </td>
       <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
         <button

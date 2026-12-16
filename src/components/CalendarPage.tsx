@@ -29,7 +29,7 @@ import {
   type EdgeKind,
   type EventType,
 } from "../lib/calendar";
-import { Avatar, OppChip, PageHeader, useDismiss } from "./ui";
+import { Avatar, OppChip, PageHeader, PILL_BASE, pillToneClass, useDismiss } from "./ui";
 
 type Tab = "mine" | "setter" | "closer" | "team" | "unbooked" | "calendly";
 
@@ -499,8 +499,8 @@ function UnbookedList({
                         <span className="font-semibold text-white">{ev.leadName ?? "Lead"}</span>
                       )}
                       {ev.oppStatus && <OppChip status={ev.oppStatus} />}
-                      <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] text-slate-300">direct booking</span>
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">unconfirmed</span>
+                      <span className={`${PILL_BASE} ${pillToneClass("sky")}`}>Direct</span>
+                      <span className={`${PILL_BASE} ${pillToneClass("rose")}`}>Unconfirmed</span>
                     </div>
                     <p className="text-[12px] text-slate-400">
                       {formatDayYear(ev.startISO)} · {formatTime(ev.startISO)} · closer {ev.closer ?? "—"}
