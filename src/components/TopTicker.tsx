@@ -403,7 +403,7 @@ function PeriodPanel({
   const tag = PERIOD_TAG[period.id];
   return (
     <div
-      className="relative flex min-w-0 flex-1 items-center gap-2.5 px-3.5"
+      className="relative flex min-w-0 flex-1 items-center gap-4 px-2.5"
       style={{
         borderLeft: hasLeftDivider ? "1px solid rgba(255,255,255,0.08)" : undefined,
         background: tag.tint,
@@ -412,8 +412,8 @@ function PeriodPanel({
       <span
         className="shrink-0 select-none whitespace-nowrap font-extrabold leading-none"
         style={{
-          fontSize: 16,
-          letterSpacing: "-0.01em",
+          fontSize: 22,
+          letterSpacing: "-0.02em",
           backgroundImage: `linear-gradient(135deg, ${tag.from} 0%, ${tag.to} 100%)`,
           WebkitBackgroundClip: "text",
           backgroundClip: "text",
@@ -424,7 +424,7 @@ function PeriodPanel({
       >
         {tag.text}
       </span>
-      <div className="grid min-w-0 flex-1 grid-cols-3 items-center gap-x-3">
+      <div className="grid min-w-0 flex-1 grid-cols-3 items-center gap-x-2">
         {period.cells.map((m) => (
           <MetricCell key={m.id} metric={m} flashing={flashes[m.id]} />
         ))}
@@ -459,72 +459,43 @@ function MetricCell({ metric, flashing }: { metric: MetricView; flashing: boolea
   );
 }
 
-type TrophyTier = "gold" | "silver" | "bronze" | "neutral";
+type MedalTier = "gold" | "silver" | "bronze";
 
-function trophyTier(rank: number): TrophyTier {
+function medalTier(rank: number): MedalTier {
   if (rank === 1) return "gold";
   if (rank === 2) return "silver";
-  if (rank === 3) return "bronze";
-  return "neutral";
+  // Ranks 3 and below (3, 4, 5) all use bronze, per spec.
+  return "bronze";
 }
 
-// Rounded-square trophy tile palettes. Each tile layers a top-left white
-// radial sheen over a diagonal metallic gradient for a premium feel.
-// `cup` is the colour of the trophy SVG, `text` is the rank number in the
-// bowl. Shadow set includes a 1px coloured ring, a 1px inner-top highlight
-// and a soft outer drop shadow in the same hue.
-const TROPHY_PALETTE: Record<
-  TrophyTier,
-  { tile: string; glow: string; text: string; cup: string }
-> = {
+// Low-key circular medal palettes. Each is a diagonal two-stop metallic
+// gradient with a 1px subtle ring and a 1px inset top highlight (no outer
+// glow). `number` is the bold dark same-hue rank number centred inside.
+const MEDAL_PALETTE: Record<MedalTier, { fill: string; ring: string; number: string }> = {
   gold: {
-    tile: [
-      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 55%)",
-      "linear-gradient(135deg, #FBBF24 0%, #F59E0B 55%, #EA580C 100%)",
-    ].join(", "),
-    glow: "0 0 0 1px rgba(180,83,9,0.55), inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 12px -4px rgba(234,88,12,0.6)",
-    text: "#7C2D12",
-    cup: "#FFFFFF",
+    fill: "linear-gradient(135deg, #FCD34D 0%, #D97706 100%)",
+    ring: "0 0 0 1px rgba(146,64,14,0.5), inset 0 1px 0 rgba(255,255,255,0.45)",
+    number: "#78350F",
   },
   silver: {
-    tile: [
-      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 55%)",
-      "linear-gradient(135deg, #CBD5E1 0%, #94A3B8 50%, #475569 100%)",
-    ].join(", "),
-    glow: "0 0 0 1px rgba(51,65,85,0.65), inset 0 1px 0 rgba(255,255,255,0.55), 0 4px 12px -4px rgba(71,85,105,0.5)",
-    text: "#0F172A",
-    // White cup on the darker silver tile so it reads as a silver trophy,
-    // and the dark slate rank number inside the bowl sits clearly on the
-    // white cup surface ("dark slate on silver", per spec).
-    cup: "#FFFFFF",
+    fill: "linear-gradient(135deg, #E5E7EB 0%, #9CA3AF 100%)",
+    ring: "0 0 0 1px rgba(71,85,105,0.5), inset 0 1px 0 rgba(255,255,255,0.55)",
+    number: "#1E293B",
   },
   bronze: {
-    tile: [
-      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 55%)",
-      "linear-gradient(135deg, #FDBA74 0%, #D97706 55%, #92400E 100%)",
-    ].join(", "),
-    glow: "0 0 0 1px rgba(120,53,15,0.6), inset 0 1px 0 rgba(255,255,255,0.4), 0 4px 12px -4px rgba(146,64,14,0.55)",
-    text: "#431407",
-    cup: "#FFFFFF",
-  },
-  neutral: {
-    tile: [
-      "radial-gradient(120% 90% at 18% 15%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0) 55%)",
-      "linear-gradient(135deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.06) 100%)",
-    ].join(", "),
-    glow: "0 0 0 1px rgba(255,255,255,0.2), inset 0 1px 0 rgba(255,255,255,0.3)",
-    text: "rgba(255,255,255,0.9)",
-    cup: "#FFFFFF",
+    fill: "linear-gradient(135deg, #F0B27A 0%, #B45309 100%)",
+    ring: "0 0 0 1px rgba(120,53,15,0.55), inset 0 1px 0 rgba(255,255,255,0.4)",
+    number: "#5A2A08",
   },
 };
 
 /**
- * Rank trophy badge at the far right of the bar. The tile is sized to the
- * toolbar height minus a 4px inset (2px top + 2px bottom) so the badge sits
- * comfortably inside the ticker pill. Metallic tile (gold / silver / bronze
- * / neutral) with a top-left radial sheen, holding an inline-SVG trophy cup
- * with the rank number in the bowl in bold same-hue text. Gentle hover
- * scale of 1.05 so the badge feels tappable.
+ * Rank medal at the far right of the bar: a low-key circular badge (~27px)
+ * vertically centred inside the ticker pill, with just the rank number in
+ * the middle in a bold dark same-hue colour. Replaces the old trophy tile.
+ * Ranks 1 / 2 / 3+ are gold / silver / bronze; a 1px inset white highlight
+ * on top gives a subtle metallic edge, with no outer glow. Keeps the
+ * existing "Rank #N of 5 (MTD cash)" tooltip and gentle hover scale.
  */
 function TrophyBadge({
   rank,
@@ -537,92 +508,33 @@ function TrophyBadge({
   me: string;
   flashing: boolean;
 }) {
-  const palette = TROPHY_PALETTE[trophyTier(rank)];
-  // 2-digit ranks are rare (team is 5) but keep a fallback. Bowl sits
-  // slightly above the tile's geometric centre; pb nudges the flex-centred
-  // number up into the bowl.
-  const numSize = rank < 10 ? 12 : 10;
+  const palette = MEDAL_PALETTE[medalTier(rank)];
   return (
     <div
-      className="flex shrink-0 items-center justify-center px-2"
+      className="flex shrink-0 items-center justify-center pl-2.5 pr-3"
       style={{ borderLeft: "1px solid rgba(255,255,255,0.08)" }}
       title={`Rank #${rank} of ${total} (MTD cash) · ${me}`}
     >
       <div
-        className={`relative flex aspect-square items-center justify-center rounded-[10px] transition-transform duration-200 hover:scale-[1.05] ${
+        className={`relative flex items-center justify-center rounded-full transition-transform duration-200 hover:scale-[1.05] ${
           flashing ? "scale-[1.05]" : ""
         }`}
         style={{
-          height: "calc(var(--toolbar-h, 44px) - 4px)",
-          background: palette.tile,
-          boxShadow: palette.glow,
+          height: 27,
+          width: 27,
+          background: palette.fill,
+          boxShadow: palette.ring,
         }}
         role="img"
         aria-label={`Rank ${rank} of ${total}`}
       >
-        <TrophySvg cupColor={palette.cup} />
         <span
-          className="pointer-events-none absolute inset-0 flex items-center justify-center font-extrabold leading-none tabular-nums"
-          style={{
-            paddingBottom: "22%",
-            fontSize: numSize,
-            color: palette.text,
-          }}
+          className="pointer-events-none select-none font-extrabold leading-none tabular-nums"
+          style={{ fontSize: 12.5, color: palette.number, letterSpacing: "-0.02em" }}
         >
           {rank}
         </span>
       </div>
     </div>
-  );
-}
-
-/**
- * Inline trophy cup SVG — white body with curved handles (laurel-style)
- * either side, a stem and a base. The rank number goes inside the bowl in
- * dark same-hue bold. Styled to match the reference tile Raff attached.
- */
-function TrophySvg({ cupColor }: { cupColor: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="78%"
-      height="78%"
-      fill="none"
-      aria-hidden
-      style={{ color: cupColor }}
-    >
-      {/* Left handle — soft curved laurel */}
-      <path
-        d="M7 6.5 C 3.5 6.5, 2.5 9, 3.5 11 C 4.3 12.6, 6 13, 7 13"
-        stroke="currentColor"
-        strokeWidth={1.4}
-        strokeLinecap="round"
-        fill="none"
-      />
-      {/* Right handle */}
-      <path
-        d="M17 6.5 C 20.5 6.5, 21.5 9, 20.5 11 C 19.7 12.6, 18 13, 17 13"
-        stroke="currentColor"
-        strokeWidth={1.4}
-        strokeLinecap="round"
-        fill="none"
-      />
-      {/* Cup body — flat top, U-curve bottom */}
-      <path
-        d="M6.4 4 L17.6 4 L17.6 10 C 17.6 14.2, 15 15.4, 12 15.4 C 9 15.4, 6.4 14.2, 6.4 10 Z"
-        fill="currentColor"
-      />
-      {/* Stem */}
-      <rect x={10.6} y={15.3} width={2.8} height={2.6} fill="currentColor" />
-      {/* Base */}
-      <rect
-        x={7.2}
-        y={17.7}
-        width={9.6}
-        height={2.3}
-        rx={1}
-        fill="currentColor"
-      />
-    </svg>
   );
 }
