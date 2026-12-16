@@ -168,7 +168,7 @@ export function LeadPage() {
             type="button"
             className={actionBtn}
             onClick={() => markNurture(lead.id)}
-            title="Tag as callback / nurture (30-min lock to you)"
+            title="Tag as callback / nurture (24-hr lock to you)"
           >
             <BookmarkPlus size={14} /> Nurture / Callback
           </button>
@@ -426,7 +426,7 @@ function LeadHeaderBlock({
             {activeLock && (
               <span
                 className={`${PILL_BASE} ${pillToneClass(activeLock.kind === "first-dial" ? "amber" : "emerald")} inline-flex items-center gap-1`}
-                title={activeLock.kind === "first-dial" ? "30-min first-dial exclusive" : "30-min nurture lock"}
+                title={activeLock.kind === "first-dial" ? "30-min first-dial exclusive" : "24-hr nurture lock"}
               >
                 <Lock size={11} />
                 {activeLock.by ?? "Setter"} · {formatCountdown(activeLock.msLeft)} left
@@ -488,6 +488,12 @@ function formatMoneyShort(n: number): string {
 
 function formatCountdown(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
+  if (total >= 3600) {
+    // 24-hr nurture window: 'Xh Ym' is readable, m:ss would be '1440:00'.
+    const h = Math.floor(total / 3600);
+    const m = Math.round((total - h * 3600) / 60);
+    return `${h}h ${m}m`;
+  }
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${m}:${String(s).padStart(2, "0")}`;

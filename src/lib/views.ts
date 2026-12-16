@@ -197,7 +197,7 @@ export const SMART_VIEWS: SmartView[] = [
     sortDir: "desc",
     match: (lead, _state, now, me) => {
       if (!lead.nurtureTaggedAt) return false;
-      // Mine: either I nurtured it, or the 30-min lock still points at me.
+      // Mine: either I nurtured it, or the 24-hr lock still points at me.
       const lockedToMe =
         lead.nurtureClaimedBy === me &&
         !!lead.nurtureClaimedUntil &&
@@ -216,7 +216,7 @@ export const SMART_VIEWS: SmartView[] = [
     sortDir: "asc",
     match: (lead, _state, now, me) => {
       if (!lead.nurtureTaggedAt) return false;
-      // Hide from Shared while someone else still holds the 30-min lock.
+      // Hide from Shared while someone else still holds the 24-hr lock.
       if (
         lead.nurtureClaimedBy &&
         lead.nurtureClaimedBy !== me &&
@@ -417,7 +417,7 @@ export const SMART_VIEWS: SmartView[] = [
 
 /**
  * Smart lists hidden from everyone except the nurture lock owner during the
- * 30-min hold. Keep My Callback / Nurture visible to the owner (and Shared
+ * 24-hr hold. Keep My Callback / Nurture visible to the owner (and Shared
  * Nurture takes its own lock check), but keep shared speed / working lists
  * clear so no two setters race onto the same lead.
  */

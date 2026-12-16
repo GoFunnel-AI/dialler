@@ -141,9 +141,9 @@ export interface Lead {
   firstDialUntil?: string;
   /** ISO timestamp when the first-dial auto SMS was sent. */
   firstDialSmsAt?: string;
-  /** Setter who tagged this lead for callback/nurture (holds a 30-min exclusive). */
+  /** Setter who tagged this lead for callback/nurture (holds a 24-hr exclusive). */
   nurtureClaimedBy?: string;
-  /** ISO timestamp when the nurture 30-min exclusive window ends. */
+  /** ISO timestamp when the nurture 24-hr exclusive window ends. */
   nurtureClaimedUntil?: string;
 }
 

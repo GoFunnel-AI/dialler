@@ -154,9 +154,11 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       return;
     }
     if (!canClaimNow(targetId)) {
+      const firstDial = !!targetLead.firstDialBy;
       const lockedTo = targetLead.firstDialBy ?? targetLead.nurtureClaimedBy ?? "another setter";
+      const window_ = firstDial ? "30 min" : "24 hr";
       setPhase("skipped");
-      setSkipReason(`Locked to ${lockedTo} · exclusive for 30 min`);
+      setSkipReason(`Locked to ${lockedTo} · exclusive for ${window_}`);
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
       return;
     }
@@ -666,6 +668,12 @@ function fmtDuration(totalSec: number): string {
 
 function fmtCountdown(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
+  if (total >= 3600) {
+    // 24-hr nurture window: 'Xh Ym' is readable, m:ss would be '1440:00'.
+    const h = Math.floor(total / 3600);
+    const m = Math.round((total - h * 3600) / 60);
+    return `${h}h ${m}m`;
+  }
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${m}:${String(s).padStart(2, "0")}`;

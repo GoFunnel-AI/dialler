@@ -25,11 +25,19 @@ export const DPL_TARGET_LOW = 2.5;
 export const DPL_TARGET_HIGH = 3.5;
 export const COMPANY_DOMAIN = "licenseandscale.com";
 /**
- * The 30-minute exclusive window for both first-dial fresh leads and
- * nurture/callback holds. After it elapses the lock expires and anyone can
- * claim the lead again.
+ * The 30-minute exclusive window for a brand-new lead on its first dial:
+ * when no-one picks up and the auto SMS fires, the lead is locked to the
+ * setter who dialed first for 30 minutes before anyone else can claim it.
  */
 export const EXCLUSIVE_HOLD_MS = 30 * 60 * 1000;
+
+/**
+ * The 24-hour exclusive window a setter gets when they tag a lead for
+ * callback / nurture. Longer than the first-dial lock because the setter is
+ * explicitly signing up to work the lead over the next day, not just
+ * handling an inbound burst.
+ */
+export const NURTURE_HOLD_MS = 24 * 60 * 60 * 1000;
 
 export interface SignInResult {
   ok: boolean;
@@ -66,7 +74,7 @@ interface CrmApi {
   needsReauth: boolean;
   clearReauth: () => void;
   logSummitSet: (setter: string, leadName?: string) => void;
-  /** One-click Nurture/Callback tag. Auto-fills setter=me, time=now, 30-min lock. */
+  /** One-click Nurture/Callback tag. Auto-fills setter=me, time=now, 24-hr lock. */
   markNurture: (leadId: string) => void;
   /** Explicit Picked Up from the dialer or lead bar. Counts as a pickup in Reports. */
   markPickup: (leadId: string) => string | undefined;
@@ -436,7 +444,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       if (!lead) return;
       const me = current.session.signedInAs ?? CURRENT_USER;
       const nowIso = new Date().toISOString();
-      const until = new Date(Date.now() + EXCLUSIVE_HOLD_MS).toISOString();
+      const until = new Date(Date.now() + NURTURE_HOLD_MS).toISOString();
       updateLead(leadId, {
         nurtureTaggedAt: nowIso,
         nurtureClaimedBy: me,
@@ -449,9 +457,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         kind: "note",
         at: nowIso,
         user: me,
-        body: `Tagged for callback / nurture — 30-min lock to ${me}.`,
+        body: `Tagged for callback / nurture: 24-hr lock to ${me}.`,
       });
-      flash("Tagged for callback · 30-min lock");
+      flash("Tagged for callback · 24-hr lock");
     },
     [addActivity, flash, updateLead],
   );
