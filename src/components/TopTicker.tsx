@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCrm } from "../state/CrmContext";
 import { partsET } from "../lib/format";
 import { CURRENT_USER, SETTERS } from "../data/seed";
@@ -13,13 +13,13 @@ const WEEKLY_SHOW_TARGET = 25;
 const MONTHLY_SHOW_TARGET = 100;
 
 const DAILY_BOOKING_TARGET = 15;
+const WEEKLY_BOOKING_TARGET = 75;
+const MONTHLY_BOOKING_TARGET = 330;
 const PBC_TARGET = 5_500;
 
-// Initial values are computed from the pro-rated target × a plausible
-// delta multiplier (−25% to +35% range). This keeps the demo deltas
-// realistic no matter what time of day the app boots — earlier, a
-// $14k hardcoded Cash Today against a pro-rated 7am target of ~$4k
-// read as "+99+%".
+// Initial values are computed from the pro-rated target × a plausible delta
+// multiplier (−25% to +35% range) so the demo deltas read sensibly at any
+// time of day.
 const INITIAL_DELTA = {
   cashToday: 0.96,
   cashWtd: 1.08,
@@ -27,7 +27,9 @@ const INITIAL_DELTA = {
   showedToday: 1.2,
   showedWtd: 0.92,
   showedMtd: 1.05,
-  pbc: 1.08,
+  bookedToday: 1.02,
+  bookedWtd: 0.97,
+  bookedMtd: 1.03,
 };
 
 type TickerId =
@@ -37,12 +39,25 @@ type TickerId =
   | "showedToday"
   | "showedWtd"
   | "showedMtd"
-  | "pbc"
+  | "pbcToday"
+  | "pbcWtd"
+  | "pbcMtd"
   | "rankToday";
 
+/**
+ * Raff's 4th-pass format spec: $51.2k, $241k, $868k, $1.2M.
+ * One decimal below 100k; no decimals at 100k or more; M with one decimal.
+ */
 function fmtMoney(n: number): string {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`;
-  if (n >= 1000) return `$${(n / 1000).toFixed(n >= 10_000 ? 1 : 2).replace(/\.0$/, "")}k`;
+  if (n >= 1_000_000) {
+    return `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (n >= 100_000) {
+    return `$${Math.round(n / 1000)}k`;
+  }
+  if (n >= 1000) {
+    return `$${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
   return `$${Math.round(n)}`;
 }
 function fmtMoneyFull(n: number): string {
@@ -79,15 +94,6 @@ function partsETWeekdayIdx(now: Date): number {
   return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
 }
 
-type TickerMode = "full" | "compact" | "today-only";
-
-interface AltValue {
-  label: string;
-  value: string;
-  actual: number;
-  target: number;
-}
-
 interface MetricView {
   id: TickerId;
   subLabel: string;
@@ -96,15 +102,12 @@ interface MetricView {
   actual?: number;
   target?: number;
   title: string;
-  primary?: boolean;
-  rank?: { current: number; total: number };
-  altValues?: AltValue[];
 }
 
-interface Cluster {
-  id: "cash" | "showed" | "pipeline";
+interface Period {
+  id: "tdy" | "wtd" | "mtd";
   label: string;
-  metrics: MetricView[];
+  cells: MetricView[]; // [Cash, Showed, $PBC]
 }
 
 export function TopTicker() {
@@ -130,7 +133,13 @@ export function TopTicker() {
     Math.max(5, Math.round(MONTHLY_SHOW_TARGET * monthElapsedPct(new Date()) * INITIAL_DELTA.showedMtd)),
   );
   const [bookedToday, setBookedToday] = useState(() =>
-    Math.max(1, Math.round(DAILY_BOOKING_TARGET * workdayElapsedPct(new Date()) * 1.02)),
+    Math.max(1, Math.round(DAILY_BOOKING_TARGET * workdayElapsedPct(new Date()) * INITIAL_DELTA.bookedToday)),
+  );
+  const [bookedWtd, setBookedWtd] = useState(() =>
+    Math.max(2, Math.round(WEEKLY_BOOKING_TARGET * weekElapsedPct(new Date()) * INITIAL_DELTA.bookedWtd)),
+  );
+  const [bookedMtd, setBookedMtd] = useState(() =>
+    Math.max(10, Math.round(MONTHLY_BOOKING_TARGET * monthElapsedPct(new Date()) * INITIAL_DELTA.bookedMtd)),
   );
   const [flashes, setFlashes] = useState<Record<TickerId, boolean>>({
     cashToday: false,
@@ -139,7 +148,9 @@ export function TopTicker() {
     showedToday: false,
     showedWtd: false,
     showedMtd: false,
-    pbc: false,
+    pbcToday: false,
+    pbcWtd: false,
+    pbcMtd: false,
     rankToday: false,
   });
 
@@ -164,7 +175,9 @@ export function TopTicker() {
       flash("cashToday");
       flash("cashWtd");
       flash("cashMtd");
-      flash("pbc");
+      flash("pbcToday");
+      flash("pbcWtd");
+      flash("pbcMtd");
     }, 38_000);
     return () => window.clearInterval(t);
   }, []);
@@ -180,7 +193,11 @@ export function TopTicker() {
     }, 42_000);
     const t2 = window.setInterval(() => {
       setBookedToday((v) => v + 1);
-      flash("pbc");
+      setBookedWtd((v) => v + 1);
+      setBookedMtd((v) => v + 1);
+      flash("pbcToday");
+      flash("pbcWtd");
+      flash("pbcMtd");
     }, 55_000);
     return () => {
       window.clearInterval(t1);
@@ -213,7 +230,9 @@ export function TopTicker() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myCount, rank]);
 
-  const pbc = bookedToday > 0 ? cashToday / bookedToday : 0;
+  const pbcToday = bookedToday > 0 ? cashToday / bookedToday : 0;
+  const pbcWtd = bookedWtd > 0 ? cashWtd / bookedWtd : 0;
+  const pbcMtd = bookedMtd > 0 ? cashMtd / bookedMtd : 0;
 
   const cashTargetDay = DAILY_CASH_TARGET * dayE;
   const cashTargetWeek = WEEKLY_CASH_TARGET * weekE;
@@ -222,270 +241,202 @@ export function TopTicker() {
   const showedTargetWeek = WEEKLY_SHOW_TARGET * weekE;
   const showedTargetMonth = MONTHLY_SHOW_TARGET * monthE;
 
-  const clusters: Cluster[] = [
+  const periods: Period[] = [
     {
-      id: "cash",
-      label: "Cash",
-      metrics: [
+      id: "tdy",
+      label: "TDY",
+      cells: [
         {
           id: "cashToday",
-          subLabel: "Today",
+          subLabel: "Cash",
           value: fmtMoney(cashToday),
           actual: cashToday,
           target: cashTargetDay,
-          title: `${fmtMoneyFull(cashToday)} vs pro-rated daily target ${fmtMoneyFull(cashTargetDay)} (of ${fmtMoneyFull(DAILY_CASH_TARGET)} for the full workday).`,
-          primary: true,
-          altValues: [
-            { label: "WTD", value: fmtMoney(cashWtd), actual: cashWtd, target: cashTargetWeek },
-            { label: "MTD", value: fmtMoney(cashMtd), actual: cashMtd, target: cashTargetMonth },
-          ],
+          title: `${fmtMoneyFull(cashToday)} cash today vs pro-rated ${fmtMoneyFull(cashTargetDay)} (of ${fmtMoneyFull(DAILY_CASH_TARGET)} for the full workday).`,
         },
-        {
-          id: "cashWtd",
-          subLabel: "WTD",
-          value: fmtMoney(cashWtd),
-          actual: cashWtd,
-          target: cashTargetWeek,
-          title: `${fmtMoneyFull(cashWtd)} vs pro-rated WTD target ${fmtMoneyFull(cashTargetWeek)} (of ${fmtMoneyFull(WEEKLY_CASH_TARGET)} for the full week).`,
-        },
-        {
-          id: "cashMtd",
-          subLabel: "MTD",
-          value: fmtMoney(cashMtd),
-          actual: cashMtd,
-          target: cashTargetMonth,
-          title: `${fmtMoneyFull(cashMtd)} vs pro-rated MTD target ${fmtMoneyFull(cashTargetMonth)} (of ${fmtMoneyFull(MONTHLY_CASH_TARGET)} for the full month).`,
-        },
-      ],
-    },
-    {
-      id: "showed",
-      label: "Showed",
-      metrics: [
         {
           id: "showedToday",
-          subLabel: "Today",
+          subLabel: "Showed",
           value: fmtCount(showedToday),
           actual: showedToday,
           target: showedTargetDay,
           title: `${showedToday} shows today vs pro-rated ${Math.round(showedTargetDay)} (of ${DAILY_SHOW_TARGET} for the full workday).`,
-          primary: true,
-          altValues: [
-            { label: "WTD", value: fmtCount(showedWtd), actual: showedWtd, target: showedTargetWeek },
-            { label: "MTD", value: fmtCount(showedMtd), actual: showedMtd, target: showedTargetMonth },
-          ],
+        },
+        {
+          id: "pbcToday",
+          subLabel: "$PBC",
+          value: fmtMoney(pbcToday),
+          actual: pbcToday,
+          target: PBC_TARGET,
+          title: `Cash per booked call today: ${fmtMoneyFull(pbcToday)} = ${fmtMoneyFull(cashToday)} cash ÷ ${bookedToday} booked calls. Target ${fmtMoneyFull(PBC_TARGET)}/call.`,
+        },
+      ],
+    },
+    {
+      id: "wtd",
+      label: "WTD",
+      cells: [
+        {
+          id: "cashWtd",
+          subLabel: "Cash",
+          value: fmtMoney(cashWtd),
+          actual: cashWtd,
+          target: cashTargetWeek,
+          title: `${fmtMoneyFull(cashWtd)} cash WTD vs pro-rated ${fmtMoneyFull(cashTargetWeek)} (of ${fmtMoneyFull(WEEKLY_CASH_TARGET)} for the full week).`,
         },
         {
           id: "showedWtd",
-          subLabel: "WTD",
+          subLabel: "Showed",
           value: fmtCount(showedWtd),
           actual: showedWtd,
           target: showedTargetWeek,
           title: `${showedWtd} shows WTD vs pro-rated ${Math.round(showedTargetWeek)} (of ${WEEKLY_SHOW_TARGET} for the full week).`,
         },
         {
+          id: "pbcWtd",
+          subLabel: "$PBC",
+          value: fmtMoney(pbcWtd),
+          actual: pbcWtd,
+          target: PBC_TARGET,
+          title: `Cash per booked call WTD: ${fmtMoneyFull(pbcWtd)} = ${fmtMoneyFull(cashWtd)} cash ÷ ${bookedWtd} booked calls. Target ${fmtMoneyFull(PBC_TARGET)}/call.`,
+        },
+      ],
+    },
+    {
+      id: "mtd",
+      label: "MTD",
+      cells: [
+        {
+          id: "cashMtd",
+          subLabel: "Cash",
+          value: fmtMoney(cashMtd),
+          actual: cashMtd,
+          target: cashTargetMonth,
+          title: `${fmtMoneyFull(cashMtd)} cash MTD vs pro-rated ${fmtMoneyFull(cashTargetMonth)} (of ${fmtMoneyFull(MONTHLY_CASH_TARGET)} for the full month).`,
+        },
+        {
           id: "showedMtd",
-          subLabel: "MTD",
+          subLabel: "Showed",
           value: fmtCount(showedMtd),
           actual: showedMtd,
           target: showedTargetMonth,
           title: `${showedMtd} shows MTD vs pro-rated ${Math.round(showedTargetMonth)} (of ${MONTHLY_SHOW_TARGET} for the full month).`,
         },
-      ],
-    },
-    {
-      id: "pipeline",
-      label: "Pipeline",
-      metrics: [
         {
-          id: "pbc",
+          id: "pbcMtd",
           subLabel: "$PBC",
-          value: fmtMoney(pbc),
-          actual: pbc,
+          value: fmtMoney(pbcMtd),
+          actual: pbcMtd,
           target: PBC_TARGET,
-          title: `Cash per booked call today: ${fmtMoneyFull(pbc)} = ${fmtMoneyFull(cashToday)} cash ÷ ${bookedToday} booked calls. Target ${fmtMoneyFull(PBC_TARGET)}/call.`,
-          primary: true,
-        },
-        {
-          id: "rankToday",
-          subLabel: "Rank",
-          value: `#${rank} of ${totalSetters}`,
-          title: `${me} · #${rank} of ${totalSetters} on today's leaderboard.`,
-          primary: true,
-          rank: { current: rank, total: totalSetters },
+          title: `Cash per booked call MTD: ${fmtMoneyFull(pbcMtd)} = ${fmtMoneyFull(cashMtd)} cash ÷ ${bookedMtd} booked calls. Target ${fmtMoneyFull(PBC_TARGET)}/call.`,
         },
       ],
     },
   ];
 
+  // Container-based collapse per the 4th-pass spec: show all three period
+  // panels when the ticker has at least ~740px (the width at which no
+  // value inside any cell wraps or collides with the next column at 17px
+  // semibold); otherwise show only the TDY panel. Rank always sits at the
+  // far right, inside the same bar, with its own left divider.
   const outerRef = useRef<HTMLDivElement | null>(null);
-  const fullMeasureRef = useRef<HTMLDivElement | null>(null);
-  const compactMeasureRef = useRef<HTMLDivElement | null>(null);
-  const [mode, setMode] = useState<TickerMode>("full");
-
-  useEffect(() => {
-    const outer = outerRef.current;
-    const fullRef = fullMeasureRef.current;
-    const compactRef = compactMeasureRef.current;
-    if (!outer || !fullRef || !compactRef) return;
-    const check = () => {
-      const available = outer.clientWidth;
-      const fullW = fullRef.scrollWidth;
-      const compactW = compactRef.scrollWidth;
-      if (fullW <= available) setMode("full");
-      else if (compactW <= available) setMode("compact");
-      else setMode("today-only");
-    };
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(outer);
-    ro.observe(fullRef);
-    ro.observe(compactRef);
-    return () => ro.disconnect();
-  }, [clusters]);
+  const wide = useContainerWideEnough(outerRef, 740);
+  const visiblePeriods = wide ? periods : periods.filter((p) => p.id === "tdy");
 
   return (
     <div
       ref={outerRef}
       aria-label="Team performance ticker (example data)"
-      className="relative flex min-w-0 flex-1 items-stretch"
+      className="relative flex h-[68px] min-w-0 flex-1 items-stretch overflow-hidden rounded-2xl border border-white/10 bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
     >
-      {/* Off-flow measurers mirror the full and compact layouts so we can
-          pick the widest variant that actually fits. */}
-      <div aria-hidden className="pointer-events-none invisible">
-        <div className="absolute left-0 top-0 whitespace-nowrap">
-          <TickerBar ref={fullMeasureRef} clusters={clusters} mode="full" flashes={NO_FLASHES} />
-        </div>
-        <div className="absolute left-0 top-0 whitespace-nowrap">
-          <TickerBar ref={compactMeasureRef} clusters={clusters} mode="compact" flashes={NO_FLASHES} />
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-1 items-stretch overflow-visible">
-        <TickerBar clusters={clusters} mode={mode} flashes={flashes} />
+      {visiblePeriods.map((p, i) => (
+        <PeriodPanel
+          key={p.id}
+          period={p}
+          flashes={flashes}
+          hasLeftDivider={i > 0}
+        />
+      ))}
+      <RankBadge rank={rank} total={totalSetters} me={me} flashing={flashes.rankToday} />
+    </div>
+  );
+}
+
+function useContainerWideEnough(
+  ref: React.RefObject<HTMLDivElement | null>,
+  min: number,
+): boolean {
+  const [ok, setOk] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const check = () => setOk(el.clientWidth >= min);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, min]);
+  return ok;
+}
+
+/**
+ * One of the three equal period panels in the 4th-pass ticker. Vertical
+ * stack: TDY / WTD / MTD title at top-left, then an equal 3-column grid of
+ * Cash / Showed / $PBC cells below. Values share baselines across every
+ * cell + every panel because each cell uses the same vertical rows:
+ * label (10px) → value (17px) → delta pill (16px reserved).
+ */
+function PeriodPanel({
+  period,
+  flashes,
+  hasLeftDivider,
+}: {
+  period: Period;
+  flashes: Record<TickerId, boolean>;
+  hasLeftDivider: boolean;
+}) {
+  return (
+    <div
+      className="flex min-w-0 flex-1 flex-col justify-center px-4 py-1"
+      style={hasLeftDivider ? { borderLeft: "1px solid rgba(255,255,255,0.08)" } : undefined}
+    >
+      <span
+        className="truncate text-[11px] font-medium leading-none text-white/55"
+        style={{ letterSpacing: "0.02em" }}
+      >
+        {period.label}
+      </span>
+      <div
+        className="mt-1 grid min-w-0 grid-cols-3 items-start gap-x-4"
+      >
+        {period.cells.map((m) => (
+          <MetricCell key={m.id} metric={m} flashing={flashes[m.id]} />
+        ))}
       </div>
     </div>
   );
 }
 
-const NO_FLASHES: Record<TickerId, boolean> = {
-  cashToday: false,
-  cashWtd: false,
-  cashMtd: false,
-  showedToday: false,
-  showedWtd: false,
-  showedMtd: false,
-  pbc: false,
-  rankToday: false,
-};
-
-// Fixed per-cell widths so every metric column reads the same across sections.
-// Rank fits a medal + '#N of M' on one line, so it needs a touch more room.
-// Sized so full mode fits a single row at 1280px with 320px search and the
-// 248px sidebar, per Raff's 3rd-pass spec.
-const CELL_WIDTH = 70;
-const RANK_WIDTH = 82;
-
 /**
- * Raff's 3rd-pass ticker spec (Dec 2026).
- *
- * ONE continuous slim glass bar, ~52px tall. Three sections (Cash / Showed /
- * Pipeline) separated by 1px vertical dividers (rgba white 0.08), not boxes.
- * Each section opens with its label in Title Case ('Cash'), muted, 12px
- * medium, vertically centred inline. Metric cells all share a fixed width
- * so the three sections visually align, with no dead space on the right.
+ * One metric cell inside a period panel. Three vertical rows so values
+ * line up on the same baseline across every cell:
+ *   1. sub-label (10px muted) — Cash / Showed / $PBC
+ *   2. value (17px semibold tabular white)
+ *   3. delta pill (emerald / rose 12% fill, 10px). 16px reserved height
+ *      even when there is no delta so the row stays aligned.
  */
-const TickerBar = forwardRef<
-  HTMLDivElement,
-  { clusters: Cluster[]; mode: TickerMode; flashes: Record<TickerId, boolean> }
->(function TickerBar({ clusters, mode, flashes }, ref) {
+function MetricCell({ metric, flashing }: { metric: MetricView; flashing: boolean }) {
   return (
-    <div
-      ref={ref}
-      className="flex h-[52px] min-w-0 flex-1 items-stretch rounded-full border border-white/10 bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-    >
-      {clusters.map((cluster, i) => (
-        <div
-          key={cluster.id}
-          className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2"
-          style={
-            i > 0
-              ? { borderLeft: "1px solid rgba(255,255,255,0.08)" }
-              : undefined
-          }
-        >
-          {cluster.metrics
-            .filter((m) => (mode === "today-only" ? m.primary : true))
-            .map((m, j) => (
-              <MetricCell
-                key={m.id}
-                metric={m}
-                flashing={flashes[m.id]}
-                sectionLabel={j === 0 ? cluster.label : undefined}
-              />
-            ))}
-        </div>
-      ))}
-    </div>
-  );
-});
-
-function MetricCell({
-  metric,
-  flashing,
-  sectionLabel,
-}: {
-  metric: MetricView;
-  flashing: boolean;
-  sectionLabel?: string;
-}) {
-  // Each cell is fixed-width (same for every metric across the bar). The
-  // first cell in each section prefixes its column label with the section
-  // name ('Cash Today', 'Shows Today', '$PBC') so the user can read the
-  // bar without a separate inline section heading.
-  const label = sectionLabel
-    ? metric.rank
-      ? sectionLabel
-      : metric.subLabel === "$PBC"
-        ? metric.subLabel
-        : `${sectionLabel} ${metric.subLabel}`
-    : metric.subLabel;
-
-  // Rank cell: fixed width, one line, medal dot + '#2 of 5'.
-  if (metric.rank) {
-    return (
-      <div
-        className="flex shrink-0 flex-col items-start leading-tight"
-        style={{ width: RANK_WIDTH }}
-        title={metric.title}
+    <div className="flex min-w-0 flex-col items-start leading-none" title={metric.title}>
+      <span
+        className="truncate text-[10px] font-medium text-white/45"
+        style={{ letterSpacing: "0.02em" }}
       >
-        <span className="text-[10px] font-medium tracking-[0.02em] text-white/50">
-          Rank
-        </span>
-        <div className="mt-[2px] flex items-center gap-1">
-          <RankDot rank={metric.rank.current} />
-          <span className="text-[13.5px] font-semibold tabular-nums leading-none text-white">
-            #{metric.rank.current}
-          </span>
-          <span className="text-[10.5px] tabular-nums leading-none text-white/50">
-            of {metric.rank.total}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className="flex shrink-0 flex-col items-start leading-tight"
-      style={{ width: CELL_WIDTH }}
-      title={metric.title}
-    >
-      <span className="truncate text-[10px] font-medium tracking-[0.02em] text-white/50">
-        {label}
+        {metric.subLabel}
       </span>
-      <div className="mt-[2px] flex items-baseline gap-1.5">
+      <div className="mt-0.5 whitespace-nowrap">
         <span
-          className={`text-[15.5px] font-semibold leading-none tabular-nums transition-colors duration-500 ${
+          className={`text-[17px] font-semibold leading-none tabular-nums transition-colors duration-500 ${
             flashing
               ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
               : "text-white"
@@ -493,9 +444,11 @@ function MetricCell({
         >
           {metric.value}
         </span>
-        {typeof metric.actual === "number" && typeof metric.target === "number" && (
-          <DeltaText actual={metric.actual} target={metric.target} />
-        )}
+      </div>
+      <div className="mt-0.5 h-[14px]">
+        {typeof metric.actual === "number" && typeof metric.target === "number" ? (
+          <DeltaPill actual={metric.actual} target={metric.target} />
+        ) : null}
       </div>
     </div>
   );
@@ -509,22 +462,78 @@ function deltaPct(actual: number, target: number): number | null {
   return pct;
 }
 
-function DeltaText({ actual, target }: { actual: number; target: number }) {
+/**
+ * Pastel delta pill — emerald 12% fill + emerald-300 text when ahead, rose
+ * 12% + rose-300 when behind. Rounded-full, 10px semibold, 2px / 6px
+ * padding, cap 999+% both directions.
+ */
+function DeltaPill({ actual, target }: { actual: number; target: number }) {
   const pct = deltaPct(actual, target);
   if (pct == null) return null;
   const up = pct >= 0;
   const abs = Math.abs(pct);
   const display = abs > 999 ? "999+" : String(abs);
-  // Inline-with-value delta: arrow + '11%', 11px semibold, saturated green / red.
   return (
     <span
-      className="inline-flex items-baseline gap-[1px] text-[11px] font-semibold leading-none tabular-nums"
-      style={{ color: up ? "#4ADE80" : "#F87171" }}
+      className={`inline-flex items-center gap-[2px] whitespace-nowrap rounded-full px-[6px] py-[2px] text-[10px] font-semibold leading-none tabular-nums ${
+        up
+          ? "bg-emerald-500/12 text-emerald-300"
+          : "bg-rose-500/12 text-rose-300"
+      }`}
       aria-label={`${up ? "ahead of" : "behind"} pace by ${abs}%`}
     >
-      <span aria-hidden className="leading-none">{up ? "↑" : "↓"}</span>
+      <span aria-hidden className="leading-none">{up ? "▲" : "▼"}</span>
       {display}%
     </span>
+  );
+}
+
+/**
+ * Compact Rank badge pinned to the far right of the bar, outside the three
+ * period panels. Vertical stack: tiny 'Rank' label on top, medal + '#N'
+ * + 'of M' muted on the baseline below. No delta pill — Rank doesn't have
+ * a pro-rated target.
+ */
+function RankBadge({
+  rank,
+  total,
+  me,
+  flashing,
+}: {
+  rank: number;
+  total: number;
+  me: string;
+  flashing: boolean;
+}) {
+  return (
+    <div
+      className="flex shrink-0 flex-col justify-center whitespace-nowrap px-4 py-1"
+      style={{ borderLeft: "1px solid rgba(255,255,255,0.08)" }}
+      title={`${me} · #${rank} of ${total} on today's leaderboard.`}
+    >
+      <span
+        className="truncate text-[11px] font-medium leading-none text-white/55"
+        style={{ letterSpacing: "0.02em" }}
+      >
+        Rank
+      </span>
+      <div
+        className={`mt-1 flex items-center gap-1.5 transition-colors duration-500 ${
+          flashing ? "drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]" : ""
+        }`}
+      >
+        <RankDot rank={rank} />
+        <span className="text-[17px] font-semibold leading-none tabular-nums text-white">
+          #{rank}
+        </span>
+        <span className="text-[11px] leading-none tabular-nums text-white/55">
+          of {total}
+        </span>
+      </div>
+      {/* Reserve the same row the metric cells use for their delta pill so
+          Rank's value sits on the same baseline as every other value. */}
+      <div className="mt-0.5 h-[14px]" aria-hidden />
+    </div>
   );
 }
 
@@ -560,10 +569,6 @@ const DOT_PALETTE: Record<MedalTier, { fill: string; border: string; text: strin
   },
 };
 
-/**
- * Small 18px gradient circle with the rank number inside. Replaces the
- * ribbon-medal svg Raff called out as "clunky" in the 3rd-pass spec.
- */
 function RankDot({ rank }: { rank: number }) {
   const p = DOT_PALETTE[medalTier(rank)];
   return (
