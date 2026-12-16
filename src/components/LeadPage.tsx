@@ -1,12 +1,16 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Activity,
   AlignLeft,
+  BookmarkPlus,
   Calendar,
+  CalendarPlus,
   ChevronDown,
   ChevronUp,
+  Clock,
   Ellipsis,
+  Lock,
   Link2,
   Mail,
   MapPin,
@@ -18,29 +22,38 @@ import {
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { formatMoney, formatRowWhen, formatTime, firstName } from "../lib/format";
 import { getList } from "../lib/views";
+import { localTimeString, tzForPhone } from "../lib/leadTz";
+import { sourceLabel } from "../lib/labels";
 import { LEAD_STATUSES, LOST_REASONS, OPP_STATUSES, SERVICES, SOURCES, type OppStatus } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
-import { Avatar, EditableSelect, EditableText, Menu, MenuItem, OppChip, actionBtn, leadStatusClass } from "./ui";
+import { BookPanel } from "./BookPanel";
+import { Avatar, EditableSelect, EditableText, Menu, MenuItem, OppChip, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
 
 export function LeadPage() {
   const { leadId = "" } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const listKey = params.get("list") || "leads";
-  const { state, setStatus, updateLead, updateOpportunity, addActivity, completeTask, addFile, flash } = useCrm();
+  const { state, setStatus, updateLead, updateOpportunity, addActivity, completeTask, addFile, flash, markNurture } = useCrm();
   const lead = state.leads.find((item) => item.id === leadId);
   const [panel, setPanel] = useState<"details" | "files">("details");
   const [composer, setComposer] = useState<ComposerMode | null>(null);
+  const [showBook, setShowBook] = useState(false);
   const [noteOppId, setNoteOppId] = useState<string | null>(null);
   const [summary, setSummary] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
-  const [contactsOpen, setContactsOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [fileName, setFileName] = useState("");
+  // Refresh every 15s so the local-time line ticks forward.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((v) => (v + 1) % 1000), 15_000);
+    return () => window.clearInterval(t);
+  }, []);
 
   if (!lead) {
     return (
@@ -112,53 +125,46 @@ export function LeadPage() {
           </button>
         </div>
       </div>
+      <LeadHeaderBlock
+        lead={lead}
+        primaryContact={contacts[0]}
+        extraContacts={contacts.slice(1)}
+        sourceBlock={lead.optInResource}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <Avatar name={lead.name} size={42} rounded="lg" />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-[20px] font-semibold tracking-tight text-slate-900">{lead.name}</h1>
-              <Menu
-                open={statusOpen}
-                onClose={() => setStatusOpen(false)}
-                menu={LEAD_STATUSES.map((status) => (
-                  <MenuItem key={status} onClick={() => { setStatus(lead.id, status); setStatusOpen(false); }}>
-                    {status}
-                  </MenuItem>
-                ))}
-              >
-                <button type="button" onClick={() => setStatusOpen((v) => !v)} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-medium ${leadStatusClass(lead.status)}`}>
-                  {lead.status}
-                  <ChevronDown size={14} />
-                </button>
-              </Menu>
-              <Menu
-                open={contactsOpen}
-                onClose={() => setContactsOpen(false)}
-                menu={
-                  contacts.length === 0 ? (
-                    <p className="px-3 py-2 text-slate-500">No contacts</p>
-                  ) : (
-                    contacts.map((contact) => (
-                      <div key={contact.id} className="px-3 py-2">
-                        <div className="font-medium text-slate-900">{contact.name}</div>
-                        <div className="text-[12px] text-slate-500">{contact.title}</div>
-                        <div className="text-[12px] text-slate-600">{contact.email}</div>
-                        <div className="text-[12px] text-slate-600">{contact.phone || "No phone"}</div>
-                      </div>
-                    ))
-                  )
-                }
-              >
-                <button type="button" onClick={() => setContactsOpen((v) => !v)} className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#2c2c2e] px-2 py-0.5 text-[13px] text-white/80">
-                  {contacts.length}
-                  <ChevronDown size={14} />
-                </button>
-              </Menu>
-            </div>
-          </div>
+          <Menu
+            open={statusOpen}
+            onClose={() => setStatusOpen(false)}
+            menu={LEAD_STATUSES.map((status) => (
+              <MenuItem key={status} onClick={() => { setStatus(lead.id, status); setStatusOpen(false); }}>
+                {status}
+              </MenuItem>
+            ))}
+          >
+            <button type="button" onClick={() => setStatusOpen((v) => !v)} className={`${PILL_BASE} ${leadStatusClass(lead.status)} inline-flex items-center gap-1`}>
+              {lead.status}
+              <ChevronDown size={14} />
+            </button>
+          </Menu>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={actionBtn}
+            onClick={() => setShowBook(true)}
+            title="Book a call on Calendly"
+          >
+            <CalendarPlus size={14} /> Book
+          </button>
+          <button
+            type="button"
+            className={actionBtn}
+            onClick={() => markNurture(lead.id)}
+            title="Tag as callback / nurture (30-min lock to you)"
+          >
+            <BookmarkPlus size={14} /> Nurture / Callback
+          </button>
           <button type="button" className={actionBtn} onClick={() => openComposer("meeting")}>
             <Calendar size={14} /> Meeting
           </button>
@@ -410,8 +416,128 @@ export function LeadPage() {
         </section>
       </div>
       {composer && <Composer lead={lead} mode={composer} noteOppId={noteOppId} onClose={() => setComposer(null)} />}
+      {showBook && <BookPanel lead={lead} contact={contacts[0]} onClose={() => setShowBook(false)} />}
     </div>
   );
+}
+
+function LeadHeaderBlock({
+  lead,
+  primaryContact,
+  extraContacts,
+}: {
+  lead: NonNullable<ReturnType<typeof useCrm>["state"]["leads"][number]>;
+  primaryContact?: NonNullable<ReturnType<typeof useCrm>["state"]["contacts"][number]>;
+  extraContacts: ReturnType<typeof useCrm>["state"]["contacts"];
+  sourceBlock?: string;
+}) {
+  const label = sourceLabel(lead);
+  const tz = tzForPhone(primaryContact?.phone);
+  const localTime = localTimeString(tz, new Date());
+  const resource = lead.optInResource;
+  const firstDialLock = lead.firstDialUntil ? Math.max(0, new Date(lead.firstDialUntil).getTime() - Date.now()) : 0;
+  const nurtureLock = lead.nurtureClaimedUntil ? Math.max(0, new Date(lead.nurtureClaimedUntil).getTime() - Date.now()) : 0;
+  const activeLock =
+    firstDialLock > 0
+      ? { kind: "first-dial" as const, by: lead.firstDialBy, msLeft: firstDialLock }
+      : nurtureLock > 0
+        ? { kind: "nurture" as const, by: lead.nurtureClaimedBy, msLeft: nurtureLock }
+        : null;
+  return (
+    <div className="border-b border-white/10 bg-[#141416] px-4 pt-4 pb-3">
+      <div className="flex items-start gap-3">
+        <Avatar name={lead.name} size={48} rounded="lg" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-[20px] font-semibold tracking-tight text-white">{lead.name}</h1>
+            <span className={`${PILL_BASE} ${pillToneClass(label === "Resource Opt-In" || label === "DM Setter Lead" ? "emerald" : label === "Webinar Opt-In" || label === "Organic (Instagram)" ? "violet" : label === "Referral" ? "slateStrong" : label === "Organic (YouTube)" ? "rose" : "sky")}`}>
+              {label}
+            </span>
+            {activeLock && (
+              <span
+                className={`${PILL_BASE} ${pillToneClass(activeLock.kind === "first-dial" ? "amber" : "emerald")} inline-flex items-center gap-1`}
+                title={activeLock.kind === "first-dial" ? "30-min first-dial exclusive" : "30-min nurture lock"}
+              >
+                <Lock size={11} />
+                {activeLock.by ?? "Setter"} · {formatCountdown(activeLock.msLeft)} left
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-[13px] font-medium text-slate-200">
+            <span className="text-slate-500">
+              {label === "Resource Opt-In"
+                ? "Resource Opt-In"
+                : label === "Webinar Opt-In"
+                  ? "Webinar Opt-In"
+                  : label === "DM Setter Lead"
+                    ? "DM Setter Lead"
+                    : "Source"}
+              {": "}
+            </span>
+            <span className="text-white">{resource ?? label}</span>
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+            <span className="inline-flex items-center gap-1.5 text-slate-200">
+              <Phone size={13} className="text-sky-300" />
+              {primaryContact?.phone || "No phone on file"}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-200">
+              <Mail size={13} className="text-emerald-300" />
+              {primaryContact?.email || "No email on file"}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-200">
+              <Clock size={13} className="text-amber-300" />
+              Time Zone {tzFullLabel(tz)} · <span className="font-semibold tabular-nums">{localTime}</span>
+            </span>
+          </div>
+          {(lead.optInFields?.length || extraContacts.length > 0) && (
+            <details className="mt-2 text-[12px] text-slate-400">
+              <summary className="cursor-pointer select-none hover:text-slate-200">
+                Opt-in form fields {lead.optInFields?.length ? `· ${lead.optInFields.length}` : ""}
+                {extraContacts.length ? ` · +${extraContacts.length} contact${extraContacts.length === 1 ? "" : "s"}` : ""}
+              </summary>
+              <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1">
+                {lead.optInFields?.map((field) => (
+                  <div key={field.label} className="flex min-w-0 gap-2">
+                    <span className="text-slate-500">{field.label}:</span>
+                    <span className="truncate text-slate-200">{field.value}</span>
+                  </div>
+                ))}
+                {extraContacts.map((c) => (
+                  <div key={c.id} className="flex min-w-0 gap-2">
+                    <span className="text-slate-500">{c.title || "Contact"}:</span>
+                    <span className="truncate text-slate-200">
+                      {c.name} · {c.email} {c.phone ? `· ${c.phone}` : ""}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function tzFullLabel(tz: ReturnType<typeof tzForPhone>): string {
+  switch (tz) {
+    case "America/New_York":
+      return "Eastern";
+    case "America/Chicago":
+      return "Central";
+    case "America/Denver":
+      return "Mountain";
+    case "America/Los_Angeles":
+      return "Pacific";
+  }
 }
 
 function Section({

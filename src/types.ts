@@ -12,17 +12,59 @@ export const OPP_STATUSES = [
 ] as const;
 export type OppStatus = (typeof OPP_STATUSES)[number];
 
+/**
+ * Booking types from Raff's Dec 2026 setter feedback. "Triage" is a booking
+ * the setter dialed and confirmed first; "Direct" is a landing-page booking
+ * with no setter; "Outbound" is a cold outbound call; "DM Setter" is a lead
+ * handed over from DM conversations.
+ */
+export const BOOKING_TYPES = ["Direct", "Triage", "Outbound", "DM Setter"] as const;
+export type BookingType = (typeof BOOKING_TYPES)[number];
+
+export const SET_CONFIRMATION_STATUSES = [
+  "Confirmed",
+  "Unconfirmed",
+  "WhatsApp",
+  "Reschedule Requested",
+] as const;
+export type SetConfirmationStatus = (typeof SET_CONFIRMATION_STATUSES)[number];
+
 export const PROGRAMS = ["Launch & Land", "License & Scale", "BizOps Install", "7FRT Lifetime"] as const;
 export type ProgramName = (typeof PROGRAMS)[number];
 
 export const RGA_CALL_TYPES = ["Implementation", "Upsell", "Referral check-in"] as const;
 export type RgaCallType = (typeof RGA_CALL_TYPES)[number];
 
-export const SOURCES = ["facebook", "instagram", "organic", "youtube", "referral"] as const;
+export const SOURCES = [
+  "facebook",
+  "instagram",
+  "organic",
+  "youtube",
+  "referral",
+  "linkedin",
+  "twitter",
+  "dmSetter",
+] as const;
 export type Source = (typeof SOURCES)[number];
 
-export const FUNNEL_TYPES = ["offer", "resource", "webinar"] as const;
+export const FUNNEL_TYPES = ["offer", "resource", "webinar", "dmSetter"] as const;
 export type FunnelType = (typeof FUNNEL_TYPES)[number];
+
+/**
+ * Source labels Raff signed off on in Dec 2026. Shown everywhere a lead's
+ * source renders; call `sourceLabel(lead)` to resolve per-lead.
+ */
+export const SOURCE_LABELS = [
+  "Organic (YouTube)",
+  "Organic (Instagram)",
+  "DM Setter Lead",
+  "LI/X Lead",
+  "Webinar Opt-In",
+  "Resource Opt-In",
+  "Referral",
+  "FB Ads",
+] as const;
+export type SourceLabel = (typeof SOURCE_LABELS)[number];
 
 export type LeadChannel = "organic" | "paid";
 
@@ -87,6 +129,20 @@ export interface Lead {
   sourceDetail?: string;
   /** Do-not-call flag — skipped by the power dialer. */
   dnc?: boolean;
+  /** Name of the resource / offer / webinar they opted in for (e.g. "Agency Pricing Playbook"). */
+  optInResource?: string;
+  /** Extra form fields captured on opt-in (agency size, revenue band, etc.) — shown on the lead page. */
+  optInFields?: { label: string; value: string }[];
+  /** Setter who first owned the fresh lead; keeps the 30-min exclusive dial window. */
+  firstDialBy?: string;
+  /** ISO timestamp when the 30-min first-dial exclusive window ends. */
+  firstDialUntil?: string;
+  /** ISO timestamp when the first-dial auto SMS was sent. */
+  firstDialSmsAt?: string;
+  /** Setter who tagged this lead for callback/nurture (holds a 30-min exclusive). */
+  nurtureClaimedBy?: string;
+  /** ISO timestamp when the nurture 30-min exclusive window ends. */
+  nurtureClaimedUntil?: string;
 }
 
 export interface Contact {
@@ -111,7 +167,9 @@ export interface Opportunity {
   /** False for direct bookings that haven't been confirmed by the setter. */
   confirmed?: boolean;
   /** How the booking came in. `direct` are the ones that live on the Unbooked calendar until confirmed. */
-  bookedVia?: "setter" | "direct" | "calendly" | "outbound";
+  bookedVia?: "setter" | "direct" | "calendly" | "outbound" | "dmSetter";
+  /** Rich confirmation status (replaces just-a-boolean): Confirmed, Unconfirmed, WhatsApp, Reschedule Requested. */
+  confirmationStatus?: SetConfirmationStatus;
 }
 
 export interface Task {
@@ -150,6 +208,10 @@ export interface Activity {
   syncedFrom?: "gmail" | "twilio" | "helpscout";
   /** Lightweight signal flag for Revival/Opened filters (events we don't log as full activities). */
   signal?: "email-open" | "webinar-registered";
+  /** Call activities only. Set to "pickup" when the setter pressed the Picked Up button. */
+  dispositionTag?: "pickup";
+  /** True for auto-sent first-dial SMS (shows a small "auto" badge on the timeline). */
+  auto?: boolean;
 }
 
 export interface ChatMessage {
@@ -190,14 +252,6 @@ export interface Notification {
   callAt?: string;
 }
 
-export interface Celebration {
-  id: string;
-  at: string;
-  name: string;
-  dialCount: number;
-  mine: boolean;
-}
-
 export interface SummitState {
   /** Daily sets target each climber is racing toward. */
   dailyTarget: number;
@@ -231,6 +285,77 @@ export interface SessionState {
   claimQueue: string[];
 }
 
+export interface AppSettings {
+  /** First-dial auto SMS template. {FirstName} and {Resource} get interpolated. Editable in Settings. */
+  firstDialTemplate: string;
+}
+
+export const DEFAULT_FIRST_DIAL_TEMPLATE =
+  "Hey {FirstName}, saw you just opted in for {Resource}. I'll give you a call within the next 30 minutes.";
+
+/** Email & SMS templates. {FirstName} / {Resource} / {User} are replaced at send time. */
+export const EMAIL_TEMPLATES: { id: string; label: string; subject: string; body: string }[] = [
+  {
+    id: "opt-in-followup",
+    label: "Opt-in follow-up",
+    subject: "Following your opt-in for {Resource}",
+    body: "Hey {FirstName},\n\nThanks for grabbing {Resource}. I'll give you a call in the next 30 minutes to answer anything that came up while you read it.\n\n— {User}",
+  },
+  {
+    id: "confirmation-reminder",
+    label: "Confirmation reminder",
+    subject: "Quick confirm — our call tomorrow",
+    body: "Hey {FirstName},\n\nJust confirming our call on the calendar. Reply Y and I'll know you're locked in.\n\n— {User}",
+  },
+  {
+    id: "missed-call",
+    label: "Missed call",
+    subject: "Just tried you",
+    body: "Hey {FirstName}, I tried you a moment ago — line didn't connect on my end. I'll try again shortly or reply here with a better time.\n\n— {User}",
+  },
+  {
+    id: "reschedule",
+    label: "Reschedule",
+    subject: "Need to move our call?",
+    body: "Hey {FirstName},\n\nIf the current time no longer works, send a window that does and I'll move it for you.\n\n— {User}",
+  },
+  {
+    id: "recap",
+    label: "Post-call recap",
+    subject: "Recap of our call",
+    body: "Hey {FirstName},\n\nQuick recap of what we covered and the next step we agreed on. Let me know if I missed anything.\n\n— {User}",
+  },
+];
+
+export const SMS_TEMPLATES: { id: string; label: string; body: string }[] = [
+  {
+    id: "opt-in-followup",
+    label: "Opt-in follow-up",
+    body: "Hey {FirstName}, {User} here — saw you grabbed {Resource}. Giving you a quick call in the next 30 min.",
+  },
+  {
+    id: "confirmation-reminder",
+    label: "Confirmation reminder",
+    body: "Hey {FirstName}, {User} here — just confirming our call. Reply Y to lock it in.",
+  },
+  {
+    id: "missed-call",
+    label: "Missed call",
+    body: "Hey {FirstName}, {User} — just tried you, didn't connect. I'll try once more this afternoon.",
+  },
+  {
+    id: "reschedule",
+    label: "Reschedule",
+    body: "Hey {FirstName}, want to move our call? Send a time that works and I'll shift it.",
+  },
+  {
+    id: "whisperflow",
+    label: "Whisperflow (cooldown)",
+    body:
+      "Hey, it's just {User} here with Cameron England, just gave you a quick ring, but the line didn't seem to connect on my end, I saw you opted in for either the resource or booked a call about potentially starting, we can easily do that, I'll give you a call back within the next 30 minutes.",
+  },
+];
+
 export interface CrmState {
   version: number;
   /** ET civil date (YYYY-MM-DD) the timestamps were aligned to. */
@@ -244,8 +369,18 @@ export interface CrmState {
   chat: ChatMessage[];
   notifications: Notification[];
   session: SessionState;
-  celebration: Celebration | null;
   summit: SummitState;
+  settings: AppSettings;
 }
 
-export const CRM_VERSION = 4;
+export const CRM_VERSION = 5;
+
+export type PillTone =
+  | "amber"
+  | "emerald"
+  | "sky"
+  | "rose"
+  | "violet"
+  | "slate"
+  | "slateStrong"
+  | "gold";

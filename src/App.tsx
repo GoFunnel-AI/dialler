@@ -5,11 +5,11 @@ import { LeadList } from "./components/LeadList";
 import { LeadPage } from "./components/LeadPage";
 import { Reports } from "./components/Reports";
 import { AllViewsPage, ContactsPage, HelpPage, SettingsPage } from "./components/Pages";
+import { TasksPage } from "./components/TasksPage";
 import { Dialer } from "./components/Dialer";
 import { CalendarPage } from "./components/CalendarPage";
 import { PowerDialerPage } from "./components/PowerDialerPage";
 import { SignIn } from "./components/SignIn";
-import { Celebration } from "./components/Celebration";
 import { CrmProvider, useCrm } from "./state/CrmContext";
 
 class AppError extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -39,7 +39,6 @@ function Gate() {
   }
   return (
     <>
-      <Celebration />
       <Routes>
       <Route element={<Shell />}>
         <Route index element={<Navigate to="/calendar" replace />} />
@@ -47,6 +46,7 @@ function Gate() {
         <Route path="power-dialer" element={<PowerDialerPage />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="inbox" element={<LeadList listKey="inbox" />} />
+        <Route path="tasks" element={<TasksPage />} />
         <Route path="leads" element={<LeadList listKey="leads" />} />
         <Route path="leads/:leadId" element={<LeadPage />} />
         <Route path="views" element={<AllViewsPage />} />

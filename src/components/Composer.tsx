@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
-import { partsET, shiftCivil, zonedETISO } from "../lib/format";
+import { firstName, partsET, shiftCivil, zonedETISO } from "../lib/format";
 import type { Activity, Lead, OppStatus } from "../types";
-import { OPP_STATUSES } from "../types";
+import { EMAIL_TEMPLATES, OPP_STATUSES, SMS_TEMPLATES } from "../types";
 import { COOLDOWN_SECONDS, TEMPLATE_WHISPERFLOW, useCrm } from "../state/CrmContext";
 import { Modal } from "./ui";
 
@@ -285,6 +285,21 @@ export function Composer({
             </div>
           </>
         )}
+        {(mode === "email" || mode === "sms") && (
+          <TemplatesRow
+            mode={mode}
+            lead={lead}
+            me={me}
+            onPick={(t) => {
+              if (mode === "email") {
+                setSubject(interpolate(t.subject ?? "", lead, me));
+                setBody(interpolate(t.body, lead, me));
+              } else {
+                setBody(interpolate(t.body, lead, me));
+              }
+            }}
+          />
+        )}
         {(mode === "email" || mode === "meeting" || mode === "task") && (
           <label className="block">
             <span className={labelCls}>{mode === "email" ? "Subject" : mode === "task" ? "Task" : "Title"}</span>
@@ -350,5 +365,49 @@ export function Composer({
         </div>
       </form>
     </Modal>
+  );
+}
+
+function interpolate(text: string, lead: Lead, me: string): string {
+  return text
+    .replaceAll("{FirstName}", firstName(lead.name))
+    .replaceAll("{Resource}", lead.optInResource || "the resource")
+    .replaceAll("{User}", firstName(me));
+}
+
+function TemplatesRow({
+  mode,
+  lead,
+  me,
+  onPick,
+}: {
+  mode: "email" | "sms";
+  lead: Lead;
+  me: string;
+  onPick: (t: { label: string; subject?: string; body: string }) => void;
+}) {
+  const options = mode === "email" ? EMAIL_TEMPLATES : SMS_TEMPLATES;
+  const [previewing, setPreviewing] = useState<string | null>(null);
+  return (
+    <div>
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Templates</p>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((t) => (
+          <button
+            key={t.label}
+            type="button"
+            onClick={() => {
+              onPick(t);
+              setPreviewing(t.label);
+            }}
+            className="rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 text-[12px] text-slate-200 hover:border-white/25 hover:text-white"
+            title={interpolate(t.body, lead, me)}
+          >
+            {t.label}
+            {previewing === t.label && <span className="ml-1 text-emerald-300">✓</span>}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

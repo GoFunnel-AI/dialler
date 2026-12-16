@@ -8,7 +8,7 @@
 // The Power Dialer flips `setCallActive(true)` while on a call so toasts
 // still show up visually but don't make noise.
 
-type SoundKind = "new-lead" | "new-opt-in" | "new-direct-booking" | "celebration";
+type SoundKind = "new-lead" | "new-opt-in" | "new-direct-booking";
 
 const LEGACY_MUTE_KEY = "ls-notify-mute";
 const MIN_INTERVAL_MS = 1000;
@@ -130,18 +130,6 @@ export function play(kind: SoundKind): void {
         { freq: 523.25, start: 0, duration: 0.16 },
         { freq: 659.25, start: 0.1, duration: 0.18 },
         { freq: 783.99, start: 0.22, duration: 0.42 },
-      ]);
-      return;
-    }
-    case "celebration": {
-      // Four-note flourish ending on a short octave bell (C5 → G5 → C6).
-      playNotes([
-        { freq: 523.25, start: 0, duration: 0.14 },
-        { freq: 659.25, start: 0.1, duration: 0.14 },
-        { freq: 783.99, start: 0.2, duration: 0.18 },
-        { freq: 1046.5, start: 0.34, duration: 0.5, gain: 0.14 },
-        // Soft shimmer an octave + fifth above to sell the "flourish".
-        { freq: 1567.98, start: 0.34, duration: 0.5, gain: 0.05, type: "triangle" },
       ]);
       return;
     }

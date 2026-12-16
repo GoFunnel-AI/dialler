@@ -15,6 +15,7 @@ import {
 } from "../lib/format";
 import {
   CRM_VERSION,
+  DEFAULT_FIRST_DIAL_TEMPLATE,
   SERVICES,
   type Activity,
   type Contact,
@@ -332,6 +333,9 @@ const PAID_SOURCE_DETAIL: Record<Source, string> = {
   youtube: "YouTube Ads",
   organic: "Organic",
   referral: "Referral",
+  linkedin: "LinkedIn Ads",
+  twitter: "X Ads",
+  dmSetter: "DM Setter",
 };
 
 const ORGANIC_SOURCE_DETAIL: Record<Source, string> = {
@@ -340,6 +344,9 @@ const ORGANIC_SOURCE_DETAIL: Record<Source, string> = {
   organic: "Organic Search",
   youtube: "YouTube Organic",
   referral: "Partner Referral",
+  linkedin: "LinkedIn Organic",
+  twitter: "X Organic",
+  dmSetter: "DM Setter",
 };
 
 function channelFor(source: Source, i: number): "organic" | "paid" {
@@ -361,6 +368,12 @@ function campaignFor(source: Source, i: number) {
 
 function isSetter(name: string): name is SetterName {
   return (SETTERS as readonly string[]).includes(name);
+}
+
+function sameDayInET(iso: string, now: Date): boolean {
+  const target = civilInET(new Date(iso));
+  const today = civilInET(now);
+  return target.y === today.y && target.m === today.m && target.d === today.d;
 }
 
 export function createSeed(now = new Date()): CrmState {
@@ -484,6 +497,78 @@ export function createSeed(now = new Date()): CrmState {
   gaurav.leadMagnet = false;
   gaurav.lostFromHot = false;
   gaurav.url = "https://app.licenseandscale.com/lead/gaurav-malhotra";
+  gaurav.optInResource = "Operator Scorecard Call";
+  gaurav.optInFields = [
+    { label: "Agency size", value: "14 people" },
+    { label: "Monthly revenue", value: "$140k–$220k" },
+    { label: "Primary offer", value: "Done-for-you ops install" },
+    { label: "Timeline to start", value: "This quarter" },
+  ];
+
+  // Post-processing: assign the owner-signed-off opt-in resources to the
+  // Opt-In pools, reclassify a handful of leads as DM Setter / LI/X / YouTube
+  // Organic / IG Organic so Raff sees the full source mix Dec 2026 signed off on.
+  const resourceCatalog = [
+    "Agency Pricing Playbook",
+    "Operator Scorecard",
+    "Owner Operator Checklist",
+    "7-Figure Offer Template",
+    "Discovery Call Deck",
+  ];
+  const OPT_IN_EXTRA_FIELDS = [
+    { label: "Agency size", value: "6 people" },
+    { label: "Monthly revenue", value: "$50k–$90k" },
+    { label: "Primary offer", value: "Retainer" },
+  ];
+  leads.forEach((lead, i) => {
+    if (lead.leadMagnet || lead.funnelType === "resource" || lead.funnelType === "offer") {
+      if (!lead.optInResource) {
+        lead.optInResource = resourceCatalog[i % resourceCatalog.length]!;
+      }
+      if (!lead.optInFields) {
+        lead.optInFields = OPT_IN_EXTRA_FIELDS;
+      }
+    }
+    if (lead.funnelType === "webinar" && !lead.optInResource) {
+      lead.optInResource = "License Model, Live";
+    }
+  });
+  // Hand six leads to new sources Raff asked for.
+  const dmSetterIdx = [48, 49];
+  dmSetterIdx.forEach((i) => {
+    const lead = leads[i];
+    if (!lead) return;
+    lead.source = "dmSetter";
+    lead.funnelType = "dmSetter";
+    lead.channel = "organic";
+    lead.sourceDetail = "DM Setter";
+    lead.optInResource = "DM reply · booking intent";
+  });
+  const liXIdx = [50, 51];
+  liXIdx.forEach((i, k) => {
+    const lead = leads[i];
+    if (!lead) return;
+    lead.source = k === 0 ? "linkedin" : "twitter";
+    lead.channel = "organic";
+    lead.sourceDetail = k === 0 ? "LinkedIn Organic" : "X Organic";
+    lead.optInResource = k === 0 ? "LinkedIn DM thread" : "X DM thread";
+  });
+  const ytOrganicIdx = [52, 53];
+  ytOrganicIdx.forEach((i) => {
+    const lead = leads[i];
+    if (!lead) return;
+    lead.source = "youtube";
+    lead.channel = "organic";
+    lead.sourceDetail = "YouTube Organic";
+  });
+  const igOrganicIdx = [54, 55];
+  igOrganicIdx.forEach((i) => {
+    const lead = leads[i];
+    if (!lead) return;
+    lead.source = "instagram";
+    lead.channel = "organic";
+    lead.sourceDetail = "Instagram Organic";
+  });
 
   const leadById = new Map(leads.map((l) => [l.id, l]));
   const primaryContact = (leadId: string) => contacts.find((c) => c.leadId === leadId)!;
@@ -1495,7 +1580,28 @@ export function createSeed(now = new Date()): CrmState {
   for (const opp of opportunities) {
     if (opp.confirmed === undefined) opp.confirmed = true;
     if (opp.bookedVia === undefined) opp.bookedVia = "setter";
+    if (opp.confirmationStatus === undefined) opp.confirmationStatus = opp.confirmed ? "Confirmed" : "Unconfirmed";
   }
+
+  // Seed a richer confirmation-status mix on a handful of today's Demo Booked
+  // opps so the new Unconfirmed list has Confirmed / Unconfirmed / WhatsApp /
+  // Reschedule Requested rows visible on first load.
+  const confirmationMix: Array<{ status: Opportunity["confirmationStatus"]; via: Opportunity["bookedVia"] }> = [
+    { status: "Unconfirmed", via: "direct" },
+    { status: "WhatsApp", via: "setter" },
+    { status: "Reschedule Requested", via: "setter" },
+    { status: "Unconfirmed", via: "outbound" },
+    { status: "Unconfirmed", via: "dmSetter" },
+  ];
+  const todaysDemoOpps = opportunities.filter(
+    (o) => o.status === "Demo Booked" && sameDayInET(o.demoAt, clock) && o.leadId !== gaurav.id,
+  );
+  todaysDemoOpps.slice(0, confirmationMix.length).forEach((opp, i) => {
+    const { status, via } = confirmationMix[i]!;
+    opp.confirmationStatus = status;
+    opp.confirmed = status === "Confirmed";
+    if (via) opp.bookedVia = via;
+  });
   // Seed a handful of unconfirmed direct bookings: one is on the morning of today (fire glow),
   // the others sit further out so the Unbooked calendar isn't empty.
   const directCandidates = leads.filter((l) => !used.has(l.id) && l.status !== "Bad Fit" && l.status !== "Unqualified").slice(0, 4);
@@ -1633,6 +1739,7 @@ export function createSeed(now = new Date()): CrmState {
   return {
     version: CRM_VERSION,
     anchor: anchorToday(clock),
+    settings: { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE },
     leads,
     contacts,
     opportunities,
@@ -1642,7 +1749,6 @@ export function createSeed(now = new Date()): CrmState {
     chat,
     notifications,
     session,
-    celebration: null,
     summit: {
       dailyTarget: 10,
       anchor: anchorToday(clock),

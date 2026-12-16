@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Flame, UserPlus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import {
   civilInET,
+  firstName,
   partsET,
   shiftCivil,
   formatTime,
@@ -31,16 +32,17 @@ import {
 } from "../lib/calendar";
 import { Avatar, OppChip, PageHeader, PILL_BASE, pillToneClass, useDismiss } from "./ui";
 
-type Tab = "mine" | "setter" | "closer" | "team" | "unbooked" | "calendly";
+type Tab = "setter" | "closer" | "team" | "unbooked" | "calendly";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "mine", label: "My Calendar" },
-  { id: "setter", label: "Setter View" },
-  { id: "closer", label: "Closer View" },
-  { id: "team", label: "Team View" },
-  { id: "unbooked", label: "Unbooked (direct)" },
-  { id: "calendly", label: "Calendly" },
-];
+function buildTabs(meFirst: string): { id: Tab; label: string }[] {
+  return [
+    { id: "team", label: "Team View" },
+    { id: "calendly", label: `${meFirst}'s Calendly` },
+    { id: "setter", label: "Setter View" },
+    { id: "closer", label: "Closer View" },
+    { id: "unbooked", label: "Unbooked (direct)" },
+  ];
+}
 
 const HOUR_PX = 56;
 const TIME_COL_PX = 64;
@@ -66,7 +68,9 @@ const ALL_CLOSERS = "All Closers";
 export function CalendarPage() {
   const { state, updateOpportunity, flash } = useCrm();
   const now = useNow();
-  const [tab, setTab] = useState<Tab>("mine");
+  const meFirst = firstName(state.session.signedInAs ?? CURRENT_USER);
+  const TABS = useMemo(() => buildTabs(meFirst), [meFirst]);
+  const [tab, setTab] = useState<Tab>("team");
   const [offsetWeeks, setOffsetWeeks] = useState(0);
   const [setterPick, setSetterPick] = useState<string>(ALL_SETTERS);
   const [closerPick, setCloserPick] = useState<string>(ALL_CLOSERS);
@@ -92,7 +96,6 @@ export function CalendarPage() {
    */
   const visibleEvents = useMemo(() => {
     const matchesBooking = (ev: CalEvent): boolean => {
-      if (tab === "mine") return ev.closer === CURRENT_USER || ev.setter === CURRENT_USER;
       if (tab === "setter") {
         if (!ev.setter) return false;
         if (setterPick === ALL_SETTERS) return (SETTERS as readonly string[]).includes(ev.setter);
@@ -106,22 +109,22 @@ export function CalendarPage() {
       return true;
     };
     const matchesMeeting = (ev: CalEvent): boolean => {
-      if (tab === "mine") return ev.attendees === "all";
       if (tab === "setter") return ev.attendees === "all" || ev.attendees === "setters";
       if (tab === "closer") return ev.attendees === "all" || ev.attendees === "closers";
       return true;
     };
     const matchesBlock = (ev: CalEvent): boolean => {
       if (!ev.rep) return false;
-      if (tab === "mine") return ev.rep === CURRENT_USER;
-      if (tab === "setter") {
-        if (setterPick === ALL_SETTERS) return (SETTERS as readonly string[]).includes(ev.rep);
-        return ev.rep === setterPick;
-      }
+      // Personal blocks only belong to closers now. Setters' blocks are hidden
+      // from every calendar view (sign-off Dec 2026) — their calls and sets
+      // still render, just not the personal blocks.
+      if (!(CLOSERS as readonly string[]).includes(ev.rep)) return false;
+      if (tab === "setter") return false;
       if (tab === "closer") {
-        if (closerPick === ALL_CLOSERS) return (CLOSERS as readonly string[]).includes(ev.rep);
+        if (closerPick === ALL_CLOSERS) return true;
         return ev.rep === closerPick;
       }
+      // Team View and Calendly tab both show closer blocks unfiltered.
       return true;
     };
     return allEvents.filter((ev) => {
@@ -131,20 +134,6 @@ export function CalendarPage() {
       return matchesBlock(ev);
     });
   }, [allEvents, tab, setterPick, closerPick]);
-
-  const onFireUnconfirmed = useMemo(() => {
-    const seen = new Set<string>();
-    return allEvents.filter((ev) => {
-      if (ev.edge !== "edge-unconfirmed") return false;
-      if (!ev.leadId) return false;
-      if (seen.has(ev.leadId)) return false;
-      const start = new Date(ev.startISO);
-      if (!sameCivilDay(ev.startISO, todayCivil)) return false;
-      if (start.getTime() < now.getTime()) return false;
-      seen.add(ev.leadId);
-      return true;
-    });
-  }, [allEvents, todayCivil, now]);
 
   return (
     <div className="flex h-full flex-col">
@@ -237,33 +226,6 @@ export function CalendarPage() {
 
       {tab !== "calendly" && tab !== "unbooked" && <CalendarLegend />}
 
-      {tab !== "calendly" && tab !== "unbooked" && onFireUnconfirmed.length > 0 && (
-        <div className="shrink-0 px-6 pb-2">
-          <div
-            className="glass-pane flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2 text-[12px] text-white"
-            style={{
-              background:
-                "radial-gradient(1200px 160px at 0% 50%, rgba(255, 90, 40, 0.28) 0%, transparent 65%), rgba(28,28,30,0.55)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 20px 50px -12px rgba(255,100,20,0.35)",
-            }}
-          >
-            <span className="flex items-center gap-1 rounded-full bg-[#ff6b00]/85 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
-              <Flame size={11} /> On fire · today
-            </span>
-            {onFireUnconfirmed.map((ev) => (
-              <button
-                key={ev.id}
-                type="button"
-                onClick={() => setSelected(ev)}
-                className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white hover:bg-white/15"
-              >
-                {formatTime(ev.startISO)} · {ev.leadName ?? "Lead"}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {tab === "calendly" && <CalendlyPane />}
 
       {tab === "unbooked" && (
@@ -281,7 +243,7 @@ export function CalendarPage() {
         />
       )}
 
-      {(tab === "mine" || tab === "setter" || tab === "closer" || tab === "team") && (
+      {(tab === "setter" || tab === "closer" || tab === "team") && (
         <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
           <div className="glass-pane relative rounded-2xl" style={{ paddingTop: 0 }}>
             <WeekGrid
@@ -436,7 +398,6 @@ function CalendlyPane() {
 function UnbookedList({
   events,
   state,
-  now,
   onConfirm,
   onSelect,
 }: {
@@ -453,7 +414,6 @@ function UnbookedList({
       </div>
     );
   }
-  const todayCivil = civilInET(now);
   return (
     <div className="min-h-0 flex-1 overflow-auto p-6">
       <ul className="grid gap-2">
@@ -462,27 +422,11 @@ function UnbookedList({
           .sort((a, b) => +new Date(a.startISO) - +new Date(b.startISO))
           .map((ev) => {
             const lead = state.leads.find((l) => l.id === ev.leadId);
-            const start = new Date(ev.startISO);
-            const isTodayUnbooked = sameCivilDay(ev.startISO, todayCivil) && start.getTime() >= now.getTime();
             return (
               <li
                 key={ev.id}
-                className={`glass-pane flex flex-wrap items-center gap-3 rounded-2xl p-3 ${isTodayUnbooked ? "ring-2 ring-[#ff9f0a]" : ""}`}
-                style={
-                  isTodayUnbooked
-                    ? {
-                        background:
-                          "radial-gradient(1200px 160px at 0% 50%, rgba(255, 90, 40, 0.28) 0%, transparent 65%), rgba(28,28,30,0.55)",
-                        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 20px 50px -12px rgba(255,100,20,0.45)",
-                      }
-                    : undefined
-                }
+                className="glass-pane flex flex-wrap items-center gap-3 rounded-2xl p-3"
               >
-                {isTodayUnbooked && (
-                  <span className="flex items-center gap-1 rounded-full bg-[#ff6b00]/85 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
-                    <Flame size={11} /> On fire · today
-                  </span>
-                )}
                 <button type="button" onClick={() => onSelect(ev)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   <Avatar name={lead?.name ?? ev.leadName ?? "Lead"} size={32} rounded="lg" />
                   <div className="min-w-0 flex-1">
@@ -665,6 +609,12 @@ function EventBlock({
   );
 }
 
+/**
+ * Centred-modal event detail popover. Raff flagged Dec 2026 that the old
+ * glass-pane variant was too transparent and overlapped calendar events.
+ * Rewrite: near-opaque dark glass, top z-index, dimmed backdrop, section
+ * dividers, two-column grid with fixed-width muted labels, pastel pills.
+ */
 function EventPopover({
   event,
   onClose,
@@ -681,73 +631,86 @@ function EventPopover({
   const lead = event.leadId ? state.leads.find((l) => l.id === event.leadId) : null;
   const endP = partsET(new Date(event.endISO));
   const endLabel = `${endP.hour % 12 === 0 ? 12 : endP.hour % 12}:${String(endP.minute).padStart(2, "0")} ${endP.hour < 12 ? "AM" : "PM"} ET`;
+  const startLabel = formatTime(event.startISO).replace(" ET", "");
   const isBooking = meta.family === "booking";
   const isBlock = meta.family === "block";
-  const familyLabel = isBooking ? "Lead booking" : meta.family === "meeting" ? "Team meeting" : "Personal block";
+  const isMeeting = meta.family === "meeting";
 
-  // Blocks: only "Block" + time, nothing else. No details.
-  if (isBlock) {
-    return (
-      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
-        <div ref={ref} className="glass-pane w-full max-w-sm rounded-3xl p-5">
-          <div className="mb-3 flex items-start gap-3">
-            <span className="mt-1 h-3 w-[4px] rounded-sm" style={{ background: edgeColor }} />
-            <div className="min-w-0 flex-1">
-              <h3 className="text-[16px] font-semibold text-white">Block</h3>
-              <p className="text-[12px] text-slate-400">Personal block</p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-full p-1 text-slate-400 hover:text-white"
-              aria-label="Close"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <p className="text-[13px] text-slate-200">
-            {formatDayYear(event.startISO)} · {formatTime(event.startISO).replace(" ET", "")} – {endLabel}
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const bookingTypeLabel = isBooking ? bookingTypeFor(event) : null;
+  const bookingTone = isBooking ? bookingToneFor(bookingTypeLabel) : null;
+
+  // Panel colour: near-opaque dark glass so it reads over any calendar event.
+  const panelStyle: CSSProperties = {
+    background: "rgba(20, 22, 28, 0.96)",
+    backdropFilter: "blur(28px) saturate(180%)",
+    WebkitBackdropFilter: "blur(28px) saturate(180%)",
+    boxShadow:
+      "inset 0 1px 0 rgba(255,255,255,0.06), 0 40px 80px -20px rgba(0,0,0,0.65), 0 10px 24px -10px rgba(0,0,0,0.6)",
+    borderLeft: `3px solid ${edgeColor}`,
+  };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
-      <div ref={ref} className="glass-pane w-full max-w-md rounded-3xl p-5">
-        <div className="mb-3 flex items-start gap-3">
-          <span
-            className="mt-1 h-4 w-[4px] rounded-sm"
-            style={{ background: edgeColor, boxShadow: `0 0 10px ${edgeColor}` }}
-          />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-[16px] font-semibold text-white">{event.title}</h3>
-            <p className="text-[12px] text-slate-400">
-              {familyLabel} · {meta.label}
-            </p>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4">
+      <div
+        ref={ref}
+        className="w-full max-w-[420px] overflow-hidden rounded-2xl border border-white/10 text-[13px] text-slate-100"
+        style={panelStyle}
+      >
+        {/* Header */}
+        <div className="relative px-5 pt-4 pb-3">
+          <div className="pr-8">
+            <h2 className="truncate text-[16px] font-semibold text-white">
+              {isBlock ? "Block" : lead?.name ?? event.leadName ?? event.title}
+            </h2>
+            {!isBlock && (event.setter || event.closer) && (
+              <p className="mt-0.5 text-[12px] text-slate-400">
+                {event.setter && event.closer
+                  ? `${event.setter} → ${event.closer}`
+                  : event.setter
+                    ? `Setter · ${event.setter}`
+                    : `Closer · ${event.closer}`}
+              </p>
+            )}
+            {isBlock && <p className="mt-0.5 text-[12px] text-slate-400">Personal block</p>}
+            {isMeeting && <p className="mt-0.5 text-[12px] text-slate-400">Team meeting · {event.title}</p>}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {bookingTypeLabel && bookingTone && (
+                <span className={`${PILL_BASE} ${pillToneClass(bookingTone)}`}>
+                  {bookingTypeLabel}
+                </span>
+              )}
+              {isBooking && event.confirmed === true && (
+                <span className={`${PILL_BASE} ${pillToneClass("emerald")}`}>Confirmed</span>
+              )}
+              {isBooking && event.confirmed === false && (
+                <span className={`${PILL_BASE} ${pillToneClass("rose")}`}>Unconfirmed</span>
+              )}
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 text-slate-400 hover:text-white"
             aria-label="Close"
+            className="absolute right-3 top-3 rounded-full p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
 
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px]">
-          <dt className="text-slate-500">When</dt>
-          <dd className="text-white">
-            {formatDayYear(event.startISO)} · {formatTime(event.startISO).replace(" ET", "")} – {endLabel}
+        <div className="border-t border-white/10" />
+
+        {/* Body */}
+        <dl className="grid grid-cols-[88px_1fr] items-center gap-x-4 gap-y-3 px-5 py-4 text-[13px]">
+          <dt className="text-[12px] text-slate-500">When</dt>
+          <dd className="text-white tabular-nums">
+            {formatDayYear(event.startISO)} · {startLabel} – {endLabel}
           </dd>
 
           {event.closer && (
             <>
-              <dt className="text-slate-500">Closer</dt>
+              <dt className="text-[12px] text-slate-500">Closer</dt>
               <dd className="flex items-center gap-2 text-white">
-                <Avatar name={event.closer} size={18} />
+                <Avatar name={event.closer} size={20} />
                 {event.closer}
               </dd>
             </>
@@ -755,17 +718,17 @@ function EventPopover({
 
           {event.setter && (
             <>
-              <dt className="text-slate-500">Setter</dt>
+              <dt className="text-[12px] text-slate-500">Setter</dt>
               <dd className="flex items-center gap-2 text-white">
-                <Avatar name={event.setter} size={18} />
+                <Avatar name={event.setter} size={20} />
                 {event.setter}
               </dd>
             </>
           )}
 
-          {lead && (
+          {lead && !isBlock && (
             <>
-              <dt className="text-slate-500">Lead</dt>
+              <dt className="text-[12px] text-slate-500">Lead</dt>
               <dd>
                 <Link
                   to={`/leads/${lead.id}?list=leads`}
@@ -780,7 +743,7 @@ function EventPopover({
 
           {event.oppStatus && (
             <>
-              <dt className="text-slate-500">Status</dt>
+              <dt className="text-[12px] text-slate-500">Status</dt>
               <dd>
                 <OppChip status={event.oppStatus} />
               </dd>
@@ -789,31 +752,65 @@ function EventPopover({
 
           {event.bookedVia && (
             <>
-              <dt className="text-slate-500">Booked via</dt>
-              <dd className="text-slate-200">{event.bookedVia}</dd>
-            </>
-          )}
-
-          {isBooking && event.confirmed !== undefined && (
-            <>
-              <dt className="text-slate-500">Confirmed</dt>
-              <dd className="text-slate-200">{event.confirmed ? "Yes" : "No"}</dd>
+              <dt className="text-[12px] text-slate-500">Booked Via</dt>
+              <dd className="text-slate-100">{titleCase(event.bookedVia)}</dd>
             </>
           )}
         </dl>
 
         {isBooking && event.confirmed === false && event.oppId && (
-          <div className="mt-4 flex justify-end">
-            <button
-              type="button"
-              onClick={onConfirm}
-              className="pill-button rounded-full px-4 py-1.5 text-[12px] text-white"
-            >
-              Confirm
-            </button>
-          </div>
+          <>
+            <div className="border-t border-white/10" />
+            <div className="flex justify-end px-5 py-3">
+              <button
+                type="button"
+                onClick={onConfirm}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-400/15 px-3.5 py-1.5 text-[12px] font-medium text-emerald-100 hover:bg-emerald-400/25"
+              >
+                Confirm booking
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>
   );
+}
+
+function titleCase(s: string): string {
+  if (!s) return s;
+  // Keep short acronyms like DM intact but Title Case single-word enums.
+  if (s === "dmSetter") return "DM Setter";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function bookingTypeFor(event: CalEvent): string {
+  switch (event.bookedVia) {
+    case "setter":
+      return "Triage";
+    case "direct":
+    case "calendly":
+      return "Direct";
+    case "outbound":
+      return "Outbound";
+    case "dmSetter":
+      return "DM Setter";
+    default:
+      return "Direct";
+  }
+}
+
+function bookingToneFor(label: string | null): "amber" | "sky" | "emerald" | "violet" | "rose" | "slate" {
+  switch (label) {
+    case "Triage":
+      return "amber";
+    case "Direct":
+      return "sky";
+    case "Outbound":
+      return "violet";
+    case "DM Setter":
+      return "emerald";
+    default:
+      return "slate";
+  }
 }

@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookUser,
   CalendarRange,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -14,6 +15,7 @@ import {
   Settings,
   Users,
 } from "lucide-react";
+import { myDueOrOverdueCount } from "./TasksPage";
 import { CURRENT_USER } from "../data/seed";
 import { GROUPS, SMART_VIEWS, unreadCount, viewCount, type DotKind, type ViewGroup } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
@@ -53,24 +55,27 @@ export function Shell() {
       ? "dialer"
       : pathname === "/calendar"
         ? "calendar"
-        : pathname === "/inbox"
-          ? "inbox"
-          : pathname === "/leads"
-            ? "leads"
-            : pathname === "/contacts"
-              ? "contacts"
-              : pathname === "/reports"
-                ? "reports"
-                : pathname === "/settings"
-                  ? "settings"
-                  : pathname === "/help"
-                    ? "help"
-                    : pathname === "/views"
-                      ? "views"
-                      : "");
+        : pathname === "/tasks"
+          ? "tasks"
+          : pathname === "/inbox"
+            ? "inbox"
+            : pathname === "/leads"
+              ? "leads"
+              : pathname === "/contacts"
+                ? "contacts"
+                : pathname === "/reports"
+                  ? "reports"
+                  : pathname === "/settings"
+                    ? "settings"
+                    : pathname === "/help"
+                      ? "help"
+                      : pathname === "/views"
+                        ? "views"
+                        : "");
 
   const unread = unreadCount(state);
   const me = state.session.signedInAs ?? CURRENT_USER;
+  const taskCount = myDueOrOverdueCount(state, me);
   const [pinQuery, setPinQuery] = useState("");
   const [pinSearch, setPinSearch] = useState(false);
   const COLLAPSED_KEY = "ls-sidebar-collapsed-groups";
@@ -109,7 +114,8 @@ export function Shell() {
         <nav className="px-2 pt-1" aria-label="Main">
           <SideLink to="/dialer" active={active === "dialer"} icon={<PhoneCall size={16} />} label="Power Dialer" />
           <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
-          <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="My Responses" badge={unread} />
+          <SideLink to="/tasks" active={active === "tasks"} icon={<CheckSquare size={16} />} label="Tasks" badge={taskCount} />
+          <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Inbox" badge={unread} />
           <SideLink to="/leads" active={active === "leads"} icon={<Users size={16} />} label="Leads" />
           <SideLink to="/contacts" active={active === "contacts"} icon={<BookUser size={16} />} label="Contacts" />
           <div className="my-2 border-t border-white/10" />
@@ -140,7 +146,6 @@ export function Shell() {
             const views = viewsByGroup.get(group.id) ?? [];
             if (views.length === 0) return null;
             const isCollapsed = !!collapsed[group.id];
-            const groupCount = views.reduce((n, v) => n + viewCount(v, state, undefined, me), 0);
             return (
               <div key={group.id} className="mt-2 first:mt-1">
                 <button
@@ -151,11 +156,6 @@ export function Shell() {
                 >
                   {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
                   <span className="flex-1 truncate">{group.label}</span>
-                  {groupCount > 0 && (
-                    <span className="rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
-                      {groupCount}
-                    </span>
-                  )}
                 </button>
                 {!isCollapsed &&
                   views.map((view) => {
@@ -396,7 +396,7 @@ function TopBar() {
   return (
     <header className="glass-pane relative flex h-[72px] shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
-        className="relative w-[440px] max-w-[38%] min-w-[260px] shrink"
+        className="relative w-[340px] shrink-0"
         onSubmit={(event) => {
           event.preventDefault();
           const first = leadHits[0]?.id ?? contactHits[0]?.leadId;

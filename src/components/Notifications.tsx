@@ -6,8 +6,6 @@ import { formatRowWhen, formatTime } from "../lib/format";
 import { play as playSound, unlockOnFirstInteraction } from "../lib/notificationSounds";
 import type { FunnelType, Lead, Notification as Ntf, Opportunity } from "../types";
 
-const DEMO_SEEN_KEY = "ls-celebration-demo-seen";
-
 /** Interval between demo notifications (ms). */
 const DEMO_TICK_MS = 30_000;
 /** Drop notifications older than this to keep the stack from growing without bound. */
@@ -29,6 +27,7 @@ const FUNNEL_LABEL: Record<FunnelType, string> = {
   offer: "Offer",
   resource: "Resource",
   webinar: "Webinar",
+  dmSetter: "DM Setter",
 };
 
 export function Notifications() {
@@ -39,7 +38,6 @@ export function Notifications() {
     dismissNotification,
     pushNotification,
     touchDial,
-    celebrate,
     updateLead,
   } = useCrm();
   const navigate = useNavigate();
@@ -61,18 +59,6 @@ export function Notifications() {
       else if (n.kind === "new-direct-booking") playSound("new-direct-booking");
     }
   }, [state.notifications]);
-
-  // Play the celebration flourish whenever a new celebration appears.
-  const celebratedRef = useRef<string | null>(null);
-  useEffect(() => {
-    const id = state.celebration?.id ?? null;
-    if (id && id !== celebratedRef.current) {
-      celebratedRef.current = id;
-      playSound("celebration");
-    } else if (!id) {
-      celebratedRef.current = null;
-    }
-  }, [state.celebration?.id]);
 
   // Webinar only ever lands as a Direct Booking — exclude it from Lead and Opt-In rotations.
   const freshLeads = useMemo(
@@ -145,14 +131,6 @@ export function Notifications() {
       }
     }
 
-    const seenDemo = typeof sessionStorage !== "undefined" && sessionStorage.getItem(DEMO_SEEN_KEY) === "1";
-    if (!seenDemo) {
-      if (typeof sessionStorage !== "undefined") sessionStorage.setItem(DEMO_SEEN_KEY, "1");
-      window.setTimeout(() => {
-        const me = state.session.signedInAs ?? "Raff Talbot";
-        celebrate(me, 100, true);
-      }, 1800);
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -462,6 +440,10 @@ function FunnelPill({ funnel }: { funnel: FunnelType }) {
     webinar: {
       label: "Webinar",
       cls: "border-violet-400/50 bg-violet-500/15 text-violet-200",
+    },
+    dmSetter: {
+      label: "DM Setter",
+      cls: "border-emerald-400/40 bg-emerald-500/15 text-emerald-200",
     },
   };
   const { label, cls } = map[funnel];

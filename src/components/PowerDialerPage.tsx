@@ -2,11 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
+  BookmarkPlus,
   CalendarCheck2,
   CalendarClock,
+  CalendarPlus,
+  Check,
   CircleSlash,
   Clock,
+  Lock,
   MapPin,
+  MessageSquare,
   Pause,
   Phone,
   PhoneCall,
@@ -22,7 +27,8 @@ import { clearSession, readSession } from "../lib/powerDialerStore";
 import { setCallActive } from "../lib/notificationSounds";
 import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
 import { formatRowWhen } from "../lib/format";
-import { Avatar } from "./ui";
+import { Avatar, PILL_BASE, pillToneClass } from "./ui";
+import { BookPanel } from "./BookPanel";
 import type { Activity, Lead } from "../types";
 
 type Phase = "ringing" | "connected" | "wrap" | "countdown" | "skipped" | "complete" | "cooldown";
@@ -56,14 +62,14 @@ const DISPOSITIONS: DispositionConfig[] = [
   { id: "dnc", label: "DNC", outcome: "answered", isPickup: true, isSet: false, shortcut: "7", tone: "bad" },
 ];
 
-const RING_MS = 3500;
 const COUNTDOWN_MS = 3000;
 const SKIP_MS = 1500;
 
 export function PowerDialerPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { state, updateLead, logDial, logSummitSet, touchDial, setOnCall } = useCrm();
+  const { state, updateLead, logDial, logSummitSet, touchDial, setOnCall, markPickup, markNurture, sendFirstDialSms, canClaimNow } = useCrm();
+  const me = state.session.signedInAs ?? "Raff Talbot";
 
   const sessionId = params.get("session") ?? "";
   const seed = useMemo(() => (sessionId ? readSession(sessionId) : undefined), [sessionId]);
@@ -123,6 +129,9 @@ export function PowerDialerPage() {
   const [countdown, setCountdown] = useState(COUNTDOWN_MS / 1000);
   const [stats, setStats] = useState({ dials: 0, pickups: 0, sets: 0 });
   const [skipReason, setSkipReason] = useState<string | null>(null);
+  const [pickupMarked, setPickupMarked] = useState(false);
+  const [autoSmsNotice, setAutoSmsNotice] = useState<string | null>(null);
+  const [showBook, setShowBook] = useState(false);
   const startAtRef = useRef(Date.now());
   const [nowTs, setNowTs] = useState(() => Date.now());
   const ringTimerRef = useRef<number | null>(null);
@@ -171,6 +180,8 @@ export function PowerDialerPage() {
     clearAllTimers();
     setNote("");
     setSkipReason(null);
+    setPickupMarked(false);
+    setAutoSmsNotice(null);
     touchDial();
     if (idx + 1 >= total) {
       setPhase("complete");
@@ -184,6 +195,8 @@ export function PowerDialerPage() {
     clearAllTimers();
     setNote("");
     setSkipReason(null);
+    setPickupMarked(false);
+    setAutoSmsNotice(null);
     touchDial();
     setIdx((v) => Math.max(0, v - 1));
     setPhase("ringing");
@@ -232,19 +245,23 @@ export function PowerDialerPage() {
       }
       return;
     }
-
-    if (phase === "ringing") {
-      if (paused) return;
-      // Simulate a dial that lands on wrap-up after the ring timer.
-      ringTimerRef.current = window.setTimeout(() => {
-        // ~35% simulated pickup.
-        const pick = Math.random() < 0.35;
-        setPhase(pick ? "connected" : "wrap");
-      }, RING_MS);
+    // Exclusive-lock skip: another setter has an active first-dial or
+    // nurture claim. Raff signed off on one-setter-per-lead for 30 min.
+    if (!overridden && !canClaimNow(lead.id)) {
+      const lockedTo = lead.firstDialBy ?? lead.nurtureClaimedBy ?? "another setter";
+      setPhase("skipped");
+      setSkipReason(`Locked to ${lockedTo} · exclusive for 30 min`);
+      if (!paused) {
+        skipTimerRef.current = window.setTimeout(() => advance(), SKIP_MS);
+      }
+      return;
     }
 
-    if (phase === "connected" && !paused) {
-      ringTimerRef.current = window.setTimeout(() => setPhase("wrap"), 1800);
+    // Ring simulation: we no longer auto-transition to wrap. Raff signed off
+    // on the setter having to explicitly press Picked Up or No Answer so dials
+    // can't be fluffed. The ring just stays live until the user decides.
+    if (phase === "ringing") {
+      // nothing automated — user must press a button.
     }
 
     return () => clearAllTimers();
@@ -288,6 +305,7 @@ export function PowerDialerPage() {
         event.preventDefault();
         togglePaused();
       } else if (event.key === "ArrowRight" || event.key === "s") {
+        if (phase === "ringing" || phase === "connected") return; // locked
         event.preventDefault();
         advance();
       } else if (event.key === "ArrowLeft" || event.key === "b") {
@@ -305,27 +323,69 @@ export function PowerDialerPage() {
 
   function chooseDisposition(disp: DispositionConfig) {
     if (!lead) return;
+    // If pickupMarked, the pickup was already logged; this disposition is the
+    // follow-up outcome. We still record a thin disposition activity so note
+    // + metrics work, but with duration=0 to avoid double-counting pickup time.
     const result = logDial({
       leadId: lead.id,
-      outcome: disp.outcome,
-      durationSec: disp.isPickup ? 45 + Math.floor(Math.random() * 60) : 0,
+      outcome: pickupMarked ? "answered" : disp.outcome,
+      durationSec: pickupMarked ? 0 : disp.isPickup ? 45 + Math.floor(Math.random() * 60) : 0,
       mode: "outbound",
     });
     if (result.ok) {
       touchDial();
       if (disp.isSet) {
-        logSummitSet(state.session.signedInAs ?? "Raff Talbot", lead.name);
+        logSummitSet(me, lead.name);
       }
       if (disp.id === "dnc") {
         updateLead(lead.id, { dnc: true });
       }
       setStats((prev) => ({
         dials: prev.dials + 1,
-        pickups: prev.pickups + (disp.isPickup ? 1 : 0),
+        // Pickup rate is already counted when "Picked Up" was pressed; avoid
+        // double-counting here.
+        pickups: prev.pickups + (pickupMarked ? 0 : disp.isPickup ? 1 : 0),
         sets: prev.sets + (disp.isSet ? 1 : 0),
       }));
     }
     setPhase("countdown");
+  }
+
+  function onPickedUp() {
+    if (!lead) return;
+    markPickup(lead.id);
+    setPickupMarked(true);
+    setStats((prev) => ({ ...prev, pickups: prev.pickups + 1 }));
+    setPhase("wrap");
+    touchDial();
+  }
+
+  function onNoAnswer(outcome: "attempted" | "voicemail") {
+    if (!lead) return;
+    // Record the no-pickup dial.
+    logDial({ leadId: lead.id, outcome, durationSec: 0, mode: "outbound" });
+    setStats((prev) => ({ ...prev, dials: prev.dials + 1 }));
+
+    // If this is a brand-new lead (no prior outbound activity from us), fire
+    // the first-dial auto SMS + 30-min exclusive lock.
+    const priorOutbound = state.activities.some(
+      (a) => a.leadId === lead.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
+    );
+    if (!priorOutbound) {
+      sendFirstDialSms(lead.id);
+      const firstName = lead.name.split(/\s+/)[0] ?? lead.name;
+      const resource = lead.optInResource || "the resource";
+      setAutoSmsNotice(`Hey ${firstName}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
+    }
+    setPhase("countdown");
+    touchDial();
+  }
+
+  function onNurture() {
+    if (!lead) return;
+    markNurture(lead.id);
+    setPhase("countdown");
+    touchDial();
   }
 
   if (!seed) {
@@ -379,10 +439,31 @@ export function PowerDialerPage() {
                 phase={phase}
                 paused={paused}
                 skipReason={skipReason}
+                now={nowTs}
               />
 
+              {(phase === "ringing" || phase === "connected") && (
+                <RingingActions
+                  onPickedUp={onPickedUp}
+                  onAttempted={() => onNoAnswer("attempted")}
+                  onVoicemail={() => onNoAnswer("voicemail")}
+                  onNurture={onNurture}
+                  onBook={() => setShowBook(true)}
+                  pickupMarked={pickupMarked}
+                />
+              )}
+              {autoSmsNotice && (
+                <AutoSmsBanner text={autoSmsNotice} onDismiss={() => setAutoSmsNotice(null)} />
+              )}
               {phase === "wrap" && (
-                <DispositionPanel note={note} onNoteChange={handleNoteChange} onPick={chooseDisposition} />
+                <DispositionPanel
+                  note={note}
+                  onNoteChange={handleNoteChange}
+                  onPick={chooseDisposition}
+                  onNurture={onNurture}
+                  onBook={() => setShowBook(true)}
+                  pickupMarked={pickupMarked}
+                />
               )}
               {phase === "countdown" && (
                 <CountdownPanel seconds={countdown} onAdvanceNow={advance} paused={paused} />
@@ -423,15 +504,25 @@ export function PowerDialerPage() {
             <button
               type="button"
               onClick={advance}
-              className="rounded-full border border-white/15 px-3 py-1.5 text-[12px] text-slate-200 hover:border-white/25 hover:text-white"
+              className="rounded-full border border-white/15 px-3 py-1.5 text-[12px] text-slate-200 hover:border-white/25 hover:text-white disabled:cursor-not-allowed disabled:border-white/5 disabled:text-slate-600"
+              disabled={phase === "ringing" || phase === "connected"}
+              title={
+                phase === "ringing" || phase === "connected"
+                  ? "Resolve the call first — Picked Up or a no-answer disposition"
+                  : "Skip to the next lead"
+              }
             >
               Skip <SkipForward size={13} className="ml-1 inline" />
             </button>
             <span className="ml-auto text-[11px] text-slate-500">
-              Space pause · ← back · → skip · 1–7 dispositions · Esc end
+              Space pause · ← back · 1–7 dispositions · Esc end
             </span>
           </div>
         </div>
+
+        {showBook && lead && (
+          <BookPanel lead={lead} contact={contact} onClose={() => setShowBook(false)} />
+        )}
 
         {/* Upcoming column */}
         <aside className="min-h-0 border-l border-white/10 bg-[#101012] p-3">
@@ -483,6 +574,7 @@ function LeadCard({
   phase,
   paused,
   skipReason,
+  now,
 }: {
   lead: Lead;
   phone: string;
@@ -492,7 +584,16 @@ function LeadCard({
   phase: Phase;
   paused: boolean;
   skipReason: string | null;
+  now: number;
 }) {
+  const firstDialLeft = lead.firstDialUntil ? Math.max(0, new Date(lead.firstDialUntil).getTime() - now) : 0;
+  const nurtureLeft = lead.nurtureClaimedUntil ? Math.max(0, new Date(lead.nurtureClaimedUntil).getTime() - now) : 0;
+  const lock =
+    firstDialLeft > 0
+      ? { kind: "first-dial" as const, by: lead.firstDialBy, ms: firstDialLeft }
+      : nurtureLeft > 0
+        ? { kind: "nurture" as const, by: lead.nurtureClaimedBy, ms: nurtureLeft }
+        : null;
   const status =
     phase === "ringing"
       ? paused
@@ -539,6 +640,15 @@ function LeadCard({
                 <CircleSlash size={12} /> DNC
               </span>
             )}
+            {lock && (
+              <span
+                className={`${PILL_BASE} ${pillToneClass(lock.kind === "first-dial" ? "amber" : "emerald")} inline-flex items-center gap-1`}
+                title={lock.kind === "first-dial" ? "First-dial exclusive — 30 min" : "Nurture claim — 30 min"}
+              >
+                <Lock size={11} />
+                {lock.by ?? "Setter"} · {fmtDuration(Math.round(lock.ms / 1000))} left
+              </span>
+            )}
           </div>
         </div>
         <div className={`flex items-center gap-2 text-[13px] font-semibold ${statusTone}`}>
@@ -581,22 +691,113 @@ function InfoTile({ label, children }: { label: string; children: React.ReactNod
   );
 }
 
+function RingingActions({
+  onPickedUp,
+  onAttempted,
+  onVoicemail,
+  onNurture,
+  onBook,
+  pickupMarked,
+}: {
+  onPickedUp: () => void;
+  onAttempted: () => void;
+  onVoicemail: () => void;
+  onNurture: () => void;
+  onBook: () => void;
+  pickupMarked: boolean;
+}) {
+  return (
+    <section className="mt-4 rounded-3xl border border-white/10 bg-[#141416] p-4">
+      <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        Resolve the call — no advance until Picked Up or no-answer
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={onPickedUp}
+          disabled={pickupMarked}
+          className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-2 text-[13px] font-semibold text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-emerald-500/40"
+        >
+          <PhoneCall size={14} /> {pickupMarked ? "Pickup recorded — pick a disposition →" : "Picked Up"}
+        </button>
+        <button
+          type="button"
+          onClick={onAttempted}
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 py-2 text-[13px] font-semibold text-slate-100 hover:bg-white/[0.15]"
+        >
+          <PhoneOff size={14} /> No Answer
+        </button>
+        <button
+          type="button"
+          onClick={onVoicemail}
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 py-2 text-[13px] font-semibold text-slate-100 hover:bg-white/[0.15]"
+        >
+          <Voicemail size={14} /> Voicemail
+        </button>
+        <div className="mx-2 w-px self-stretch bg-white/10" />
+        <button
+          type="button"
+          onClick={onNurture}
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-2 text-[12px] text-slate-200 hover:border-white/25 hover:text-white"
+          title="Tag as callback / nurture (30-min lock to you)"
+        >
+          <BookmarkPlus size={13} /> Nurture / Callback
+        </button>
+        <button
+          type="button"
+          onClick={onBook}
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-2 text-[12px] text-slate-200 hover:border-white/25 hover:text-white"
+          title="Open the Calendly booking panel"
+        >
+          <CalendarPlus size={13} /> Book
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function AutoSmsBanner({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+  return (
+    <section className="mt-3 flex items-start gap-3 rounded-2xl border border-sky-400/30 bg-sky-500/10 px-4 py-3 text-[12px] text-sky-100">
+      <MessageSquare size={14} className="mt-0.5 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-sky-200/80">
+          Auto SMS sent · 30-min first-dial lock
+        </p>
+        <p className="leading-5 text-sky-50">{text}</p>
+      </div>
+      <button type="button" onClick={onDismiss} aria-label="Dismiss" className="shrink-0 rounded p-1 text-sky-200/80 hover:bg-white/10 hover:text-white">
+        <X size={14} />
+      </button>
+    </section>
+  );
+}
+
 function DispositionPanel({
   note,
   onNoteChange,
   onPick,
+  onNurture,
+  onBook,
+  pickupMarked,
 }: {
   note: string;
   onNoteChange: (v: string) => void;
   onPick: (disp: DispositionConfig) => void;
+  onNurture: () => void;
+  onBook: () => void;
+  pickupMarked: boolean;
 }) {
+  // If Picked Up was already recorded, hide the two no-answer dispositions —
+  // they don't make sense anymore.
+  const options = pickupMarked ? DISPOSITIONS.filter((d) => d.isPickup) : DISPOSITIONS;
   return (
     <section className="glass-pane mt-4 rounded-3xl p-5">
-      <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-        How did the call go? (1–7)
+      <p className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+        {pickupMarked ? <><Check size={11} className="text-emerald-400" /> Pickup recorded · pick a disposition</> : "How did the call go?"}
       </p>
       <div className="flex flex-wrap gap-2">
-        {DISPOSITIONS.map((disp) => (
+        {options.map((disp) => (
           <button
             key={disp.id}
             type="button"
@@ -612,6 +813,21 @@ function DispositionPanel({
             </kbd>
           </button>
         ))}
+        <div className="mx-1 w-px self-stretch bg-white/10" />
+        <button
+          type="button"
+          onClick={onNurture}
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-[12px] text-slate-200 hover:border-white/25 hover:text-white"
+        >
+          <BookmarkPlus size={12} /> Nurture / Callback
+        </button>
+        <button
+          type="button"
+          onClick={onBook}
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-[12px] text-slate-200 hover:border-white/25 hover:text-white"
+        >
+          <CalendarPlus size={12} /> Book
+        </button>
       </div>
       <textarea
         value={note}

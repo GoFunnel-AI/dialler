@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { colorFor, initials } from "../lib/people";
 import type { DotKind } from "../lib/views";
-import type { LeadStatus, OppStatus } from "../types";
+import type { LeadStatus, OppStatus, PillTone } from "../types";
 
 export function Avatar({
   name,
@@ -40,15 +40,7 @@ export function StatusDot({ kind }: { kind: DotKind }) {
 // hex values sidestep the dark-mode colour overrides in index.css so
 // every tone reads crisply — unlike the earlier mix of overridden
 // bg-{tone}-100 + text-{tone}-800/900 pairs.
-export type PillTone =
-  | "amber"
-  | "emerald"
-  | "sky"
-  | "rose"
-  | "violet"
-  | "slate"
-  | "slateStrong"
-  | "gold";
+export type { PillTone } from "../types";
 
 export function pillToneClass(tone: PillTone): string {
   switch (tone) {

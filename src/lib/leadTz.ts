@@ -75,3 +75,13 @@ export function withinCallWindow(tz: TzName, now = new Date()): boolean {
   const hour = localHour(tz, now);
   return hour >= 8 && hour < 21;
 }
+
+/**
+ * The "Time Zone Relevant" smart list uses a tighter window than the dial
+ * guardrail — it surfaces leads whose local clock is in business hours
+ * (9am–8pm) so the setter only sees people they can productively reach.
+ */
+export function withinBusinessHours(tz: TzName, now = new Date()): boolean {
+  const hour = localHour(tz, now);
+  return hour >= 9 && hour < 20;
+}

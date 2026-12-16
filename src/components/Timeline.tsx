@@ -110,7 +110,7 @@ export function ActivityFeed({
     return blob.includes(q.trim().toLowerCase());
   });
 
-  const rows = toolbar && lead ? groupSms(filtered, lead) : filtered.map((activity) => ({ type: "item" as const, at: activity.at, activity }));
+  const rows = toolbar && lead ? groupSms(filtered, lead) : collapseAttempts(filtered.map((activity) => ({ type: "item" as const, at: activity.at, activity })), lead);
   const visible = leadId ? rows : rows.slice(0, 250);
 
   return (
@@ -190,6 +190,10 @@ export function ActivityFeed({
               <li key={`sms-${row.at}`}>
                 <SmsCard lead={lead} items={row.items} highlight={row.items.some((item) => item.id === highlightId)} />
               </li>
+            ) : row.type === "attempts" ? (
+              <li key={`attempts-${row.items[0]!.id}`}>
+                <CallAttemptsRow items={row.items} who={row.who} highlight={row.items.some((item) => item.id === highlightId)} />
+              </li>
             ) : row.type === "item" ? (
               <li key={row.activity.id}>
                 <ActivityRow activity={row.activity} showLead={showLead} highlight={row.activity.id === highlightId} />
@@ -203,20 +207,64 @@ export function ActivityFeed({
   );
 }
 
-function groupSms(activities: Activity[], _lead: Lead): ({ type: "sms"; at: string; items: Activity[] } | { type: "item"; at: string; activity: Activity })[] {
+type FeedRow =
+  | { type: "sms"; at: string; items: Activity[] }
+  | { type: "item"; at: string; activity: Activity }
+  | { type: "attempts"; at: string; items: Activity[]; who: string };
+
+function groupSms(activities: Activity[], lead: Lead): FeedRow[] {
   const sms = activities.filter((activity) => activity.kind === "sms");
   const rest = activities.filter((activity) => activity.kind !== "sms");
-  const rows: ({ type: "sms"; at: string; items: Activity[] } | { type: "item"; at: string; activity: Activity })[] = rest.map((activity) => ({
-    type: "item",
-    at: activity.at,
-    activity,
-  }));
+  const restRows: FeedRow[] = rest.map((activity) => ({ type: "item", at: activity.at, activity }));
+  const rows: FeedRow[] = collapseAttempts(restRows, lead);
   if (sms.length) {
     const ordered = [...sms].sort((a, b) => +new Date(a.at) - +new Date(b.at));
     rows.push({ type: "sms", at: sms[0]!.at, items: ordered });
   }
   rows.sort((a, b) => +new Date(b.at) - +new Date(a.at));
   return rows;
+}
+
+/**
+ * Collapse consecutive outbound call attempts (no-answer / voicemail) by the
+ * same setter into one "Nx attempted to call …" row. Exits as soon as the run
+ * is broken by any other activity (answered call, SMS, note, status, etc.) or
+ * by a different user.
+ */
+function collapseAttempts(rows: FeedRow[], lead?: Lead): FeedRow[] {
+  const out: FeedRow[] = [];
+  const byTimeDesc = [...rows].sort((a, b) => +new Date(b.at) - +new Date(a.at));
+  let i = 0;
+  while (i < byTimeDesc.length) {
+    const row = byTimeDesc[i]!;
+    if (row.type !== "item" || !isAttempt(row.activity)) {
+      out.push(row);
+      i++;
+      continue;
+    }
+    const first = row.activity;
+    const run: Activity[] = [first];
+    let j = i + 1;
+    while (j < byTimeDesc.length) {
+      const next = byTimeDesc[j];
+      if (!next || next.type !== "item") break;
+      if (!isAttempt(next.activity)) break;
+      if (next.activity.user !== first.user) break;
+      run.push(next.activity);
+      j++;
+    }
+    if (run.length >= 2) {
+      out.push({ type: "attempts", at: run[0]!.at, items: run, who: lead?.name ?? "lead" });
+    } else {
+      out.push(row);
+    }
+    i = j;
+  }
+  return out;
+}
+
+function isAttempt(a: Activity): boolean {
+  return a.kind === "call" && (a.outcome === "attempted" || a.outcome === "voicemail");
 }
 
 function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; highlight: boolean }) {
@@ -251,6 +299,32 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
         })}
       </div>
     </article>
+  );
+}
+
+function CallAttemptsRow({ items, who, highlight }: { items: Activity[]; who: string; highlight: boolean }) {
+  const latest = items[0]!;
+  const user = latest.user;
+  const count = items.length;
+  return (
+    <div className={`flex items-start gap-3 rounded-lg px-2 py-2 ${highlight ? "flash-in" : ""}`}>
+      <span className="mt-0.5 flex w-4 shrink-0 justify-center"><PhoneMissed size={16} className="text-rose-500" /></span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <p className="truncate font-medium text-slate-900">
+            <span className="tabular-nums">{count}x</span> attempted to call {who}
+          </p>
+          <span className="shrink-0 text-slate-500">· latest by {user}</span>
+        </div>
+        <p className="truncate text-[12px] text-slate-400">
+          First attempt {formatRowWhen(items[count - 1]!.at)} · {count} total attempts
+        </p>
+      </div>
+      <Avatar name={user} size={22} />
+      <time className="w-[4.8rem] shrink-0 whitespace-nowrap pt-0.5 text-right text-[11px] text-slate-500" dateTime={latest.at} title={`${formatDayYear(latest.at)} ${formatTime(latest.at)}`}>
+        {formatRowWhen(latest.at)}
+      </time>
+    </div>
   );
 }
 

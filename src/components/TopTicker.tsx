@@ -385,7 +385,7 @@ const ClustersRow = forwardRef<
   { clusters: Cluster[]; mode: TickerMode; flashes: Record<TickerId, boolean> }
 >(function ClustersRow({ clusters, mode, flashes }, ref) {
   return (
-    <div ref={ref} className="flex min-w-0 flex-1 items-stretch gap-2">
+    <div ref={ref} className="flex min-w-0 flex-1 items-stretch gap-3">
       {clusters.map((cluster) => (
         <ClusterCard key={cluster.id} cluster={cluster} mode={mode} flashes={flashes} />
       ))}
@@ -402,19 +402,16 @@ function ClusterCard({
   mode: TickerMode;
   flashes: Record<TickerId, boolean>;
 }) {
-  const metricGap = mode === "full" ? "gap-4" : "gap-3";
   const metrics = cluster.metrics.filter((m) => (mode === "today-only" ? m.primary : true));
+  // Equal-height segments, 16px horizontal padding, shared glass style.
+  // Height is driven by the 72px header the ticker sits in (items-stretch).
   return (
-    <div
-      className="flex shrink-0 items-stretch rounded-2xl border border-white/10 bg-white/[0.035] px-3.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-    >
-      <div className="flex flex-col items-start justify-center leading-none">
-        <ClusterLabel>{cluster.label}</ClusterLabel>
-        <div className={`mt-1.5 flex items-end ${metricGap}`}>
-          {metrics.map((m) => (
-            <MetricCell key={m.id} metric={m} mode={mode} flashing={flashes[m.id]} />
-          ))}
-        </div>
+    <div className="flex shrink-0 flex-col justify-center rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+      <ClusterLabel>{cluster.label}</ClusterLabel>
+      <div className="mt-[3px] flex items-start gap-5">
+        {metrics.map((m) => (
+          <MetricColumn key={m.id} metric={m} mode={mode} flashing={flashes[m.id]} />
+        ))}
       </div>
     </div>
   );
@@ -422,13 +419,13 @@ function ClusterCard({
 
 function ClusterLabel({ children }: { children: ReactNode }) {
   return (
-    <span className="text-[11px] font-medium text-white/55">
+    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/55">
       {children}
     </span>
   );
 }
 
-function MetricCell({
+function MetricColumn({
   metric,
   mode,
   flashing,
@@ -440,17 +437,28 @@ function MetricCell({
   const isRank = Boolean(metric.rank);
   const hasPopover = mode === "today-only" && metric.altValues && metric.altValues.length > 0;
 
-  const valueRow = isRank && metric.rank ? (
-    <div className="flex items-center gap-1.5">
-      <RankMedal rank={metric.rank.current} />
-      <span className="text-[12px] font-semibold tabular-nums text-white/75">
-        #{metric.rank.current} of {metric.rank.total}
+  if (isRank && metric.rank) {
+    // Rank is its own column: medal on the left, '#2' next to it, 'of 5' muted underneath.
+    return (
+      <div className="flex shrink-0 items-center gap-1.5" title={metric.title}>
+        <RankMedal rank={metric.rank.current} />
+        <div className="flex flex-col leading-tight">
+          <span className="text-[14px] font-semibold tabular-nums text-white">
+            #{metric.rank.current}
+          </span>
+          <span className="text-[10px] tabular-nums text-white/45">of {metric.rank.total}</span>
+        </div>
+      </div>
+    );
+  }
+
+  const column = (
+    <div className="flex shrink-0 flex-col items-start leading-tight">
+      <span className="text-[9.5px] font-semibold uppercase tracking-[0.08em] text-white/45">
+        {metric.subLabel}
       </span>
-    </div>
-  ) : (
-    <div className="flex items-center gap-1.5 leading-none">
       <span
-        className={`text-[15px] font-semibold tabular-nums leading-none transition-colors duration-500 ${
+        className={`mt-[1px] text-[17px] font-semibold tabular-nums leading-tight transition-colors duration-500 ${
           flashing
             ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
             : "text-white"
@@ -459,31 +467,22 @@ function MetricCell({
         {metric.value}
       </span>
       {typeof metric.actual === "number" && typeof metric.target === "number" && (
-        <DeltaPill actual={metric.actual} target={metric.target} />
+        <DeltaText actual={metric.actual} target={metric.target} />
       )}
-    </div>
-  );
-
-  const block = (
-    <div className="flex min-w-0 shrink-0 flex-col items-start gap-[3px] leading-none">
-      <span className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-white/45">
-        {metric.subLabel}
-      </span>
-      {valueRow}
     </div>
   );
 
   if (!hasPopover) {
     return (
       <div className="shrink-0" title={metric.title}>
-        {block}
+        {column}
       </div>
     );
   }
 
   return (
     <div className="group relative shrink-0" title={metric.title}>
-      {block}
+      {column}
       <div className="pointer-events-none invisible absolute left-1/2 top-full z-40 mt-2 -translate-x-1/2 opacity-0 transition duration-150 group-hover:visible group-hover:opacity-100">
         <div className="rounded-xl border border-white/10 bg-[#161619]/95 px-3 py-2 shadow-xl backdrop-blur-md">
           <div className="flex flex-col gap-1.5">
@@ -492,11 +491,11 @@ function MetricCell({
                 <span className="text-[10px] font-medium uppercase tracking-wide text-white/45">
                   {alt.label}
                 </span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[12px] font-semibold tabular-nums text-white">
+                <div className="flex flex-col items-end leading-tight">
+                  <span className="text-[13px] font-semibold tabular-nums text-white">
                     {alt.value}
                   </span>
-                  <DeltaPill actual={alt.actual} target={alt.target} />
+                  <DeltaText actual={alt.actual} target={alt.target} />
                 </div>
               </div>
             ))}
@@ -515,21 +514,17 @@ function deltaPct(actual: number, target: number): number | null {
   return pct;
 }
 
-function DeltaPill({ actual, target }: { actual: number; target: number }) {
+function DeltaText({ actual, target }: { actual: number; target: number }) {
   const pct = deltaPct(actual, target);
   if (pct == null) return null;
   const up = pct >= 0;
   const abs = Math.abs(pct);
-  // Cap the displayed magnitude at a clean three-digit ceiling so one huge
-  // delta can't blow out the ticker layout. The full number is still in the
-  // cell's tooltip.
+  // Cap the magnitude so a demo spike can't blow out the ticker layout.
   const display = abs > 999 ? "999+" : String(abs);
   return (
     <span
-      className={`inline-flex h-[17px] shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-semibold leading-none tabular-nums ${
-        up
-          ? "bg-emerald-500/15 text-emerald-300"
-          : "bg-rose-500/15 text-rose-300"
+      className={`mt-[1px] inline-flex items-center gap-0.5 text-[11px] font-medium leading-none tabular-nums ${
+        up ? "text-emerald-300" : "text-rose-300"
       }`}
       aria-label={`${up ? "ahead of" : "behind"} pace by ${abs}%`}
     >
@@ -538,7 +533,6 @@ function DeltaPill({ actual, target }: { actual: number; target: number }) {
       ) : (
         <ChevronDown size={10} strokeWidth={2.8} aria-hidden />
       )}
-      {up ? "+" : "−"}
       {display}%
     </span>
   );

@@ -1,5 +1,6 @@
 import { CURRENT_USER } from "../data/seed";
 import { civilInET } from "./format";
+import { tzForPhone, withinBusinessHours } from "./leadTz";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
@@ -123,6 +124,26 @@ export const SMART_VIEWS: SmartView[] = [
         (a) => a.leadId === lead.id && a.kind === "call" && a.user === me && (!a.outcome || a.outcome === "attempted"),
       ),
   },
+  {
+    id: "unconfirmed-sets",
+    name: "Unconfirmed",
+    dot: "warn",
+    badgeTone: "red",
+    group: "setter",
+    sortBy: "demo",
+    sortDir: "asc",
+    match: (lead, state, _now, me) => {
+      if (lead.setter !== me && lead.owner !== me) return false;
+      return state.opportunities.some((opp) => {
+        if (opp.leadId !== lead.id) return false;
+        if (opp.status !== "Demo Booked") return false;
+        // Any opp that isn't explicitly Confirmed counts — covers Unconfirmed,
+        // WhatsApp and Reschedule Requested in the new richer status model.
+        if (opp.confirmationStatus) return opp.confirmationStatus !== "Confirmed";
+        return opp.confirmed === false;
+      });
+    },
+  },
 
   {
     id: "urgent-dials-3m",
@@ -176,6 +197,12 @@ export const SMART_VIEWS: SmartView[] = [
     sortDir: "desc",
     match: (lead, _state, now, me) => {
       if (!lead.nurtureTaggedAt) return false;
+      // Mine: either I nurtured it, or the 30-min lock still points at me.
+      const lockedToMe =
+        lead.nurtureClaimedBy === me &&
+        !!lead.nurtureClaimedUntil &&
+        new Date(lead.nurtureClaimedUntil).getTime() > now.getTime();
+      if (lockedToMe) return true;
       if (lead.owner !== me && lead.setter !== me) return false;
       return hoursSince(lead.nurtureTaggedAt, now) < 7 * 24;
     },
@@ -187,8 +214,17 @@ export const SMART_VIEWS: SmartView[] = [
     group: "nurture",
     sortBy: "last",
     sortDir: "asc",
-    match: (lead, _state, now) => {
+    match: (lead, _state, now, me) => {
       if (!lead.nurtureTaggedAt) return false;
+      // Hide from Shared while someone else still holds the 30-min lock.
+      if (
+        lead.nurtureClaimedBy &&
+        lead.nurtureClaimedBy !== me &&
+        lead.nurtureClaimedUntil &&
+        new Date(lead.nurtureClaimedUntil).getTime() > now.getTime()
+      ) {
+        return false;
+      }
       return hoursSince(lead.nurtureTaggedAt, now) >= 7 * 24;
     },
   },
@@ -246,6 +282,19 @@ export const SMART_VIEWS: SmartView[] = [
       if (!ORGANIC_OR_PAID.has(lead.source)) return false;
       const h = hoursSince(lead.createdAt, now);
       return h >= 7 * 24 && h <= 30 * 24;
+    },
+  },
+  {
+    id: "tz-relevant",
+    name: "Time Zone Relevant",
+    dot: "green",
+    group: "working",
+    sortBy: "created",
+    sortDir: "desc",
+    match: (lead, state, now) => {
+      const contact = state.contacts.find((c) => c.leadId === lead.id);
+      if (!contact?.phone) return false;
+      return withinBusinessHours(tzForPhone(contact.phone), now);
     },
   },
   {
@@ -366,8 +415,43 @@ export const SMART_VIEWS: SmartView[] = [
   },
 ];
 
+/**
+ * Smart lists hidden from everyone except the nurture lock owner during the
+ * 30-min hold. Keep My Callback / Nurture visible to the owner (and Shared
+ * Nurture takes its own lock check), but keep shared speed / working lists
+ * clear so no two setters race onto the same lead.
+ */
+const NURTURE_SHARED_VIEWS = new Set<string>([
+  "urgent-dials-3m",
+  "speed-to-lead-all",
+  "opt-in-leads",
+  "direct-bookings-no-triage",
+  "organic-under-7",
+  "paid-under-7",
+  "organic-paid-7-30",
+  "tz-relevant",
+  "seven-frt-lifetime",
+  "ns-ca-rs",
+  "show-no-close-14",
+  "text-email-response",
+  "text-email-opened",
+  "webinar-direct-bookings",
+  "webinar-nb",
+  "webinar-optin-ns",
+  "revival-30-90",
+]);
+
+function nurtureLockHidesFromMe(lead: Lead, now: Date, me: string, viewId: string): boolean {
+  if (!NURTURE_SHARED_VIEWS.has(viewId)) return false;
+  if (!lead.nurtureClaimedBy || !lead.nurtureClaimedUntil) return false;
+  if (new Date(lead.nurtureClaimedUntil).getTime() <= now.getTime()) return false;
+  return lead.nurtureClaimedBy !== me;
+}
+
 export function leadsInView(view: SmartView, state: CrmState, now = new Date(), me = CURRENT_USER): Lead[] {
-  return state.leads.filter((lead) => view.match(lead, state, now, me));
+  return state.leads.filter(
+    (lead) => view.match(lead, state, now, me) && !nurtureLockHidesFromMe(lead, now, me, view.id),
+  );
 }
 
 export function viewCount(view: SmartView, state: CrmState, now = new Date(), me = CURRENT_USER): number {
@@ -395,8 +479,19 @@ export function revivalSignal(leadId: string, state: CrmState, now = new Date())
 
 export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
   const latest = latestByLead(state.activities, now);
-  return state.leads
+  // Unconfirmed-set leads live at the top of the inbox as "Needs Confirming"
+  // items so the setter can clear them quickly.
+  const unconfirmedLeadIds = new Set<string>();
+  for (const opp of state.opportunities) {
+    if (opp.status !== "Demo Booked") continue;
+    const isUnconfirmed = opp.confirmationStatus
+      ? opp.confirmationStatus !== "Confirmed"
+      : opp.confirmed === false;
+    if (isUnconfirmed) unconfirmedLeadIds.add(opp.leadId);
+  }
+  const normal = state.leads
     .filter((lead) => lead.status === "Potential" || lead.status === "Qualified")
+    .filter((lead) => !unconfirmedLeadIds.has(lead.id))
     .map((lead) => ({
       lead,
       t: latest.get(lead.id) ? new Date(latest.get(lead.id)!.at).getTime() : 0,
@@ -404,6 +499,17 @@ export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
     .sort((a, b) => b.t - a.t || a.lead.name.localeCompare(b.lead.name))
     .slice(0, 31)
     .map((row) => row.lead);
+  const unconfirmed = [...unconfirmedLeadIds]
+    .map((id) => state.leads.find((l) => l.id === id))
+    .filter((l): l is Lead => !!l);
+  return [...unconfirmed, ...normal];
+}
+
+export function leadIsUnconfirmedSet(state: CrmState, leadId: string): boolean {
+  return state.opportunities.some((opp) => {
+    if (opp.leadId !== leadId || opp.status !== "Demo Booked") return false;
+    return opp.confirmationStatus ? opp.confirmationStatus !== "Confirmed" : opp.confirmed === false;
+  });
 }
 
 export function unreadCount(state: CrmState, now = new Date()): number {
@@ -422,7 +528,7 @@ export function unreadCount(state: CrmState, now = new Date()): number {
 }
 
 export function getList(key: string, state: CrmState, now = new Date(), me = CURRENT_USER): { title: string; leads: Lead[]; view?: SmartView } {
-  if (key === "inbox") return { title: "My Responses", leads: inboxLeads(state, now) };
+  if (key === "inbox") return { title: "Inbox", leads: inboxLeads(state, now) };
   if (key === "leads" || key === "") return { title: "Leads", leads: state.leads };
   if (key.startsWith("view:")) {
     const view = SMART_VIEWS.find((v) => v.id === key.slice(5));

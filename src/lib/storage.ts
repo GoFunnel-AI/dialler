@@ -1,6 +1,6 @@
 import { createSeed } from "../data/seed";
 import { anchorToday, diffCivil, shiftISO } from "./format";
-import { CRM_VERSION, type Activity, type CrmState, type Lead, type Opportunity, type Task } from "../types";
+import { CRM_VERSION, DEFAULT_FIRST_DIAL_TEMPLATE, type Activity, type CrmState, type Lead, type Opportunity, type Task } from "../types";
 
 export const STORAGE_KEY = "license-scale-crm-v1";
 
@@ -51,7 +51,7 @@ export function loadState(): CrmState {
       if (parsed?.version === CRM_VERSION && Array.isArray(parsed.leads) && parsed.leads.length > 0) {
         const hydrated: CrmState = {
           ...parsed,
-          celebration: parsed.celebration ?? null,
+          settings: parsed.settings ?? { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE },
           conversations: Array.isArray(parsed.conversations) && parsed.conversations.length > 0
             ? parsed.conversations
             : [

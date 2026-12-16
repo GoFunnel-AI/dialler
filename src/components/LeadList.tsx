@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone, PhoneCall } from "lucide-react";
+import { localTimeString, tzForPhone } from "../lib/leadTz";
+import { SET_CONFIRMATION_STATUSES, type SetConfirmationStatus } from "../types";
 import {
   findView,
   getList,
   latestByLead,
+  leadIsUnconfirmedSet,
   primaryOpp,
   revivalSignal,
   URGENT_WARNING_MS,
@@ -16,6 +19,7 @@ import { useCrm } from "../state/CrmContext";
 import { CURRENT_USER } from "../data/seed";
 import { createSession } from "../lib/powerDialerStore";
 import { DEFAULT_DISPOSITION, DISPOSITIONS, type Disposition } from "../lib/dispositions";
+import { bookingPillTone, bookingType, sourceLabel } from "../lib/labels";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
 type SortKey = "name" | "status" | "owner" | "source" | "last" | "opp" | "created" | "demo" | "channel" | "age";
@@ -33,7 +37,7 @@ function kindLabel(activity: Activity): string {
 export function LeadList({ listKey }: { listKey?: string }) {
   const { viewId } = useParams();
   const navigate = useNavigate();
-  const { state, flash } = useCrm();
+  const { state, flash, confirmSet } = useCrm();
   const me = state.session.signedInAs ?? CURRENT_USER;
   const view = viewId ? findView(viewId) : undefined;
   const key = listKey ?? (viewId ? `view:${viewId}` : "leads");
@@ -42,7 +46,16 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const isRga = viewId?.startsWith("rga-");
   const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
   const isUrgent = viewId === "urgent-dials-3m";
-  const isTodaysSets = viewId === "todays-sets";
+  const isTodaysSets = viewId === "todays-sets" || viewId === "unconfirmed-sets";
+  const isUnconfirmed = viewId === "unconfirmed-sets";
+  const isTzRelevant = viewId === "tz-relevant";
+  // Keep tz-relevant ticking so the Local Time column stays current.
+  const [, setTzTick] = useState(0);
+  useEffect(() => {
+    if (!isTzRelevant) return;
+    const t = window.setInterval(() => setTzTick((v) => (v + 1) % 1000), 30_000);
+    return () => window.clearInterval(t);
+  }, [isTzRelevant]);
   const hideOwner =
     viewId === "urgent-dials-3m" || viewId === "speed-to-lead-all" || viewId === "opt-in-leads";
 
@@ -252,6 +265,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       )}
                       {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
                       <Th label="Source" onClick={() => toggle("source")} />
+                      {isTzRelevant && <th className="px-4 py-2 font-semibold uppercase tracking-wide">Local Time</th>}
                       {isRevival && <Th label="Signal" onClick={() => toggle("last")} />}
                       {isRga && <Th label="Closer" onClick={() => toggle("owner")} />}
                       {isRga && <Th label="Program" onClick={() => toggle("name")} />}
@@ -303,6 +317,8 @@ export function LeadList({ listKey }: { listKey?: string }) {
                         setDispositions((prev) => ({ ...prev, [lead.id]: value }))
                       }
                       onCall={() => startSingleLeadDialer(lead.id)}
+                      onConfirm={confirmSet}
+                      allowEditConfirmation={isUnconfirmed}
                     />
                   ) : (
                     <>
@@ -343,7 +359,13 @@ export function LeadList({ listKey }: { listKey?: string }) {
                     <>
                       {isInbox ? (
                         <td className="px-4 py-2.5">
-                          <ChannelBadge kind={inboundLast?.kind ?? "email"} />
+                          {leadIsUnconfirmedSet(state, lead.id) ? (
+                            <span className={`${PILL_BASE} ${pillToneClass("amber")} inline-flex items-center gap-1`} title="Unconfirmed demo — confirm from the Unconfirmed list">
+                              Needs Confirming
+                            </span>
+                          ) : (
+                            <ChannelBadge kind={inboundLast?.kind ?? "email"} />
+                          )}
                         </td>
                       ) : (
                         <td className="px-4 py-2.5">
@@ -351,7 +373,12 @@ export function LeadList({ listKey }: { listKey?: string }) {
                         </td>
                       )}
                       {!hideOwner && <td className="px-4 py-2.5 text-slate-700">{lead.owner}</td>}
-                      <td className="px-4 py-2.5 text-slate-700">{lead.source}</td>
+                      <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
+                      {isTzRelevant && (
+                        <td className="px-4 py-2.5 tabular-nums text-slate-200">
+                          {localTimeString(tzForPhone(state.contacts.find((c) => c.leadId === lead.id)?.phone))}
+                        </td>
+                      )}
                       {isRevival && (
                         <td className="px-4 py-2.5 text-slate-500">
                           {signal ? `${signal.label} · ${formatRowWhen(signal.at)}` : "—"}
@@ -456,6 +483,12 @@ function shortSource(lead: Lead): string {
       return "Organic";
     case "referral":
       return "Referral";
+    case "linkedin":
+      return "LI";
+    case "twitter":
+      return "X";
+    case "dmSetter":
+      return "DM";
   }
 }
 
@@ -587,21 +620,7 @@ function formatEtTime(iso: string): string {
 }
 
 function sourceDisplay(lead: Lead): string {
-  if (lead.funnelType === "webinar") return "Webinar";
-  if (lead.sourceDetail) return lead.sourceDetail;
-  const paid = lead.channel === "paid";
-  switch (lead.source) {
-    case "facebook":
-      return paid ? "Facebook Ads" : "Facebook Organic";
-    case "instagram":
-      return paid ? "Instagram Ads" : "Instagram Organic";
-    case "youtube":
-      return paid ? "YouTube Ads" : "YouTube";
-    case "organic":
-      return "Organic";
-    case "referral":
-      return "Referral";
-  }
+  return sourceLabel(lead);
 }
 
 function TodaysSetsRow({
@@ -610,15 +629,20 @@ function TodaysSetsRow({
   disposition,
   onDispositionChange,
   onCall,
+  onConfirm,
+  allowEditConfirmation,
 }: {
   lead: Lead;
   opp: ReturnType<typeof primaryOpp>;
   disposition: Disposition;
   onDispositionChange: (value: Disposition) => void;
   onCall: () => void;
+  onConfirm: (oppId: string, status?: SetConfirmationStatus) => void;
+  allowEditConfirmation: boolean;
 }) {
-  const confirmed = opp?.confirmed !== false;
-  const direct = opp?.bookedVia === "direct";
+  const status: SetConfirmationStatus = opp?.confirmationStatus ?? (opp?.confirmed === false ? "Unconfirmed" : "Confirmed");
+  const confirmed = status === "Confirmed";
+  const confirmationTone = confirmationPillTone(status);
   return (
     <>
       <td className="px-4 py-2.5 font-medium text-slate-900">
@@ -639,8 +663,8 @@ function TodaysSetsRow({
         {opp ? formatEtTime(opp.demoAt) : "—"}
       </td>
       <td className="px-4 py-2.5">
-        <span className={`${PILL_BASE} ${pillToneClass(direct ? "sky" : "amber")}`}>
-          {direct ? "Direct" : "Triage"}
+        <span className={`${PILL_BASE} ${pillToneClass(bookingPillTone(bookingType(opp)))}`}>
+          {bookingType(opp)}
         </span>
       </td>
       <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>
@@ -663,10 +687,38 @@ function TodaysSetsRow({
           ))}
         </select>
       </td>
-      <td className="px-4 py-2.5">
-        <span className={`${PILL_BASE} ${pillToneClass(confirmed ? "emerald" : "rose")}`}>
-          {confirmed ? "Confirmed" : "Unconfirmed"}
-        </span>
+      <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+        {allowEditConfirmation && opp ? (
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label={`Confirm ${lead.name}`}
+              checked={confirmed}
+              disabled={confirmed}
+              onChange={(e) => {
+                if (e.target.checked) onConfirm(opp.id, "Confirmed");
+              }}
+              className="h-4 w-4 cursor-pointer accent-emerald-500"
+              title={confirmed ? "Already confirmed" : "Mark as Confirmed"}
+            />
+            <select
+              value={status}
+              onChange={(e) => onConfirm(opp.id, e.target.value as SetConfirmationStatus)}
+              aria-label={`Confirmation status for ${lead.name}`}
+              className={`${PILL_BASE} ${pillToneClass(confirmationTone)} cursor-pointer appearance-none pr-6 outline-none focus:ring-1 focus:ring-sky-400`}
+            >
+              {SET_CONFIRMATION_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <span className={`${PILL_BASE} ${pillToneClass(confirmationTone)}`}>
+            {status}
+          </span>
+        )}
       </td>
       <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
         <button
@@ -680,6 +732,19 @@ function TodaysSetsRow({
       </td>
     </>
   );
+}
+
+function confirmationPillTone(status: SetConfirmationStatus): "emerald" | "rose" | "sky" | "amber" {
+  switch (status) {
+    case "Confirmed":
+      return "emerald";
+    case "Unconfirmed":
+      return "rose";
+    case "WhatsApp":
+      return "sky";
+    case "Reschedule Requested":
+      return "amber";
+  }
 }
 
 function ChannelBadge({ kind }: { kind: "sms" | "email" | "call" | "task" | "note" | "meeting" | "status" }) {

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { CURRENT_USER } from "../data/seed";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
+import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
 import { PageHeader, StatusDot } from "./ui";
 
 export function ContactsPage() {
@@ -76,8 +77,9 @@ export function AllViewsPage() {
 const ROTATION_NUMBERS = ["+1 (215) 555-0180", "+1 (310) 555-0142", "+1 (646) 555-0101"];
 
 export function SettingsPage() {
-  const { state, reset } = useCrm();
+  const { state, reset, settings, updateSettings } = useCrm();
   const [confirm, setConfirm] = useState(false);
+  const [templateDraft, setTemplateDraft] = useState(settings.firstDialTemplate);
   const me = state.session.signedInAs ?? CURRENT_USER;
   const email = state.session.email ?? `${me.split(" ")[0]?.toLowerCase()}@licenseandscale.com`;
   const sessionStart = state.session.sessionStart ? new Date(state.session.sessionStart) : null;
@@ -138,6 +140,41 @@ export function SettingsPage() {
           </span>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
+          <h2 className="font-semibold">First-dial auto SMS</h2>
+          <p className="mt-1 text-slate-400">
+            Sent automatically when the first dial on a brand-new lead gets no pickup. Supports <code className="rounded bg-black/30 px-1">{"{FirstName}"}</code>, <code className="rounded bg-black/30 px-1">{"{Resource}"}</code>, and <code className="rounded bg-black/30 px-1">{"{User}"}</code>. The lead is then locked to that setter for 30 min.
+          </p>
+          <textarea
+            value={templateDraft}
+            onChange={(e) => setTemplateDraft(e.target.value)}
+            rows={3}
+            className="mt-2 w-full resize-none rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[13px] text-slate-100 outline-none focus:border-white/20"
+          />
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => updateSettings({ firstDialTemplate: templateDraft })}
+              disabled={templateDraft === settings.firstDialTemplate}
+              className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-40"
+            >
+              Save template
+            </button>
+            <button
+              type="button"
+              onClick={() => setTemplateDraft(DEFAULT_FIRST_DIAL_TEMPLATE)}
+              className="rounded-lg border border-white/15 px-3 py-1.5 text-[13px] text-slate-200"
+            >
+              Reset to default
+            </button>
+          </div>
+        </section>
+        <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
+          <h2 className="font-semibold">Notifications</h2>
+          <p className="mt-1 text-slate-400">
+            Three cards appear in the top-right stack: New Lead, New Offer Opt-In, and New Direct Booking. There is no dial-count milestone, confetti, flourish sound, or team broadcast in this build.
+          </p>
+        </section>
+        <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Time</h2>
           <p className="mt-1 text-slate-700">US Eastern (America/New_York)</p>
           <p className="text-[12px] text-slate-500">Every clock time in this CRM is shown in that zone.</p>
@@ -174,13 +211,21 @@ export function HelpPage() {
         <p>
           License & Scale CRM is a placeholder workspace for Raff Talbot. The people, campaigns, and timelines are example data. Nothing here is a live customer record.
         </p>
-        <p>Open a lead from My Responses, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
-        <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost.</p>
-        <p>Reports is the Setter Power Dialing view. Headline tiles track dials, pickups (answered calls, with pickup % under the number), and conversations of 4 minutes or more (with % of pickups under the number) against today's target. The Setter Leaderboard adds outbound vs triage split, sets, set rate, show rate, DPL (dials ÷ leads dialed, target 2.5–3.5), hours, speed to lead and talk time. Today, week to date and month to date are US Eastern. Green is on target, amber within 20%, red behind.</p>
-        <p>Power Dialer is the setter home: when a new lead arrives it pops onto the field, click it to claim and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead. Every 100 dials fires a confetti celebration and broadcasts to the whole team. The leaderboard ranks setters by sets booked today.</p>
-        <p>Calendar shows your demos, the team view, and Unbooked for direct bookings that need confirmation; a demo booked today that is still unconfirmed shows a fire glow.</p>
-        <p>Top-right notifications are the Apple-style claim stack. The side chat sits on a button at the bottom right.</p>
-        <p>Signed out after 10 minutes with no activity (clicks, keypresses or tab changes; being on a call never counts as idle, however long). The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>
+        <p>Open a lead from the Inbox, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Consecutive unanswered call attempts collapse into one line (e.g. "4x attempted to call — Natalie Borovska") so the feed stays clean. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
+        <p>Lead page header: the source block (e.g. Resource Opt-In: Agency Pricing Playbook) sits at the very top, with phone, email, time zone and the lead's live local time always visible under it. Opt-in form fields and secondary contacts live in the collapsible details line.</p>
+        <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost. Booking Type is one of Direct, Triage, Outbound, or DM Setter (each has its own pastel pill). Sources: Organic (YouTube), Organic (Instagram), DM Setter Lead, LI/X Lead, Webinar Opt-In, Resource Opt-In, Referral, FB Ads.</p>
+        <p>Reports is the Setter Power Dialing view. Headline tiles track dials, pickups (from Picked Up clicks in the dialer, with pickup % under the number), and conversations of 4 minutes or more (with % of pickups under the number) against today's target. The Setter Leaderboard adds outbound vs triage split, sets, set rate, show rate, DPL (dials ÷ leads dialed, target 2.5–3.5), hours, speed to lead and talk time. Today, week to date and month to date are US Eastern. Green is on target, amber within 20%, red behind.</p>
+        <p>Power Dialer is the setter home: when a new lead arrives it pops onto the field, click it to claim and dial. The setter can't end the call or advance until they press Picked Up or a no-answer disposition — dials can't be fluffed. Picked Up is what counts for pickup rate. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead.</p>
+        <p>First dial on a new lead: if there's no pickup, the auto SMS fires ({"\"Hey {FirstName}, saw you just opted in for {Resource}. I'll give you a call within the next 30 minutes.\""}) and the lead is locked to that setter for 30 minutes with a countdown badge. Only one setter can claim a new lead via Claim & Dial; after 30 min anyone can.</p>
+        <p>Needs Nurture / Callback is a one-click button on the lead page and in the Power Dialer — no modal, no required notes. The setter and the current time are auto-filled, the lead leaves the shared smart lists and lands in that setter's My Callback / Nurture list, exclusive to them for 30 minutes (shown as a lock badge).</p>
+        <p>Confirmations: Unconfirmed sets land in a dedicated Setter view and in the Inbox as "Needs Confirming" items. Flip Status with the single checkbox or the dropdown — values are Confirmed (mint), Unconfirmed, WhatsApp, or Reschedule Requested.</p>
+        <p>Time Zone Relevant (Working Lists) surfaces leads whose local clock is between 9 AM and 8 PM, with a live Local Time column; it's dialable like the rest.</p>
+        <p>Booking: the Book button on the lead page and in the dialer opens an in-app Calendly panel, pre-filled with the lead's name, email and phone. There's no manual set entry.</p>
+        <p>Templates: the Email and SMS composers have a Templates row with four to five starter templates (Opt-in follow-up, Confirmation reminder, Missed call, Reschedule, Whisperflow). Picking one fills Subject and Body with {"{FirstName}"}, {"{Resource}"} and {"{User}"} interpolated. Edit the first-dial auto-SMS template from Settings.</p>
+        <p>Calendar: Team View is the default tab and sits first, followed by "Raff's Calendly" (named after the signed-in user), Setter View, Closer View, and Unbooked. Unbooked collects direct bookings that need confirmation; a demo booked today that's still unconfirmed shows a fire glow.</p>
+        <p>Tasks and Inbox are separate sidebar items. Tasks shows Overdue (red) at the top, Due Today, and Upcoming; complete a task inline.</p>
+        <p>Top-right notifications are the Apple-style claim stack — three kinds only: New Lead, New Offer Opt-In, and New Direct Booking (plus the 30-min first-dial SMS behaviour on the Power Dialer). There's no dial-count milestone, confetti, or team broadcast in this build. The side chat sits on a button at the bottom right.</p>
+        <p>Signed out after 10 minutes with no activity (clicks, keypresses or tab changes; being on a call never counts as idle). The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>
         <p>Press / to jump to search.</p>
       </div>
     </div>

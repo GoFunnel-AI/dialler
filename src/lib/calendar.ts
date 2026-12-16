@@ -89,7 +89,7 @@ export interface CalEvent {
   oppId?: string;
   oppStatus?: OppStatus;
   confirmed?: boolean;
-  bookedVia?: "setter" | "direct" | "calendly" | "outbound";
+  bookedVia?: "setter" | "direct" | "calendly" | "outbound" | "dmSetter";
   example?: boolean;
   /** For team meetings: attendee group so views can filter. */
   attendees?: "all" | "setters" | "closers";

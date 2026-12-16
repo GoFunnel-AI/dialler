@@ -3,6 +3,7 @@ import { CURRENT_USER } from "../data/seed";
 import { freshState, loadState, saveState } from "../lib/storage";
 import type {
   Activity,
+  AppSettings,
   CallMode,
   ChatMessage,
   CrmState,
@@ -10,9 +11,11 @@ import type {
   LeadStatus,
   Notification,
   Opportunity,
+  SetConfirmationStatus,
   Task,
 } from "../types";
-import { partsET } from "../lib/format";
+import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
+import { firstName } from "../lib/format";
 
 export const COOLDOWN_SECONDS = 300;
 // A setter is signed out after 10 minutes with no user input anywhere in the
@@ -21,6 +24,12 @@ export const IDLE_SIGNOUT_SECONDS = 10 * 60;
 export const DPL_TARGET_LOW = 2.5;
 export const DPL_TARGET_HIGH = 3.5;
 export const COMPANY_DOMAIN = "licenseandscale.com";
+/**
+ * The 30-minute exclusive window for both first-dial fresh leads and
+ * nurture/callback holds. After it elapses the lock expires and anyone can
+ * claim the lead again.
+ */
+export const EXCLUSIVE_HOLD_MS = 30 * 60 * 1000;
 
 export interface SignInResult {
   ok: boolean;
@@ -56,22 +65,27 @@ interface CrmApi {
   cooldownRemaining: (leadId: string) => number;
   needsReauth: boolean;
   clearReauth: () => void;
-  celebrate: (name: string, dialCount: number, mine?: boolean) => void;
-  clearCelebration: () => void;
   logSummitSet: (setter: string, leadName?: string) => void;
+  /** One-click Nurture/Callback tag. Auto-fills setter=me, time=now, 30-min lock. */
+  markNurture: (leadId: string) => void;
+  /** Explicit Picked Up from the dialer or lead bar. Counts as a pickup in Reports. */
+  markPickup: (leadId: string) => string | undefined;
+  /** Confirms a set (defaults to Confirmed; also accepts WhatsApp / Reschedule Requested). */
+  confirmSet: (oppId: string, status?: SetConfirmationStatus) => void;
+  /** Sends the first-dial auto SMS + starts the 30-min first-dial lock. */
+  sendFirstDialSms: (leadId: string) => void;
+  /** True if the current user may dial this lead (not locked by another setter's exclusive). */
+  canClaimNow: (leadId: string) => boolean;
+  /** Patch app settings (e.g. edit the first-dial SMS template). */
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  settings: AppSettings;
 }
 
-export const DIAL_MILESTONE = 100;
 
 const CrmContext = createContext<CrmApi | null>(null);
 
 function nid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function samePartsETDay(iso: string, today: { y: number; m: number; d: number }): boolean {
-  const p = partsET(new Date(iso));
-  return p.y === today.y && p.m === today.m && p.d === today.d;
 }
 
 const TEMPLATE_WHISPERFLOW = (setter: string) =>
@@ -335,12 +349,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const me = current.session.signedInAs ?? CURRENT_USER;
       const until = new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString();
       const activityId = nid("act");
-      const today = partsET(new Date(nowIso));
-      const dialsToday =
-        current.activities.filter(
-          (a) => a.kind === "call" && a.user === me && samePartsETDay(a.at, today),
-        ).length + 1;
-      const hitMilestone = dialsToday > 0 && dialsToday % DIAL_MILESTONE === 0;
       setState((prev) => ({
         ...prev,
         activities: [
@@ -364,26 +372,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           lastDialAt: nowIso,
           cooldowns: { ...prev.session.cooldowns, [leadId]: until },
         },
-        celebration: hitMilestone
-          ? { id: nid("celebrate"), at: nowIso, name: me, dialCount: dialsToday, mine: true }
-          : prev.celebration,
       }));
       mark(activityId);
       return { ok: true };
     },
     [mark],
   );
-
-  const celebrate = useCallback<CrmApi["celebrate"]>((name, dialCount, mine = false) => {
-    setState((prev) => ({
-      ...prev,
-      celebration: { id: nid("celebrate"), at: new Date().toISOString(), name, dialCount, mine },
-    }));
-  }, []);
-
-  const clearCelebration = useCallback<CrmApi["clearCelebration"]>(() => {
-    setState((prev) => (prev.celebration ? { ...prev, celebration: null } : prev));
-  }, []);
 
   const logSummitSet = useCallback<CrmApi["logSummitSet"]>((setter, leadName) => {
     setState((prev) => {
@@ -434,6 +428,147 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     },
     [state.session.cooldowns],
   );
+
+  const markNurture = useCallback<CrmApi["markNurture"]>(
+    (leadId) => {
+      const current = stateRef.current;
+      const lead = current.leads.find((l) => l.id === leadId);
+      if (!lead) return;
+      const me = current.session.signedInAs ?? CURRENT_USER;
+      const nowIso = new Date().toISOString();
+      const until = new Date(Date.now() + EXCLUSIVE_HOLD_MS).toISOString();
+      updateLead(leadId, {
+        nurtureTaggedAt: nowIso,
+        nurtureClaimedBy: me,
+        nurtureClaimedUntil: until,
+      });
+      const contact = current.contacts.find((c) => c.leadId === leadId);
+      addActivity({
+        leadId,
+        contactId: contact?.id ?? "",
+        kind: "note",
+        at: nowIso,
+        user: me,
+        body: `Tagged for callback / nurture — 30-min lock to ${me}.`,
+      });
+      flash("Tagged for callback · 30-min lock");
+    },
+    [addActivity, flash, updateLead],
+  );
+
+  const markPickup = useCallback<CrmApi["markPickup"]>(
+    (leadId) => {
+      const current = stateRef.current;
+      const lead = current.leads.find((l) => l.id === leadId);
+      if (!lead) return undefined;
+      const contact = current.contacts.find((c) => c.leadId === leadId);
+      const me = current.session.signedInAs ?? CURRENT_USER;
+      const nowIso = new Date().toISOString();
+      const id = nid("act");
+      setState((prev) => ({
+        ...prev,
+        activities: [
+          {
+            id,
+            leadId,
+            contactId: contact?.id ?? "",
+            kind: "call",
+            at: nowIso,
+            user: me,
+            direction: "outbound",
+            outcome: "answered",
+            durationSec: 45,
+            mode: "outbound",
+            dispositionTag: "pickup",
+          },
+          ...prev.activities,
+        ],
+        session: { ...prev.session, lastDialAt: nowIso },
+      }));
+      mark(id);
+      flash("Picked Up logged");
+      return id;
+    },
+    [flash, mark],
+  );
+
+  const confirmSet = useCallback<CrmApi["confirmSet"]>(
+    (oppId, status = "Confirmed") => {
+      updateOpportunity(oppId, { confirmed: status === "Confirmed", confirmationStatus: status });
+      flash(`Set marked ${status}`);
+    },
+    [flash, updateOpportunity],
+  );
+
+  const sendFirstDialSms = useCallback<CrmApi["sendFirstDialSms"]>(
+    (leadId) => {
+      const current = stateRef.current;
+      const lead = current.leads.find((l) => l.id === leadId);
+      if (!lead) return;
+      const contact = current.contacts.find((c) => c.leadId === leadId);
+      const me = current.session.signedInAs ?? CURRENT_USER;
+      const first = firstName(lead.name);
+      const resource = lead.optInResource || "the resource";
+      const template = (current.settings?.firstDialTemplate ?? DEFAULT_FIRST_DIAL_TEMPLATE)
+        .replaceAll("{FirstName}", first)
+        .replaceAll("{Resource}", resource)
+        .replaceAll("{User}", firstName(me));
+      const nowIso = new Date().toISOString();
+      const until = new Date(Date.now() + EXCLUSIVE_HOLD_MS).toISOString();
+      const id = nid("act");
+      setState((prev) => ({
+        ...prev,
+        activities: [
+          {
+            id,
+            leadId,
+            contactId: contact?.id ?? "",
+            kind: "sms",
+            at: nowIso,
+            user: me,
+            direction: "outbound",
+            body: template,
+            syncedFrom: "twilio",
+            auto: true,
+          },
+          ...prev.activities,
+        ],
+        leads: prev.leads.map((l) =>
+          l.id === leadId
+            ? { ...l, firstDialBy: me, firstDialUntil: until, firstDialSmsAt: nowIso, owner: me, setter: me }
+            : l,
+        ),
+      }));
+      mark(id);
+      flash("Auto SMS sent · 30-min first-dial lock");
+    },
+    [flash, mark],
+  );
+
+  const canClaimNow = useCallback<CrmApi["canClaimNow"]>(
+    (leadId) => {
+      const current = stateRef.current;
+      const lead = current.leads.find((l) => l.id === leadId);
+      if (!lead) return false;
+      const me = current.session.signedInAs ?? CURRENT_USER;
+      const nowMs = Date.now();
+      if (lead.firstDialUntil && new Date(lead.firstDialUntil).getTime() > nowMs) {
+        if (lead.firstDialBy && lead.firstDialBy !== me) return false;
+      }
+      if (lead.nurtureClaimedUntil && new Date(lead.nurtureClaimedUntil).getTime() > nowMs) {
+        if (lead.nurtureClaimedBy && lead.nurtureClaimedBy !== me) return false;
+      }
+      return true;
+    },
+    [],
+  );
+
+  const updateSettings = useCallback<CrmApi["updateSettings"]>((patch) => {
+    setState((current) => ({
+      ...current,
+      settings: { ...(current.settings ?? { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE }), ...patch },
+    }));
+  }, []);
 
   // Idle timer: sign the user out after 10 min with no user input anywhere in
   // the app. Any click, keypress or tab becoming visible resets it (see the
@@ -503,9 +638,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       cooldownRemaining,
       needsReauth,
       clearReauth,
-      celebrate,
-      clearCelebration,
       logSummitSet,
+      markNurture,
+      markPickup,
+      confirmSet,
+      sendFirstDialSms,
+      canClaimNow,
+      updateSettings,
+      settings: state.settings ?? { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE },
     }),
     [
       state,
@@ -534,9 +674,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       cooldownRemaining,
       needsReauth,
       clearReauth,
-      celebrate,
-      clearCelebration,
       logSummitSet,
+      markNurture,
+      markPickup,
+      confirmSet,
+      sendFirstDialSms,
+      canClaimNow,
+      updateSettings,
     ],
   );
 
