@@ -308,7 +308,7 @@ export const SMART_VIEWS: SmartView[] = [
   },
   {
     id: "webinar-nb",
-    name: "Webinar [NB]",
+    name: "Webinar [Show/NB]",
     dot: "warn",
     group: "webinar",
     sortBy: "created",

@@ -267,47 +267,102 @@ export function TopTicker() {
   ];
 
   const outerRef = useRef<HTMLDivElement | null>(null);
-  const innerRef = useRef<HTMLDivElement | null>(null);
+  const measureRef = useRef<HTMLDivElement | null>(null);
   const [marquee, setMarquee] = useState(false);
+  const [scale, setScale] = useState<number>(1);
+  const [naturalWidth, setNaturalWidth] = useState<number>(0);
 
   useEffect(() => {
     const outer = outerRef.current;
-    const inner = innerRef.current;
-    if (!outer || !inner) return;
+    const measure = measureRef.current;
+    if (!outer || !measure) return;
+    // Below this scale, all-8-visible becomes unreadable — switch to marquee.
+    const MIN_SCALE = 0.65;
     const check = () => {
-      const needed = inner.scrollWidth / 2 + 24;
-      setMarquee(needed > outer.clientWidth);
+      const outerW = outer.clientWidth - 24; // subtract px-3 inner padding
+      const natural = measure.scrollWidth;
+      setNaturalWidth(natural);
+      if (natural <= outerW) {
+        setScale(1);
+        setMarquee(false);
+      } else {
+        const s = outerW / natural;
+        if (s >= MIN_SCALE) {
+          setScale(s);
+          setMarquee(false);
+        } else {
+          setScale(1);
+          setMarquee(true);
+        }
+      }
     };
     check();
     const ro = new ResizeObserver(check);
     ro.observe(outer);
-    ro.observe(inner);
+    ro.observe(measure);
     return () => ro.disconnect();
   }, [items.length]);
+
+  const marqueeGap = "gap-4";
 
   return (
     <div
       ref={outerRef}
       aria-label="Team performance ticker (example data)"
-      className="group relative flex min-w-0 max-w-[720px] flex-1 items-stretch overflow-hidden rounded-md border border-amber-500/70 bg-black text-[11px] font-bold shadow-[inset_0_0_8px_rgba(249,115,22,0.18),0_0_6px_rgba(249,115,22,0.25)]"
+      className="group relative flex min-w-0 flex-1 items-stretch overflow-hidden rounded-md border border-amber-500/70 bg-black text-[11px] font-bold shadow-[inset_0_0_8px_rgba(249,115,22,0.18),0_0_6px_rgba(249,115,22,0.25)]"
     >
+      {/* Off-flow measurer — mirrors the non-marquee layout (text-[11px] + gap-3)
+          so scrollWidth reflects the minimum needed to fit all 8 items at natural size. */}
+      <div
+        ref={measureRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute left-0 top-0 flex items-stretch gap-3 whitespace-nowrap text-[11px] font-mono font-bold tracking-wider"
+      >
+        {items.map((item) => (
+          <TickerCell key={`m-${item.id}`} item={item} flashing={false} />
+        ))}
+      </div>
+
       <div className="relative flex min-w-0 flex-1 items-stretch overflow-hidden whitespace-nowrap px-3 py-1.5 font-mono tracking-wider">
-        <div
-          ref={innerRef}
-          className={`flex items-stretch gap-5 ${marquee ? "ticker-marquee group-hover:[animation-play-state:paused]" : ""}`}
-          style={{ willChange: marquee ? "transform" : undefined }}
-        >
-          <div className="flex shrink-0 items-stretch gap-5">
+        {marquee ? (
+          <div
+            className={`flex items-stretch ${marqueeGap} ticker-marquee group-hover:[animation-play-state:paused]`}
+            style={{ willChange: "transform" }}
+          >
+            <div className={`flex shrink-0 items-stretch ${marqueeGap}`}>
+              {items.map((item) => (
+                <TickerCell key={item.id} item={item} flashing={flashes[item.id]} />
+              ))}
+            </div>
+            <div
+              className={`ml-5 flex shrink-0 items-stretch ${marqueeGap}`}
+              aria-hidden="true"
+            >
+              {items.map((item) => (
+                <TickerCell key={`dup-${item.id}`} item={item} flashing={false} />
+              ))}
+            </div>
+          </div>
+        ) : scale < 1 && naturalWidth > 0 ? (
+          <div
+            className="flex items-stretch justify-between gap-3"
+            style={{
+              width: `${naturalWidth}px`,
+              transform: `scale(${scale})`,
+              transformOrigin: "left center",
+            }}
+          >
             {items.map((item) => (
               <TickerCell key={item.id} item={item} flashing={flashes[item.id]} />
             ))}
           </div>
-          <div className={`flex shrink-0 items-stretch gap-5 ${marquee ? "ml-5" : "hidden"}`} aria-hidden="true">
+        ) : (
+          <div className="flex w-full items-stretch justify-between gap-3">
             {items.map((item) => (
-              <TickerCell key={`dup-${item.id}`} item={item} flashing={false} />
+              <TickerCell key={item.id} item={item} flashing={flashes[item.id]} />
             ))}
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
