@@ -85,13 +85,55 @@ function headlineStats(stats: SetterStats, scale: number, people: number): Headl
   ];
 }
 
-function heatStyle(value: number, max: number): { background: string; color: string } {
-  if (!value || !max) return { background: "#2c2c2e", color: "transparent" };
+type HeatPalette = {
+  empty: string;
+  emptyText: string;
+  steps: Array<{ bg: string; fg: string }>;
+};
+
+const HEAT_PALETTES: Record<"dials" | "bookings" | "pickups", HeatPalette> = {
+  dials: {
+    empty: "#2c2c2e",
+    emptyText: "transparent",
+    steps: [
+      { bg: "#1c3d66", fg: "#d6e8ff" },
+      { bg: "#0a84ff", fg: "#fff" },
+      { bg: "#409cff", fg: "#fff" },
+      { bg: "#64d2ff", fg: "#041018" },
+    ],
+  },
+  bookings: {
+    empty: "#2c2c2e",
+    emptyText: "transparent",
+    steps: [
+      { bg: "#0f4b32", fg: "#c4f5de" },
+      { bg: "#10b981", fg: "#04140b" },
+      { bg: "#34d399", fg: "#04140b" },
+      { bg: "#6ee7b7", fg: "#04140b" },
+    ],
+  },
+  pickups: {
+    empty: "#2c2c2e",
+    emptyText: "transparent",
+    steps: [
+      { bg: "#3a2b5a", fg: "#e9ddff" },
+      { bg: "#8b5cf6", fg: "#fff" },
+      { bg: "#a78bfa", fg: "#1a0d3f" },
+      { bg: "#d8b4fe", fg: "#1a0d3f" },
+    ],
+  },
+};
+
+function heatStyle(
+  value: number,
+  max: number,
+  palette: HeatPalette,
+): { background: string; color: string } {
+  if (!value || !max) return { background: palette.empty, color: palette.emptyText };
   const t = value / max;
-  if (t < 0.25) return { background: "#1c3d66", color: "#d6e8ff" };
-  if (t < 0.5) return { background: "#0a84ff", color: "#fff" };
-  if (t < 0.75) return { background: "#409cff", color: "#fff" };
-  return { background: "#64d2ff", color: "#041018" };
+  const idx = t < 0.25 ? 0 : t < 0.5 ? 1 : t < 0.75 ? 2 : 3;
+  const step = palette.steps[idx]!;
+  return { background: step.bg, color: step.fg };
 }
 
 interface SetterExtras {
@@ -332,13 +374,21 @@ function paceBarColor(pace: Pace): string {
 
 const RATE_OPTIONS: RateKey[] = ["dialsPerHour", "pickupsPerHour", "bookingsPerHour"];
 
-type HeatMetric = "dials" | "pickups" | "bookings";
-const HEAT_METRIC_LABEL: Record<HeatMetric, { title: string; noun: string; option: string }> = {
-  dials: { title: "Dials Per Hour", noun: "dials", option: "Dials Per Hour" },
-  pickups: { title: "Pickups Per Hour", noun: "pickups", option: "Pickups Per Hour" },
-  bookings: { title: "Bookings Per Hour", noun: "bookings", option: "Bookings Per Hour" },
+type HeatMetric = "dials" | "bookings" | "pickups";
+const HEAT_METRIC_LABEL: Record<
+  HeatMetric,
+  { title: string; nounMore: string; cellUnit: "count" | "percent" }
+> = {
+  dials: { title: "Dials", nounMore: "dials", cellUnit: "count" },
+  bookings: { title: "Bookings", nounMore: "bookings", cellUnit: "count" },
+  pickups: { title: "Pickups", nounMore: "a higher pickup rate", cellUnit: "percent" },
 };
-const HEAT_METRIC_OPTIONS: HeatMetric[] = ["dials", "pickups", "bookings"];
+const HEAT_METRIC_ORDER: HeatMetric[] = ["dials", "bookings", "pickups"];
+const HEAT_GRID_KEY: Record<HeatMetric, "dials" | "bookings" | "pickupRate"> = {
+  dials: "dials",
+  bookings: "bookings",
+  pickups: "pickupRate",
+};
 
 function GlassSelect<T extends string>({
   value,
@@ -424,29 +474,50 @@ function HeatmapCard({
     [],
   );
   const activeHeatmap = dashHeatmaps[setterKey] ?? dashHeatmaps["All Setters"]!;
-  const grid = activeHeatmap[metric];
-  const max = heatmapMax(activeHeatmap, metric);
+  const gridKey = HEAT_GRID_KEY[metric];
+  const grid = activeHeatmap[gridKey];
+  const max = heatmapMax(activeHeatmap, gridKey);
   const meta = HEAT_METRIC_LABEL[metric];
+  const palette = HEAT_PALETTES[metric];
   const scopeLabel = setterKey === "All Setters" ? "Team" : setterKey;
+  const subtitleTail =
+    meta.cellUnit === "percent"
+      ? `Darker cells had ${meta.nounMore}.`
+      : `Darker cells had more ${meta.nounMore}.`;
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-semibold">
-            {meta.title} · US Eastern
+          <h2
+            role="tablist"
+            aria-label="Heatmap metric"
+            className="flex flex-wrap items-baseline gap-2 text-[22px] font-semibold leading-tight tracking-tight"
+          >
+            {HEAT_METRIC_ORDER.map((m, i) => (
+              <span key={m} className="flex items-baseline gap-2">
+                {i > 0 && <span className="text-slate-300">|</span>}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={metric === m}
+                  onClick={() => onMetricPick(m)}
+                  className={`transition ${
+                    metric === m
+                      ? "text-slate-900 underline decoration-2 underline-offset-[6px]"
+                      : "text-slate-400 hover:text-slate-600"
+                  }`}
+                >
+                  {HEAT_METRIC_LABEL[m].title}
+                </button>
+              </span>
+            ))}
+            <span className="ml-1 text-[13px] font-normal text-slate-500">· US Eastern</span>
           </h2>
           <p className="mt-1 text-[12px] text-slate-500">
-            {scopeLabel}. Hours from 8a to 7p. Darker cells had more {meta.noun}.
+            {scopeLabel}. Hours from 8a to 7p. {subtitleTail}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <GlassSelect<HeatMetric>
-            value={metric}
-            label={HEAT_METRIC_LABEL[metric].option}
-            options={HEAT_METRIC_OPTIONS}
-            onPick={onMetricPick}
-            renderOption={(m) => HEAT_METRIC_LABEL[m].option}
-          />
           <GlassSelect<HeatmapSetterKey>
             value={setterKey}
             label={setterKey}
@@ -474,15 +545,18 @@ function HeatmapCard({
               {day}
             </span>
             {grid[row]!.map((value, col) => {
-              const style = heatStyle(value, max);
+              const style = heatStyle(value, max, palette);
+              const isPct = meta.cellUnit === "percent";
+              const display = isPct ? (value ? `${value}%` : "") : value || "";
+              const tipValue = isPct ? `${value}% pickup rate` : `${value} ${meta.nounMore}`;
               return (
                 <span
                   key={`${day}-${col}`}
-                  title={`${day} ${HOURS[col]}: ${value} ${meta.noun}`}
+                  title={`${day} ${HOURS[col]}: ${tipValue}`}
                   className="flex h-7 items-center justify-center rounded text-[10px] tabular-nums"
                   style={style}
                 >
-                  {value || ""}
+                  {display}
                 </span>
               );
             })}

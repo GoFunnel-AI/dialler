@@ -131,6 +131,9 @@ export interface WeeklyHeatmap {
   dials: number[][];
   pickups: number[][];
   bookings: number[][];
+  /** Pickup rate per cell as an integer 0-100. Aggregated across setters via
+   *  total_pickups / total_dials, not an average of per-setter rates. */
+  pickupRate: number[][];
 }
 
 export type HeatmapSetterKey = "All Setters" | string;
@@ -167,27 +170,34 @@ function buildSetterHeatmap(setter: string, salt: number): WeeklyHeatmap {
   const dials: number[][] = [];
   const pickups: number[][] = [];
   const bookings: number[][] = [];
+  const pickupRate: number[][] = [];
   for (let d = 0; d < 7; d++) {
     const dialRow: number[] = [];
     const pickupRow: number[] = [];
     const bookingRow: number[] = [];
+    const rateRow: number[] = [];
     for (let h = 0; h < 12; h++) {
       const noiseD = 0.82 + seededNoise(d, h, salt, 1) * 0.36;
       const rawDials = HEAT_BASE_DIALS_PER_HOUR * HEAT_HOUR_WEIGHT[h]! * HEAT_DAY_WEIGHT[d]! * setterMult * noiseD;
       const dialCount = Math.max(0, Math.round(rawDials));
-      const pickupRate = 0.24 + seededNoise(d, h, salt, 2) * 0.08;
-      const pickupCount = Math.max(0, Math.round(dialCount * pickupRate));
-      const bookingRate = 0.12 + seededNoise(d, h, salt, 3) * 0.14;
-      const bookingCount = Math.min(3, Math.max(0, Math.round(pickupCount * bookingRate)));
+      // Hour/day-shaped pickup rate between ~15% and ~40%.
+      const rateBase = 0.15 + seededNoise(d, h, salt, 2) * 0.25;
+      const pickupCount = Math.max(0, Math.round(dialCount * rateBase));
+      // Booking rate tuned so team-wide bookings per cell stay roughly 0-4
+      // across 5 setters, matching the realistic sample spec.
+      const bookingRate = 0.01 + seededNoise(d, h, salt, 3) * 0.055;
+      const bookingCount = Math.max(0, Math.round(pickupCount * bookingRate));
       dialRow.push(dialCount);
       pickupRow.push(pickupCount);
       bookingRow.push(bookingCount);
+      rateRow.push(dialCount > 0 ? Math.round((pickupCount / dialCount) * 100) : 0);
     }
     dials.push(dialRow);
     pickups.push(pickupRow);
     bookings.push(bookingRow);
+    pickupRate.push(rateRow);
   }
-  return { dials, pickups, bookings };
+  return { dials, pickups, bookings, pickupRate };
 }
 
 function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
@@ -203,10 +213,18 @@ function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
       }
     }
   }
-  return { dials, pickups, bookings };
+  // Pickup rate is computed from the aggregated totals, not averaged.
+  const pickupRate: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
+  for (let d = 0; d < 7; d++) {
+    for (let h = 0; h < 12; h++) {
+      const dd = dials[d]![h]!;
+      pickupRate[d]![h] = dd > 0 ? Math.round((pickups[d]![h]! / dd) * 100) : 0;
+    }
+  }
+  return { dials, pickups, bookings, pickupRate };
 }
 
-export function heatmapMax(map: WeeklyHeatmap, metric: "dials" | "pickups" | "bookings"): number {
+export function heatmapMax(map: WeeklyHeatmap, metric: "dials" | "pickups" | "bookings" | "pickupRate"): number {
   return Math.max(0, ...map[metric].flat());
 }
 
