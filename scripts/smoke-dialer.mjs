@@ -92,20 +92,26 @@ try {
     console.log("Skip disabled while ringing:", disabled);
   }
 
-  // Navigate away manually (hide bar) then click Power Dialer link - should come back
-  await page.goto("http://127.0.0.1:4173/leads");
+  // Navigate away via SPA link so the module-level session survives.
+  await page.locator('aside a[href="/leads"]').first().click({ force: true });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: "/tmp/smoke/dialer/09-leads-page-no-bar.png", fullPage: false });
+  await page.screenshot({ path: "/tmp/smoke/dialer/09-leads-page-sidebar-live.png", fullPage: false });
 
-  // Click sidebar Power Dialer
-  await page.click('a[href^="/leads/"][href*="session="]');
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: "/tmp/smoke/dialer/10-back-to-call.png", fullPage: false });
+  // Sidebar Power Dialer should carry the badge + href that includes ?session=
+  const sidebarDialerHref = await page.getAttribute('aside a[href*="/leads/"]', "href");
+  console.log("Sidebar Power Dialer href:", sidebarDialerHref);
+
+  // Click it (force past any toast overlay)
+  if (sidebarDialerHref) {
+    await page.locator('aside a[href*="/leads/"]').first().click({ force: true });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: "/tmp/smoke/dialer/10-back-to-call.png", fullPage: false });
+  }
 
   // End session
   const endBtn = await page.$('button[title*="End session"]');
   if (endBtn) {
-    await endBtn.click();
+    await endBtn.click({ force: true });
     await page.waitForTimeout(500);
     await page.screenshot({ path: "/tmp/smoke/dialer/11-after-end.png", fullPage: false });
   }

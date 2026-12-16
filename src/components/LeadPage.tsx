@@ -30,6 +30,7 @@ import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
+import { DialerBar } from "./DialerBar";
 import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
 
 export function LeadPage() {
@@ -106,6 +107,7 @@ export function LeadPage() {
 
   return (
     <div className="flex h-full flex-col">
+      <DialerBar leadIdInView={lead.id} />
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2 text-slate-500">
           <Link to={listHref} className="truncate hover:text-slate-800">

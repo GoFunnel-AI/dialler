@@ -17,7 +17,7 @@ import { formatRowWhen } from "../lib/format";
 import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { CURRENT_USER } from "../data/seed";
-import { createSession } from "../lib/powerDialerStore";
+import { startSession } from "../lib/powerDialerStore";
 import { DEFAULT_DISPOSITION, DISPOSITIONS, type Disposition } from "../lib/dispositions";
 import { bookingPillTone, bookingType, sourceLabel } from "../lib/labels";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
@@ -127,26 +127,44 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   function startPowerDialer(mode: "all" | "selected") {
-    const picks = mode === "selected" ? rows.filter((r) => selected.has(r.id)) : rows;
-    if (picks.length === 0) {
-      flash(mode === "selected" ? "Select at least one row first" : "No leads in this list");
+    // "Start Dialling" dials the list sequentially in its current sort order.
+    // "Start from selected" starts at the first selected row and goes down.
+    if (rows.length === 0) {
+      flash("No leads in this list");
       return;
     }
-    const sessionId = createSession({
+    let startIndex = 0;
+    if (mode === "selected") {
+      const idx = rows.findIndex((r) => selected.has(r.id));
+      if (idx < 0) {
+        flash("Select a row to start from first");
+        return;
+      }
+      startIndex = idx;
+    }
+    const leadIds = rows.map((r) => r.id);
+    const sessionId = startSession({
       listTitle: list.title,
       listKey: key,
-      leadIds: picks.map((lead) => lead.id),
+      leadIds,
+      startIndex,
     });
-    navigate(`/power-dialer?session=${sessionId}`);
+    const firstId = leadIds[startIndex];
+    if (sessionId && firstId) {
+      navigate(`/leads/${firstId}?list=${key}&session=${sessionId}`);
+    }
   }
 
   function startSingleLeadDialer(leadId: string) {
-    const sessionId = createSession({
+    const sessionId = startSession({
       listTitle: list.title,
       listKey: key,
       leadIds: [leadId],
+      startIndex: 0,
     });
-    navigate(`/power-dialer?session=${sessionId}`);
+    if (sessionId) {
+      navigate(`/leads/${leadId}?list=${key}&session=${sessionId}`);
+    }
   }
 
   const dialerButton = (

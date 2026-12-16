@@ -1,0 +1,672 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  Check,
+  Clock,
+  Lock,
+  Pause,
+  Phone,
+  PhoneOff,
+  Play,
+  SkipForward,
+  Voicemail,
+  X,
+} from "lucide-react";
+import { useCrm } from "../state/CrmContext";
+import { useActiveSession } from "../hooks/useActiveSession";
+import {
+  addOverride,
+  advance,
+  applyDisposition,
+  back,
+  endSession,
+  isInSession,
+  markPickupLocal,
+  setAutoSmsNotice,
+  setCountdownSec,
+  setNote,
+  setPaused,
+  setPhase,
+  setSkipReason,
+  type ActiveSession,
+} from "../lib/powerDialerStore";
+import { setCallActive } from "../lib/notificationSounds";
+import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
+import {
+  DIALER_DISPOSITIONS,
+  type DispositionConfig,
+} from "../lib/dialerDispositions";
+
+const COUNTDOWN_MS = 3000;
+const SKIP_MS = 1500;
+
+/**
+ * DialerBar — pinned top of the lead page during an active session.
+ *
+ * Shows the list name + position, the live call state + timer, a Picked Up
+ * button, the disposition buttons, a quick note field and Pause / Back /
+ * Skip / End controls. Drives the session state in `powerDialerStore`.
+ *
+ * Only renders when the current lead is the session's current lead —
+ * navigating away from the session temporarily hides the bar, and the
+ * sidebar Power Dialer link brings the user back.
+ */
+export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
+  const session = useActiveSession();
+  const navigate = useNavigate();
+  const {
+    state,
+    logDial,
+    logSummitSet,
+    touchDial,
+    setOnCall,
+    markPickup,
+    markNurture,
+    sendFirstDialSms,
+    updateLead,
+    canClaimNow,
+  } = useCrm();
+
+  const me = state.session.signedInAs ?? "Raff Talbot";
+  const currentLeadId = session?.leadIds[session.index];
+  const isCurrent = session && currentLeadId === leadIdInView;
+
+  // Hide the bar if the viewer is on a different lead than the session points to —
+  // they can still hit the sidebar Power Dialer link to jump back.
+  // Hooks below run unconditionally; we just no-op where no session is active.
+  const lead = session ? state.leads.find((l) => l.id === currentLeadId) : undefined;
+  const contact = useMemo(
+    () => (lead ? state.contacts.find((c) => c.leadId === lead.id) : undefined),
+    [lead, state.contacts],
+  );
+  const tz = useMemo(() => tzForPhone(contact?.phone), [contact?.phone]);
+  const [nowTs, setNowTs] = useState(() => Date.now());
+  const localTime = useMemo(() => localTimeString(tz, new Date(nowTs)), [tz, nowTs]);
+  const inWindow = useMemo(() => withinCallWindow(tz, new Date(nowTs)), [tz, nowTs]);
+  const cooldownUntil = lead ? state.session.cooldowns[lead.id] : undefined;
+  const cooldownLeft = cooldownUntil
+    ? Math.max(0, Math.ceil((new Date(cooldownUntil).getTime() - nowTs) / 1000))
+    : 0;
+
+  // Tick every 500ms for the live timers / local-time display / countdown.
+  useEffect(() => {
+    if (!session || session.phase === "complete") return;
+    const t = window.setInterval(() => setNowTs(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, [session?.id, session?.phase]);
+
+  // Keep the chime-mute + idle-pause active while on a call.
+  useEffect(() => {
+    const active = session?.phase === "ringing" || session?.phase === "connected";
+    setCallActive(Boolean(active));
+    setOnCall(Boolean(active));
+    return () => {
+      setCallActive(false);
+      setOnCall(false);
+    };
+  }, [session?.phase, setOnCall]);
+
+  // Refresh the dial stamp on each tick while on a call, matching the old
+  // Power Dialer page's defence-in-depth against idle logout.
+  useEffect(() => {
+    if (!session) return;
+    if (session.phase !== "ringing" && session.phase !== "connected") return;
+    touchDial();
+    const t = window.setInterval(() => touchDial(), 60_000);
+    return () => window.clearInterval(t);
+  }, [session?.phase, session?.id, touchDial]);
+
+  // When the session's current lead changes, navigate the URL to it and run
+  // the auto-skip rules (DNC / out-of-hours / cooldown / exclusive lock).
+  useEffect(() => {
+    if (!session) return;
+    if (session.phase === "complete") return;
+    const targetId = session.leadIds[session.index];
+    if (!targetId) return;
+    if (targetId !== leadIdInView) {
+      // The URL is pointed at a different lead — nudge it to the session lead.
+      navigate(`/leads/${targetId}?list=${session.listKey}&session=${session.id}`, { replace: true });
+      return;
+    }
+    // Only evaluate auto-skip rules when the phase enters 'ringing' on this
+    // lead and we haven't overridden it.
+    if (session.phase !== "ringing") return;
+    const targetLead = state.leads.find((l) => l.id === targetId);
+    if (!targetLead) return;
+    if (session.overrides.includes(targetId)) return;
+    if (targetLead.dnc) {
+      setPhase("skipped");
+      setSkipReason("Do Not Call");
+      if (!session.paused) window.setTimeout(advance, SKIP_MS);
+      return;
+    }
+    if (!inWindow) {
+      setPhase("skipped");
+      setSkipReason(`Outside calling window (local ${localTime})`);
+      if (!session.paused) window.setTimeout(advance, SKIP_MS);
+      return;
+    }
+    if (cooldownLeft > 0) {
+      setPhase("cooldown");
+      setSkipReason(`Whisperflow cooldown · ${cooldownLeft}s left`);
+      if (!session.paused) window.setTimeout(advance, SKIP_MS);
+      return;
+    }
+    if (!canClaimNow(targetId)) {
+      const lockedTo = targetLead.firstDialBy ?? targetLead.nurtureClaimedBy ?? "another setter";
+      setPhase("skipped");
+      setSkipReason(`Locked to ${lockedTo} · exclusive for 30 min`);
+      if (!session.paused) window.setTimeout(advance, SKIP_MS);
+      return;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.index, session?.phase, session?.id, inWindow, cooldownLeft]);
+
+  // Countdown → advance.
+  useEffect(() => {
+    if (!session || session.phase !== "countdown" || session.paused) return;
+    setCountdownSec(COUNTDOWN_MS / 1000);
+    const start = Date.now();
+    const i = window.setInterval(() => {
+      const left = Math.max(0, (COUNTDOWN_MS - (Date.now() - start)) / 1000);
+      setCountdownSec(Number(left.toFixed(1)));
+    }, 100);
+    const t = window.setTimeout(() => advance(), COUNTDOWN_MS);
+    return () => {
+      window.clearInterval(i);
+      window.clearTimeout(t);
+    };
+  }, [session?.phase, session?.paused, session?.id]);
+
+  // Keyboard shortcuts while a session is live and the viewer is on its lead.
+  useEffect(() => {
+    if (!isCurrent || !session) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
+      if (session.phase === "wrap") {
+        const disp = DIALER_DISPOSITIONS.find((d) => d.shortcut === event.key);
+        if (disp) {
+          event.preventDefault();
+          onDisposition(disp);
+          return;
+        }
+      }
+      if (event.key === " ") {
+        event.preventDefault();
+        setPaused(!session.paused);
+      } else if (event.key === "ArrowRight" || event.key === "s") {
+        if (session.phase === "ringing" || session.phase === "connected") return;
+        event.preventDefault();
+        advance();
+      } else if (event.key === "ArrowLeft" || event.key === "b") {
+        event.preventDefault();
+        back();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        onEnd();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCurrent, session?.phase, session?.paused, session?.id]);
+
+  // Don't render if no session or not on the session's current lead.
+  if (!session || !lead || !isCurrent) return null;
+
+  const total = session.leadIds.length;
+  const callSeconds = session.callStartMs ? Math.floor((nowTs - session.callStartMs) / 1000) : 0;
+
+  function onPickedUp() {
+    if (!lead) return;
+    markPickup(lead.id);
+    markPickupLocal();
+    touchDial();
+  }
+
+  function onNoAnswer(outcome: "attempted" | "voicemail") {
+    if (!lead) return;
+    logDial({ leadId: lead.id, outcome, durationSec: 0, mode: "outbound" });
+
+    // First-dial auto SMS + 30-min lock on brand-new leads with no prior outbound.
+    const priorOutbound = state.activities.some(
+      (a) => a.leadId === lead.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
+    );
+    if (!priorOutbound) {
+      sendFirstDialSms(lead.id);
+      const first = lead.name.split(/\s+/)[0] ?? lead.name;
+      const resource = lead.optInResource || "the resource";
+      setAutoSmsNotice(`Hey ${first}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
+    }
+    setPhase("countdown");
+    touchDial();
+  }
+
+  function onDisposition(disp: DispositionConfig) {
+    if (!lead || !session) return;
+    const result = logDial({
+      leadId: lead.id,
+      outcome: session.pickupMarked ? "answered" : disp.outcome,
+      durationSec: session.pickupMarked ? 0 : disp.isPickup ? 45 + Math.floor(Math.random() * 60) : 0,
+      mode: "outbound",
+    });
+    if (!result.ok) return;
+    if (disp.isSet) logSummitSet(me, lead.name);
+    if (disp.id === "dnc") updateLead(lead.id, { dnc: true });
+    applyDisposition(disp);
+    touchDial();
+  }
+
+  function onNurture() {
+    if (!lead) return;
+    markNurture(lead.id);
+    setPhase("countdown");
+    touchDial();
+  }
+
+  function onEnd() {
+    const key = session?.listKey ?? "";
+    endSession();
+    if (key.startsWith("view:")) {
+      navigate(`/views/${encodeURIComponent(key.slice(5))}`, { replace: true });
+    } else if (key === "inbox") {
+      navigate("/inbox", { replace: true });
+    } else {
+      navigate("/leads", { replace: true });
+    }
+  }
+
+  const stateText = phaseLabel(session, inWindow, localTime);
+  const stateTone = phaseTone(session.phase);
+
+  return (
+    <div className="sticky top-0 z-30 border-b border-white/10 bg-[rgba(16,18,24,0.92)] px-4 py-2.5 backdrop-blur-md shadow-[0_2px_10px_-4px_rgba(0,0,0,0.5)]">
+      {/* Row 1: left meta + centre state + right controls */}
+      <div className="flex items-center gap-3">
+        <SessionChip title={session.listTitle} position={`${session.index + 1} of ${total}`} />
+        <StateChip tone={stateTone} label={stateText} timer={fmtDuration(callSeconds)} phase={session.phase} />
+        {lead.firstDialUntil && Date.now() < +new Date(lead.firstDialUntil) && (
+          <LockChip label={`${lead.firstDialBy ?? "Setter"} · ${fmtCountdown(+new Date(lead.firstDialUntil) - Date.now())} left`} tone="amber" />
+        )}
+        {lead.nurtureClaimedUntil && Date.now() < +new Date(lead.nurtureClaimedUntil) && (
+          <LockChip label={`${lead.nurtureClaimedBy ?? "Setter"} · ${fmtCountdown(+new Date(lead.nurtureClaimedUntil) - Date.now())} left`} tone="emerald" />
+        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          <SessionButton
+            onClick={() => setPaused(!session.paused)}
+            title={session.paused ? "Resume (Space)" : "Pause (Space)"}
+          >
+            {session.paused ? <Play size={13} /> : <Pause size={13} />}
+            {session.paused ? "Resume" : "Pause"}
+          </SessionButton>
+          <SessionButton onClick={back} disabled={session.index === 0} title="Previous lead (←)">
+            <ArrowLeft size={13} />
+            Back
+          </SessionButton>
+          <SessionButton
+            onClick={advance}
+            disabled={session.phase === "ringing" || session.phase === "connected"}
+            title={
+              session.phase === "ringing" || session.phase === "connected"
+                ? "Mark Picked Up or a no-answer disposition first"
+                : "Skip to next (→)"
+            }
+          >
+            Skip
+            <SkipForward size={13} />
+          </SessionButton>
+          <SessionButton onClick={onEnd} title="End session (Esc)" variant="danger">
+            <X size={13} />
+            End
+          </SessionButton>
+        </div>
+      </div>
+
+      {/* Row 2: actions for the current phase. */}
+      <div className="mt-2">
+        {session.phase === "ringing" || session.phase === "connected" ? (
+          <RingingRow
+            onPickedUp={onPickedUp}
+            onAttempted={() => onNoAnswer("attempted")}
+            onVoicemail={() => onNoAnswer("voicemail")}
+            onNurture={onNurture}
+          />
+        ) : session.phase === "wrap" ? (
+          <WrapRow
+            note={session.note}
+            onNote={setNote}
+            onPick={onDisposition}
+            pickupMarked={session.pickupMarked}
+            onNurture={onNurture}
+          />
+        ) : session.phase === "countdown" ? (
+          <CountdownRow seconds={session.countdownSec} onAdvanceNow={advance} paused={session.paused} />
+        ) : session.phase === "skipped" || session.phase === "cooldown" ? (
+          <SkipRow
+            reason={session.skipReason ?? "Skipping"}
+            onSkipNow={advance}
+            onDialAnyway={() => {
+              if (!lead) return;
+              addOverride(lead.id);
+            }}
+          />
+        ) : session.phase === "complete" ? (
+          <CompleteRow onEnd={onEnd} />
+        ) : null}
+      </div>
+
+      {session.autoSmsNotice && (
+        <div className="mt-2 flex items-start gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[12px] text-sky-100">
+          <Check size={13} className="mt-0.5 text-sky-300" />
+          <span className="flex-1">
+            <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-sky-300">Auto SMS sent</span>
+            {session.autoSmsNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAutoSmsNotice(null)}
+            className="shrink-0 text-sky-300/70 hover:text-white"
+            aria-label="Dismiss"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Guard to re-export so LeadPage can decide whether to render the bar.
+export { isInSession as leadIsInActiveSession };
+
+function SessionChip({ title, position }: { title: string; position: string }) {
+  return (
+    <div className="flex min-w-0 shrink items-baseline gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[12px]">
+      <span className="truncate font-semibold text-white">{title}</span>
+      <span className="text-[11px] tabular-nums text-slate-400">· {position}</span>
+    </div>
+  );
+}
+
+function StateChip({
+  tone,
+  label,
+  timer,
+  phase,
+}: {
+  tone: "sky" | "emerald" | "amber" | "slate" | "rose";
+  label: string;
+  timer: string;
+  phase: ActiveSession["phase"];
+}) {
+  const palette: Record<typeof tone, { bg: string; dot: string; text: string }> = {
+    sky: { bg: "bg-sky-500/15", dot: "bg-sky-300", text: "text-sky-100" },
+    emerald: { bg: "bg-emerald-500/15", dot: "bg-emerald-300", text: "text-emerald-100" },
+    amber: { bg: "bg-amber-500/15", dot: "bg-amber-300", text: "text-amber-100" },
+    rose: { bg: "bg-rose-500/15", dot: "bg-rose-300", text: "text-rose-100" },
+    slate: { bg: "bg-white/[0.05]", dot: "bg-white/50", text: "text-slate-200" },
+  };
+  const p = palette[tone];
+  const showTimer = phase === "ringing" || phase === "connected";
+  return (
+    <div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] ${p.bg} ${p.text}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${p.dot} ${phase === "ringing" ? "animate-pulse" : ""}`} />
+      <span className="font-medium">{label}</span>
+      {showTimer && (
+        <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-white/70">
+          <Clock size={11} /> {timer}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function LockChip({ label, tone }: { label: string; tone: "amber" | "emerald" }) {
+  const palette = tone === "amber"
+    ? "border-amber-300/50 bg-amber-500/10 text-amber-100"
+    : "border-emerald-300/50 bg-emerald-500/10 text-emerald-100";
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${palette}`}>
+      <Lock size={10} /> {label}
+    </span>
+  );
+}
+
+function SessionButton({
+  onClick,
+  disabled,
+  title,
+  children,
+  variant = "neutral",
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+  children: ReactNode;
+  variant?: "neutral" | "danger";
+}) {
+  const cls = variant === "danger"
+    ? "border-rose-400/40 bg-rose-500/15 text-rose-100 hover:border-rose-400/60 hover:bg-rose-500/25"
+    : "border-white/15 bg-white/[0.04] text-slate-100 hover:border-white/25 hover:bg-white/[0.08]";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${cls}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function RingingRow({
+  onPickedUp,
+  onAttempted,
+  onVoicemail,
+  onNurture,
+}: {
+  onPickedUp: () => void;
+  onAttempted: () => void;
+  onVoicemail: () => void;
+  onNurture: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={onPickedUp}
+        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/80 px-3.5 py-1.5 text-[12px] font-semibold text-emerald-50 shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:bg-emerald-500"
+      >
+        <Phone size={13} /> Picked Up
+      </button>
+      <button
+        type="button"
+        onClick={onAttempted}
+        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:border-white/25"
+      >
+        <PhoneOff size={13} /> No Answer
+      </button>
+      <button
+        type="button"
+        onClick={onVoicemail}
+        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:border-white/25"
+      >
+        <Voicemail size={13} /> Voicemail
+      </button>
+      <span className="mx-1 h-5 w-px bg-white/10" />
+      <button
+        type="button"
+        onClick={onNurture}
+        className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-[12px] font-medium text-amber-100 hover:bg-amber-500/20"
+      >
+        Nurture / Callback
+      </button>
+      <span className="ml-auto text-[11px] text-slate-500">Can't advance until Picked Up or a no-answer disposition</span>
+    </div>
+  );
+}
+
+function WrapRow({
+  note,
+  onNote,
+  onPick,
+  pickupMarked,
+  onNurture,
+}: {
+  note: string;
+  onNote: (v: string) => void;
+  onPick: (disp: DispositionConfig) => void;
+  pickupMarked: boolean;
+  onNurture: () => void;
+}) {
+  // After an explicit Picked Up, filter to pickup-outcome dispositions
+  // so the setter can't mark "No Answer" on a picked-up call.
+  const options = pickupMarked ? DIALER_DISPOSITIONS.filter((d) => d.isPickup) : DIALER_DISPOSITIONS;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <input
+        type="text"
+        value={note}
+        onChange={(e) => onNote(e.target.value)}
+        placeholder="Quick note…"
+        className="w-[260px] rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] text-white placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
+      />
+      {options.map((disp) => (
+        <button
+          key={disp.id}
+          type="button"
+          onClick={() => onPick(disp)}
+          className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11.5px] font-medium ${dispositionButtonTone(disp.tone)}`}
+          title={`${disp.label} (${disp.shortcut})`}
+        >
+          <span className="text-[9px] opacity-70">{disp.shortcut}</span>
+          {disp.label}
+        </button>
+      ))}
+      <span className="mx-1 h-5 w-px bg-white/10" />
+      <button
+        type="button"
+        onClick={onNurture}
+        className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-[11.5px] font-medium text-amber-100 hover:bg-amber-500/20"
+      >
+        Nurture / Callback
+      </button>
+    </div>
+  );
+}
+
+function dispositionButtonTone(tone: DispositionConfig["tone"]): string {
+  switch (tone) {
+    case "good":
+      return "border-emerald-400/40 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25";
+    case "warn":
+      return "border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20";
+    case "bad":
+      return "border-rose-400/40 bg-rose-500/10 text-rose-100 hover:bg-rose-500/20";
+    default:
+      return "border-white/15 bg-white/[0.04] text-slate-100 hover:border-white/25";
+  }
+}
+
+function CountdownRow({ seconds, onAdvanceNow, paused }: { seconds: number; onAdvanceNow: () => void; paused: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-200">
+      <span>
+        Next lead in <span className="font-semibold tabular-nums">{seconds.toFixed(1)}s</span>
+        {paused && <span className="ml-2 text-amber-300">· Paused</span>}
+      </span>
+      <button
+        type="button"
+        onClick={onAdvanceNow}
+        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-slate-100 hover:border-white/25"
+      >
+        Go now <SkipForward size={12} />
+      </button>
+    </div>
+  );
+}
+
+function SkipRow({
+  reason,
+  onSkipNow,
+  onDialAnyway,
+}: {
+  reason: string;
+  onSkipNow: () => void;
+  onDialAnyway: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12px] text-amber-100">
+      <span>Skipping · {reason}</span>
+      <button
+        type="button"
+        onClick={onSkipNow}
+        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-slate-100 hover:border-white/25"
+      >
+        Skip now <SkipForward size={12} />
+      </button>
+      <button
+        type="button"
+        onClick={onDialAnyway}
+        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-slate-100 hover:border-white/25"
+      >
+        Dial anyway
+      </button>
+    </div>
+  );
+}
+
+function CompleteRow({ onEnd }: { onEnd: () => void }) {
+  return (
+    <div className="flex items-center gap-2 text-[12px] text-emerald-100">
+      <Check size={13} className="text-emerald-300" />
+      <span>Session complete.</span>
+      <button
+        type="button"
+        onClick={onEnd}
+        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-slate-100 hover:border-white/25"
+      >
+        Back to list
+      </button>
+    </div>
+  );
+}
+
+function phaseLabel(session: ActiveSession, inWindow: boolean, localTime: string): string {
+  const { phase, paused } = session;
+  if (phase === "ringing") return paused ? "Paused" : "Ringing";
+  if (phase === "connected") return "Connected";
+  if (phase === "wrap") return "Wrap-up";
+  if (phase === "countdown") return "Advancing";
+  if (phase === "skipped") return session.skipReason ?? "Skipping";
+  if (phase === "cooldown") return session.skipReason ?? "Cooldown";
+  if (phase === "complete") return "Complete";
+  return inWindow ? "Ready" : `Outside window · ${localTime}`;
+}
+
+function phaseTone(phase: ActiveSession["phase"]): "sky" | "emerald" | "amber" | "slate" | "rose" {
+  if (phase === "ringing") return "sky";
+  if (phase === "connected") return "emerald";
+  if (phase === "wrap") return "emerald";
+  if (phase === "countdown") return "slate";
+  if (phase === "skipped" || phase === "cooldown") return "amber";
+  if (phase === "complete") return "emerald";
+  return "slate";
+}
+
+function fmtDuration(totalSec: number): string {
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function fmtCountdown(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}

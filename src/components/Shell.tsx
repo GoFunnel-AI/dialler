@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { myDueOrOverdueCount } from "./TasksPage";
 import { CURRENT_USER } from "../data/seed";
+import { useActiveSession } from "../hooks/useActiveSession";
 import { GROUPS, SMART_VIEWS, unreadCount, viewCount, type DotKind, type ViewGroup } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
 import { Avatar, Menu, MenuItem, StatusDot } from "./ui";
@@ -112,7 +113,8 @@ export function Shell() {
       <aside className="glass-pane flex h-full w-[248px] shrink-0 flex-col overflow-hidden rounded-3xl text-[13px]">
         <OrgSwitcher />
         <nav className="px-2 pt-1" aria-label="Main">
-          <SideLink to="/dialer" active={active === "dialer"} icon={<PhoneCall size={16} />} label="Power Dialer" />
+          <DialerSideLink active={active === "dialer"} />
+
           <SideLink to="/calendar" active={active === "calendar"} icon={<CalendarRange size={16} />} label="Calendar" />
           <SideLink to="/tasks" active={active === "tasks"} icon={<CheckSquare size={16} />} label="Tasks" badge={taskCount} />
           <SideLink to="/inbox" active={active === "inbox"} icon={<Inbox size={16} />} label="Inbox" badge={unread} />
@@ -243,6 +245,34 @@ function SideLink({
       {badge ? (
         <span className="ml-auto rounded-full bg-blue-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">{badge}</span>
       ) : null}
+    </NavLink>
+  );
+}
+
+/**
+ * Power Dialer side link. When a session is live, points directly at the
+ * session's current lead (so middle-click opens it in a new tab); otherwise
+ * routes to /dialer which shows a picker.
+ */
+function DialerSideLink({ active }: { active: boolean }) {
+  const session = useActiveSession();
+  const activeLead = session?.leadIds[session.index];
+  const to = session && activeLead
+    ? `/leads/${activeLead}?list=${session.listKey}&session=${session.id}`
+    : "/dialer";
+  const inSession = Boolean(session && activeLead);
+  const activeStyle = active || inSession;
+  const indexLabel = session ? `${session.index + 1} / ${session.leadIds.length}` : null;
+  return (
+    <NavLink to={to} className={navClass(activeStyle)} title={inSession ? `Open current call · ${session?.listTitle}` : "Pick a list to dial"}>
+      <span className="opacity-90"><PhoneCall size={16} /></span>
+      <span className="truncate">Power Dialer</span>
+      {inSession && (
+        <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-emerald-500/25 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-emerald-100">
+          <span className="h-1 w-1 animate-pulse rounded-full bg-emerald-300" />
+          {indexLabel}
+        </span>
+      )}
     </NavLink>
   );
 }
