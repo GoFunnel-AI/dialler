@@ -226,7 +226,7 @@ export function Reports() {
       <div className="mx-auto max-w-[1200px] px-6 py-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-tight text-slate-900">Setter Power Dialing</h1>
+            <h1 className="text-[22px] font-semibold tracking-tight text-slate-900">Setter Phone Setting Team Reporting</h1>
             <p className="mt-1 text-[13px] text-slate-500">
               {dash.label} · US Eastern · week starts Sunday
             </p>

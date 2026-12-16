@@ -1,15 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { CalendarClock, Download, Flame, Phone, Volume2, VolumeX, X } from "lucide-react";
+import { CalendarClock, Download, Flame, Phone, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { formatRowWhen, formatTime } from "../lib/format";
-import {
-  getMuted,
-  play as playSound,
-  setMuted,
-  subscribeMuted,
-  unlockOnFirstInteraction,
-} from "../lib/notificationSounds";
+import { play as playSound, unlockOnFirstInteraction } from "../lib/notificationSounds";
 import type { FunnelType, Lead, Notification as Ntf, Opportunity } from "../types";
 
 const DEMO_SEEN_KEY = "ls-celebration-demo-seen";
@@ -52,11 +46,9 @@ export function Notifications() {
   const generatedRef = useRef(false);
   const tickRef = useRef(0);
   const playedRef = useRef<Set<string>>(new Set());
-  const [muted, setMutedState] = useState<boolean>(() => getMuted());
 
   useEffect(() => {
     unlockOnFirstInteraction();
-    return subscribeMuted(setMutedState);
   }, []);
 
   // Play a sound the first time each notification id appears in state.
@@ -81,12 +73,6 @@ export function Notifications() {
       celebratedRef.current = null;
     }
   }, [state.celebration?.id]);
-
-  function toggleMute() {
-    const next = !muted;
-    setMuted(next);
-    setMutedState(next);
-  }
 
   // Webinar only ever lands as a Direct Booking — exclude it from Lead and Opt-In rotations.
   const freshLeads = useMemo(
@@ -244,19 +230,10 @@ export function Notifications() {
   }, [state.leads, state.activities, updateLead]);
 
   const visible = state.notifications.slice(0, VISIBLE);
+  if (!visible.length) return null;
 
   return (
-    <div className="pointer-events-none fixed right-4 top-[72px] z-40 flex w-[320px] flex-col items-end gap-2">
-      <button
-        type="button"
-        onClick={toggleMute}
-        title={muted ? "Unmute notification sounds" : "Mute notification sounds"}
-        aria-label={muted ? "Unmute notification sounds" : "Mute notification sounds"}
-        aria-pressed={muted}
-        className="pointer-events-auto inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/70 shadow-[0_4px_12px_-4px_rgba(0,0,0,0.5)] backdrop-blur-md hover:bg-black/55 hover:text-white"
-      >
-        {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-      </button>
+    <div className="pointer-events-none fixed right-4 top-[72px] z-40 flex w-[320px] flex-col gap-2">
       {visible.map((notification) => (
         <Card
           key={notification.id}

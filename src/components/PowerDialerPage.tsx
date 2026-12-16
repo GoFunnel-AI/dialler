@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { clearSession, readSession } from "../lib/powerDialerStore";
+import { setCallActive } from "../lib/notificationSounds";
 import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
 import { formatRowWhen } from "../lib/format";
 import { Avatar } from "./ui";
@@ -78,6 +79,13 @@ export function PowerDialerPage() {
 
   const [idx, setIdx] = useState(0);
   const [phase, setPhase] = useState<Phase>("ringing");
+
+  // Suppress notification chimes while actually on a call so the user isn't
+  // distracted mid-conversation; toasts still show up visually.
+  useEffect(() => {
+    setCallActive(phase === "ringing" || phase === "connected");
+    return () => setCallActive(false);
+  }, [phase]);
   const [paused, setPaused] = useState(false);
   const [overrides, setOverrides] = useState<Set<string>>(() => new Set());
   const [note, setNote] = useState("");

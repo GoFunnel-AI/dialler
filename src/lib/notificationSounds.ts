@@ -2,32 +2,33 @@
 // Browsers block audio until the user interacts with the page, so callers
 // must call `unlockOnFirstInteraction()` once at mount. The module also
 // throttles sounds so a stack of notifications can't machine-gun the chime.
+//
+// There is no user-facing mute toggle: sounds always play, except while the
+// user is actually on a call (the Power Dialer's ringing / connected phases).
+// The Power Dialer flips `setCallActive(true)` while on a call so toasts
+// still show up visually but don't make noise.
 
 type SoundKind = "new-lead" | "new-opt-in" | "new-direct-booking" | "celebration";
 
-const MUTE_KEY = "ls-notify-mute";
+const LEGACY_MUTE_KEY = "ls-notify-mute";
 const MIN_INTERVAL_MS = 1000;
 
 let ctx: AudioContext | null = null;
 let unlocked = false;
 let lastPlayAt = 0;
-const mutedListeners = new Set<(v: boolean) => void>();
+let callActive = false;
 
-export function getMuted(): boolean {
-  if (typeof localStorage === "undefined") return false;
-  return localStorage.getItem(MUTE_KEY) === "1";
+// One-time cleanup of the preference the earlier mute toggle wrote.
+if (typeof localStorage !== "undefined") {
+  try {
+    localStorage.removeItem(LEGACY_MUTE_KEY);
+  } catch {
+    // ignore — storage may be unavailable in some contexts.
+  }
 }
 
-export function setMuted(muted: boolean): void {
-  if (typeof localStorage === "undefined") return;
-  if (muted) localStorage.setItem(MUTE_KEY, "1");
-  else localStorage.removeItem(MUTE_KEY);
-  for (const l of mutedListeners) l(muted);
-}
-
-export function subscribeMuted(listener: (v: boolean) => void): () => void {
-  mutedListeners.add(listener);
-  return () => mutedListeners.delete(listener);
+export function setCallActive(active: boolean): void {
+  callActive = active;
 }
 
 function getCtx(): AudioContext | null {
@@ -100,7 +101,7 @@ function playNotes(notes: Note[]): void {
 }
 
 export function play(kind: SoundKind): void {
-  if (getMuted()) return;
+  if (callActive) return;
   const now = Date.now();
   if (now - lastPlayAt < MIN_INTERVAL_MS) return;
   lastPlayAt = now;
