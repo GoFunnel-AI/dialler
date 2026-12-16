@@ -270,6 +270,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
                       <Th label="Source" onClick={() => toggle("source")} />
                       {isRevival && <Th label="Signal" onClick={() => toggle("last")} />}
+                      {isRga && <Th label="Closer" onClick={() => toggle("owner")} />}
                       {isRga && <Th label="Program" onClick={() => toggle("name")} />}
                       {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
                       {isNurture && <Th label="Tagged" onClick={() => toggle("last")} />}
@@ -373,6 +374,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
                           {signal ? `${signal.label} · ${formatRowWhen(signal.at)}` : "—"}
                         </td>
                       )}
+                      {isRga && <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>}
                       {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.program ?? "—"}</td>}
                       {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.rgaCallType ?? "—"}</td>}
                       {isNurture && (

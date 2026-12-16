@@ -38,12 +38,12 @@ export interface SmartGroup {
 
 export const GROUPS: SmartGroup[] = [
   { id: "setter", label: "Setter Views" },
-  { id: "speed", label: "Speed To Lead" },
   { id: "nurture", label: "My Callback / Nurture" },
+  { id: "speed", label: "Speed To Lead" },
+  { id: "webinar", label: "Webinar Intensive" },
   { id: "working", label: "Working Lists" },
   { id: "rebooking", label: "Rebooking" },
   { id: "textEmail", label: "Text & Email" },
-  { id: "webinar", label: "Webinar Intensive" },
   { id: "revival", label: "Revival" },
   { id: "rga", label: "RGA · Signed Clients" },
 ];
@@ -85,14 +85,6 @@ function hoursSince(iso: string, now: Date): number {
 
 const PAID_SOURCES = new Set(["facebook", "instagram", "youtube"]);
 const ORGANIC_OR_PAID = new Set([...PAID_SOURCES, "organic"]);
-
-const RGA_CLOSERS: { id: string; name: string }[] = [
-  { id: "rga-harry-mundi", name: "Harry Mundi" },
-  { id: "rga-orlando-ncube", name: "Orlando Ncube" },
-  { id: "rga-peter-bennett", name: "Peter Bennett" },
-  { id: "rga-daniel-graham", name: "Daniel Graham" },
-  { id: "rga-kur-arob", name: "Kur Arob" },
-];
 
 export const SMART_VIEWS: SmartView[] = [
   {
@@ -362,17 +354,16 @@ export const SMART_VIEWS: SmartView[] = [
     },
   },
 
-  ...RGA_CLOSERS.map<SmartView>((closer) => ({
-    id: closer.id,
-    name: `${closer.name} Signed Clients`,
+  {
+    id: "rga-signed-clients",
+    name: "RGA Signed Clients",
     dot: "green",
     group: "rga" as ViewGroup,
     sortBy: "last",
     sortDir: "desc",
     match: (lead, state) =>
-      lead.closer === closer.name &&
       state.opportunities.some((o) => o.leadId === lead.id && o.status === "Won"),
-  })),
+  },
 ];
 
 export function leadsInView(view: SmartView, state: CrmState, now = new Date(), me = CURRENT_USER): Lead[] {

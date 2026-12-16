@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Minus, Trophy } from "lucide-react";
+import { ChevronDown, ChevronUp, Minus } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { partsET } from "../lib/format";
 import { CURRENT_USER, SETTERS } from "../data/seed";
@@ -82,7 +82,7 @@ interface MetricView {
   trend: TickerTrend;
   title: string;
   primary?: boolean; // shown in today-only mode
-  medal?: "gold" | null;
+  rank?: { current: number; total: number };
   altValues?: { label: string; value: string; trend: TickerTrend }[];
 }
 
@@ -292,7 +292,7 @@ export function TopTicker() {
           trend: rankMove,
           title: `${me} · #${rank} of ${totalSetters} on today's leaderboard${rankMove !== "flat" ? ` (${rankMove === "up" ? "climbed" : "dropped"} since earlier today)` : ""}.`,
           primary: true,
-          medal: rank === 1 ? "gold" : null,
+          rank: { current: rank, total: totalSetters },
         },
       ],
     },
@@ -410,9 +410,35 @@ function MetricCell({
   mode: TickerMode;
   flashing: boolean;
 }) {
-  const isGold = metric.medal === "gold";
+  const isRank = Boolean(metric.rank);
   const showSub = mode === "full";
   const hasPopover = mode === "today-only" && metric.altValues && metric.altValues.length > 0;
+
+  const rowContent = isRank && metric.rank ? (
+    <div className="flex items-center gap-1.5">
+      <RankMedal rank={metric.rank.current} />
+      <span className="text-[11px] font-medium tabular-nums text-white/50">
+        of {metric.rank.total}
+      </span>
+    </div>
+  ) : (
+    <div className={`flex items-center ${mode === "full" ? "gap-1.5" : "gap-1"}`}>
+      <span
+        className={`text-[14px] font-semibold tabular-nums leading-none transition-colors duration-500 ${
+          flashing
+            ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
+            : "text-white"
+        }`}
+      >
+        {metric.value}
+      </span>
+      {mode === "full" ? (
+        <TrendPill trend={metric.trend} />
+      ) : (
+        <TrendChevron trend={metric.trend} />
+      )}
+    </div>
+  );
 
   const valueBlock = (
     <div className="flex min-w-0 shrink-0 flex-col items-start gap-[2px] leading-none">
@@ -421,32 +447,7 @@ function MetricCell({
           {metric.subLabel}
         </span>
       )}
-      <div className={`flex items-center ${mode === "full" ? "gap-1.5" : "gap-1"}`}>
-        {metric.medal !== undefined && (
-          <Trophy
-            size={13}
-            strokeWidth={2.2}
-            className={isGold ? "text-amber-300" : "text-white/40"}
-            aria-hidden
-          />
-        )}
-        <span
-          className={`text-[14px] font-semibold tabular-nums leading-none transition-colors duration-500 ${
-            isGold
-              ? "text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.55)]"
-              : flashing
-                ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
-                : "text-white"
-          }`}
-        >
-          {metric.value}
-        </span>
-        {mode === "full" ? (
-          <TrendPill trend={metric.trend} />
-        ) : (
-          <TrendChevron trend={metric.trend} />
-        )}
-      </div>
+      {rowContent}
     </div>
   );
 
@@ -481,6 +482,94 @@ function MetricCell({
         </div>
       </div>
     </div>
+  );
+}
+
+type MedalTier = "gold" | "silver" | "bronze" | "muted";
+
+function medalTier(rank: number): MedalTier {
+  if (rank === 1) return "gold";
+  if (rank === 2) return "silver";
+  if (rank === 3) return "bronze";
+  return "muted";
+}
+
+const MEDAL_PALETTE: Record<MedalTier, {
+  top: string; mid: string; bot: string; ring: string; text: string;
+  ribbonA: string; ribbonB: string; glow?: string;
+}> = {
+  gold: {
+    top: "#fff4bf", mid: "#f6c042", bot: "#a9680f",
+    ring: "rgba(94,58,0,0.55)", text: "#3a2200",
+    ribbonA: "#dc2626", ribbonB: "#1e40af",
+    glow: "drop-shadow(0 0 4px rgba(251,191,36,0.6))",
+  },
+  silver: {
+    top: "#f8fafc", mid: "#cbd0d8", bot: "#6c7380",
+    ring: "rgba(23,28,38,0.55)", text: "#1f2937",
+    ribbonA: "#7c3aed", ribbonB: "#1e40af",
+  },
+  bronze: {
+    top: "#fbd9b2", mid: "#c87a35", bot: "#6a3611",
+    ring: "rgba(58,25,5,0.55)", text: "#3a1d08",
+    ribbonA: "#dc2626", ribbonB: "#0f172a",
+  },
+  muted: {
+    top: "rgba(255,255,255,0.12)", mid: "rgba(255,255,255,0.07)", bot: "rgba(255,255,255,0.03)",
+    ring: "rgba(255,255,255,0.3)", text: "rgba(255,255,255,0.78)",
+    ribbonA: "rgba(255,255,255,0.14)", ribbonB: "rgba(255,255,255,0.08)",
+  },
+};
+
+function RankMedal({ rank }: { rank: number }) {
+  const tier = medalTier(rank);
+  const p = MEDAL_PALETTE[tier];
+  const gradId = `rankMedal-${tier}`;
+  return (
+    <svg
+      width="22"
+      height="26"
+      viewBox="0 0 22 26"
+      role="img"
+      aria-label={`Rank ${rank}`}
+      style={p.glow ? { filter: p.glow } : undefined}
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0.5" y1="0" x2="0.5" y2="1">
+          <stop offset="0%" stopColor={p.top} />
+          <stop offset="55%" stopColor={p.mid} />
+          <stop offset="100%" stopColor={p.bot} />
+        </linearGradient>
+      </defs>
+      {/* Ribbon tabs behind the disc */}
+      <path d="M4.5 1 L8.5 1 L10.5 10 L2.5 10 Z" fill={p.ribbonA} opacity="0.9" />
+      <path d="M13.5 1 L17.5 1 L19.5 10 L11.5 10 Z" fill={p.ribbonB} opacity="0.9" />
+      {/* Disc */}
+      <circle
+        cx="11"
+        cy="16"
+        r="8.5"
+        fill={`url(#${gradId})`}
+        stroke={p.ring}
+        strokeWidth="0.75"
+      />
+      {/* Inner rim */}
+      <circle cx="11" cy="16" r="7" fill="none" stroke="rgba(0,0,0,0.12)" strokeWidth="0.4" />
+      {/* Sheen */}
+      <ellipse cx="7.5" cy="12.8" rx="3.2" ry="1.6" fill="white" opacity="0.35" />
+      {/* Number */}
+      <text
+        x="11"
+        y="19.3"
+        textAnchor="middle"
+        fontSize="9.5"
+        fontWeight="800"
+        fill={p.text}
+        fontFamily="Inter, system-ui, sans-serif"
+      >
+        {rank}
+      </text>
+    </svg>
   );
 }
 
