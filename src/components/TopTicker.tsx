@@ -1,5 +1,4 @@
-import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { useCrm } from "../state/CrmContext";
 import { partsET } from "../lib/format";
 import { CURRENT_USER, SETTERS } from "../data/seed";
@@ -352,18 +351,17 @@ export function TopTicker() {
       className="relative flex min-w-0 flex-1 items-stretch"
     >
       {/* Off-flow measurers mirror the full and compact layouts so we can
-          pick the widest variant that actually fits. Each sits in its own
-          absolute wrapper so it sizes to its own content. */}
+          pick the widest variant that actually fits. */}
       <div aria-hidden className="pointer-events-none invisible">
         <div className="absolute left-0 top-0 whitespace-nowrap">
-          <ClustersRow ref={fullMeasureRef} clusters={clusters} mode="full" flashes={NO_FLASHES} />
+          <TickerBar ref={fullMeasureRef} clusters={clusters} mode="full" flashes={NO_FLASHES} />
         </div>
         <div className="absolute left-0 top-0 whitespace-nowrap">
-          <ClustersRow ref={compactMeasureRef} clusters={clusters} mode="compact" flashes={NO_FLASHES} />
+          <TickerBar ref={compactMeasureRef} clusters={clusters} mode="compact" flashes={NO_FLASHES} />
         </div>
       </div>
       <div className="flex min-w-0 flex-1 items-stretch overflow-visible">
-        <ClustersRow clusters={clusters} mode={mode} flashes={flashes} />
+        <TickerBar clusters={clusters} mode={mode} flashes={flashes} />
       </div>
     </div>
   );
@@ -380,127 +378,124 @@ const NO_FLASHES: Record<TickerId, boolean> = {
   rankToday: false,
 };
 
-const ClustersRow = forwardRef<
+// Fixed per-cell widths so every metric column reads the same across sections.
+// Rank fits a medal + '#N of M' on one line, so it needs a touch more room.
+// Sized so full mode fits a single row at 1280px with 320px search and the
+// 248px sidebar, per Raff's 3rd-pass spec.
+const CELL_WIDTH = 70;
+const RANK_WIDTH = 82;
+
+/**
+ * Raff's 3rd-pass ticker spec (Dec 2026).
+ *
+ * ONE continuous slim glass bar, ~52px tall. Three sections (Cash / Showed /
+ * Pipeline) separated by 1px vertical dividers (rgba white 0.08), not boxes.
+ * Each section opens with its label in Title Case ('Cash'), muted, 12px
+ * medium, vertically centred inline. Metric cells all share a fixed width
+ * so the three sections visually align, with no dead space on the right.
+ */
+const TickerBar = forwardRef<
   HTMLDivElement,
   { clusters: Cluster[]; mode: TickerMode; flashes: Record<TickerId, boolean> }
->(function ClustersRow({ clusters, mode, flashes }, ref) {
+>(function TickerBar({ clusters, mode, flashes }, ref) {
   return (
-    <div ref={ref} className="flex min-w-0 flex-1 items-stretch gap-3">
-      {clusters.map((cluster) => (
-        <ClusterCard key={cluster.id} cluster={cluster} mode={mode} flashes={flashes} />
+    <div
+      ref={ref}
+      className="flex h-[52px] min-w-0 flex-1 items-stretch rounded-full border border-white/10 bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+    >
+      {clusters.map((cluster, i) => (
+        <div
+          key={cluster.id}
+          className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2"
+          style={
+            i > 0
+              ? { borderLeft: "1px solid rgba(255,255,255,0.08)" }
+              : undefined
+          }
+        >
+          {cluster.metrics
+            .filter((m) => (mode === "today-only" ? m.primary : true))
+            .map((m, j) => (
+              <MetricCell
+                key={m.id}
+                metric={m}
+                flashing={flashes[m.id]}
+                sectionLabel={j === 0 ? cluster.label : undefined}
+              />
+            ))}
+        </div>
       ))}
     </div>
   );
 });
 
-function ClusterCard({
-  cluster,
-  mode,
-  flashes,
-}: {
-  cluster: Cluster;
-  mode: TickerMode;
-  flashes: Record<TickerId, boolean>;
-}) {
-  const metrics = cluster.metrics.filter((m) => (mode === "today-only" ? m.primary : true));
-  // Equal-height segments, 16px horizontal padding, shared glass style.
-  // Height is driven by the 72px header the ticker sits in (items-stretch).
-  return (
-    <div className="flex shrink-0 flex-col justify-center rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-      <ClusterLabel>{cluster.label}</ClusterLabel>
-      <div className="mt-[3px] flex items-start gap-5">
-        {metrics.map((m) => (
-          <MetricColumn key={m.id} metric={m} mode={mode} flashing={flashes[m.id]} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function ClusterLabel({ children }: { children: ReactNode }) {
-  return (
-    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/55">
-      {children}
-    </span>
-  );
-}
-
-function MetricColumn({
+function MetricCell({
   metric,
-  mode,
   flashing,
+  sectionLabel,
 }: {
   metric: MetricView;
-  mode: TickerMode;
   flashing: boolean;
+  sectionLabel?: string;
 }) {
-  const isRank = Boolean(metric.rank);
-  const hasPopover = mode === "today-only" && metric.altValues && metric.altValues.length > 0;
+  // Each cell is fixed-width (same for every metric across the bar). The
+  // first cell in each section prefixes its column label with the section
+  // name ('Cash Today', 'Shows Today', '$PBC') so the user can read the
+  // bar without a separate inline section heading.
+  const label = sectionLabel
+    ? metric.rank
+      ? sectionLabel
+      : metric.subLabel === "$PBC"
+        ? metric.subLabel
+        : `${sectionLabel} ${metric.subLabel}`
+    : metric.subLabel;
 
-  if (isRank && metric.rank) {
-    // Rank is its own column: medal on the left, '#2' next to it, 'of 5' muted underneath.
+  // Rank cell: fixed width, one line, medal dot + '#2 of 5'.
+  if (metric.rank) {
     return (
-      <div className="flex shrink-0 items-center gap-1.5" title={metric.title}>
-        <RankMedal rank={metric.rank.current} />
-        <div className="flex flex-col leading-tight">
-          <span className="text-[14px] font-semibold tabular-nums text-white">
+      <div
+        className="flex shrink-0 flex-col items-start leading-tight"
+        style={{ width: RANK_WIDTH }}
+        title={metric.title}
+      >
+        <span className="text-[10px] font-medium tracking-[0.02em] text-white/50">
+          Rank
+        </span>
+        <div className="mt-[2px] flex items-center gap-1">
+          <RankDot rank={metric.rank.current} />
+          <span className="text-[13.5px] font-semibold tabular-nums leading-none text-white">
             #{metric.rank.current}
           </span>
-          <span className="text-[10px] tabular-nums text-white/45">of {metric.rank.total}</span>
+          <span className="text-[10.5px] tabular-nums leading-none text-white/50">
+            of {metric.rank.total}
+          </span>
         </div>
-      </div>
-    );
-  }
-
-  const column = (
-    <div className="flex shrink-0 flex-col items-start leading-tight">
-      <span className="text-[9.5px] font-semibold uppercase tracking-[0.08em] text-white/45">
-        {metric.subLabel}
-      </span>
-      <span
-        className={`mt-[1px] text-[17px] font-semibold tabular-nums leading-tight transition-colors duration-500 ${
-          flashing
-            ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
-            : "text-white"
-        }`}
-      >
-        {metric.value}
-      </span>
-      {typeof metric.actual === "number" && typeof metric.target === "number" && (
-        <DeltaText actual={metric.actual} target={metric.target} />
-      )}
-    </div>
-  );
-
-  if (!hasPopover) {
-    return (
-      <div className="shrink-0" title={metric.title}>
-        {column}
       </div>
     );
   }
 
   return (
-    <div className="group relative shrink-0" title={metric.title}>
-      {column}
-      <div className="pointer-events-none invisible absolute left-1/2 top-full z-40 mt-2 -translate-x-1/2 opacity-0 transition duration-150 group-hover:visible group-hover:opacity-100">
-        <div className="rounded-xl border border-white/10 bg-[#161619]/95 px-3 py-2 shadow-xl backdrop-blur-md">
-          <div className="flex flex-col gap-1.5">
-            {metric.altValues!.map((alt) => (
-              <div key={alt.label} className="flex items-center justify-between gap-3">
-                <span className="text-[10px] font-medium uppercase tracking-wide text-white/45">
-                  {alt.label}
-                </span>
-                <div className="flex flex-col items-end leading-tight">
-                  <span className="text-[13px] font-semibold tabular-nums text-white">
-                    {alt.value}
-                  </span>
-                  <DeltaText actual={alt.actual} target={alt.target} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+    <div
+      className="flex shrink-0 flex-col items-start leading-tight"
+      style={{ width: CELL_WIDTH }}
+      title={metric.title}
+    >
+      <span className="truncate text-[10px] font-medium tracking-[0.02em] text-white/50">
+        {label}
+      </span>
+      <div className="mt-[2px] flex items-baseline gap-1.5">
+        <span
+          className={`text-[15.5px] font-semibold leading-none tabular-nums transition-colors duration-500 ${
+            flashing
+              ? "text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]"
+              : "text-white"
+          }`}
+        >
+          {metric.value}
+        </span>
+        {typeof metric.actual === "number" && typeof metric.target === "number" && (
+          <DeltaText actual={metric.actual} target={metric.target} />
+        )}
       </div>
     </div>
   );
@@ -519,20 +514,15 @@ function DeltaText({ actual, target }: { actual: number; target: number }) {
   if (pct == null) return null;
   const up = pct >= 0;
   const abs = Math.abs(pct);
-  // Cap the magnitude so a demo spike can't blow out the ticker layout.
   const display = abs > 999 ? "999+" : String(abs);
+  // Inline-with-value delta: arrow + '11%', 11px semibold, saturated green / red.
   return (
     <span
-      className={`mt-[1px] inline-flex items-center gap-0.5 text-[11px] font-medium leading-none tabular-nums ${
-        up ? "text-emerald-300" : "text-rose-300"
-      }`}
+      className="inline-flex items-baseline gap-[1px] text-[11px] font-semibold leading-none tabular-nums"
+      style={{ color: up ? "#4ADE80" : "#F87171" }}
       aria-label={`${up ? "ahead of" : "behind"} pace by ${abs}%`}
     >
-      {up ? (
-        <ChevronUp size={10} strokeWidth={2.8} aria-hidden />
-      ) : (
-        <ChevronDown size={10} strokeWidth={2.8} aria-hidden />
-      )}
+      <span aria-hidden className="leading-none">{up ? "↑" : "↓"}</span>
       {display}%
     </span>
   );
@@ -547,69 +537,54 @@ function medalTier(rank: number): MedalTier {
   return "muted";
 }
 
-const MEDAL_PALETTE: Record<MedalTier, {
-  top: string; mid: string; bot: string; ring: string; text: string;
-  ribbonA: string; ribbonB: string; glow?: string;
-}> = {
+const DOT_PALETTE: Record<MedalTier, { fill: string; border: string; text: string }> = {
   gold: {
-    top: "#fff4bf", mid: "#f6c042", bot: "#a9680f",
-    ring: "rgba(94,58,0,0.55)", text: "#3a2200",
-    ribbonA: "#dc2626", ribbonB: "#1e40af",
-    glow: "drop-shadow(0 0 5px rgba(251,191,36,0.65))",
+    fill: "linear-gradient(145deg, #fff0a3 0%, #f6c042 55%, #a9680f 100%)",
+    border: "rgba(94,58,0,0.5)",
+    text: "#3a2200",
   },
   silver: {
-    top: "#f8fafc", mid: "#cbd0d8", bot: "#6c7380",
-    ring: "rgba(23,28,38,0.55)", text: "#1f2937",
-    ribbonA: "#7c3aed", ribbonB: "#1e40af",
+    fill: "linear-gradient(145deg, #f8fafc 0%, #cbd0d8 55%, #6c7380 100%)",
+    border: "rgba(23,28,38,0.45)",
+    text: "#1f2937",
   },
   bronze: {
-    top: "#fbd9b2", mid: "#c87a35", bot: "#6a3611",
-    ring: "rgba(58,25,5,0.55)", text: "#3a1d08",
-    ribbonA: "#dc2626", ribbonB: "#0f172a",
+    fill: "linear-gradient(145deg, #fbd9b2 0%, #c87a35 55%, #6a3611 100%)",
+    border: "rgba(58,25,5,0.5)",
+    text: "#3a1d08",
   },
   muted: {
-    top: "rgba(255,255,255,0.12)", mid: "rgba(255,255,255,0.07)", bot: "rgba(255,255,255,0.03)",
-    ring: "rgba(255,255,255,0.3)", text: "rgba(255,255,255,0.78)",
-    ribbonA: "rgba(255,255,255,0.14)", ribbonB: "rgba(255,255,255,0.08)",
+    fill: "linear-gradient(145deg, rgba(255,255,255,0.14), rgba(255,255,255,0.06))",
+    border: "rgba(255,255,255,0.28)",
+    text: "rgba(255,255,255,0.8)",
   },
 };
 
-function RankMedal({ rank }: { rank: number }) {
-  const tier = medalTier(rank);
-  const p = MEDAL_PALETTE[tier];
-  const gradId = `rankMedal-${tier}`;
+/**
+ * Small 18px gradient circle with the rank number inside. Replaces the
+ * ribbon-medal svg Raff called out as "clunky" in the 3rd-pass spec.
+ */
+function RankDot({ rank }: { rank: number }) {
+  const p = DOT_PALETTE[medalTier(rank)];
   return (
-    <svg
-      width="26"
-      height="30"
-      viewBox="0 0 22 26"
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-full"
+      style={{
+        width: 18,
+        height: 18,
+        background: p.fill,
+        border: `1px solid ${p.border}`,
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35)",
+      }}
       role="img"
       aria-label={`Rank ${rank}`}
-      style={p.glow ? { filter: p.glow } : undefined}
     >
-      <defs>
-        <linearGradient id={gradId} x1="0.5" y1="0" x2="0.5" y2="1">
-          <stop offset="0%" stopColor={p.top} />
-          <stop offset="55%" stopColor={p.mid} />
-          <stop offset="100%" stopColor={p.bot} />
-        </linearGradient>
-      </defs>
-      <path d="M4.5 1 L8.5 1 L10.5 10 L2.5 10 Z" fill={p.ribbonA} opacity="0.9" />
-      <path d="M13.5 1 L17.5 1 L19.5 10 L11.5 10 Z" fill={p.ribbonB} opacity="0.9" />
-      <circle cx="11" cy="16" r="8.5" fill={`url(#${gradId})`} stroke={p.ring} strokeWidth="0.75" />
-      <circle cx="11" cy="16" r="7" fill="none" stroke="rgba(0,0,0,0.12)" strokeWidth="0.4" />
-      <ellipse cx="7.5" cy="12.8" rx="3.2" ry="1.6" fill="white" opacity="0.35" />
-      <text
-        x="11"
-        y="19.3"
-        textAnchor="middle"
-        fontSize="9.5"
-        fontWeight="800"
-        fill={p.text}
-        fontFamily="Inter, system-ui, sans-serif"
+      <span
+        className="text-[10px] font-bold leading-none tabular-nums"
+        style={{ color: p.text }}
       >
         {rank}
-      </text>
-    </svg>
+      </span>
+    </span>
   );
 }

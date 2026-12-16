@@ -396,7 +396,7 @@ function TopBar() {
   return (
     <header className="glass-pane relative flex h-[72px] shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
-        className="relative w-[340px] shrink-0"
+        className="relative w-[320px] shrink-0"
         onSubmit={(event) => {
           event.preventDefault();
           const first = leadHits[0]?.id ?? contactHits[0]?.leadId;

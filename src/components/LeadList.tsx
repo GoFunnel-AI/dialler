@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone, PhoneCall } from "lucide-react";
+import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone } from "lucide-react";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { SET_CONFIRMATION_STATUSES, type SetConfirmationStatus } from "../types";
 import {
@@ -218,7 +218,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
         <div className="flex shrink-0 items-center gap-2 border-b border-red-500/20 bg-red-500/10 px-6 py-2 text-[12px] text-red-200">
           <span className="font-semibold uppercase tracking-wide">Urgent</span>
           <span className="text-red-200/80">
-            Dial within 3 minutes or the lead drops back to Speed To Lead.
+            Dial leads within 3 minutes or the lead will drop away!
           </span>
         </div>
       )}
@@ -245,7 +245,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   <Th label="Source" onClick={() => toggle("source")} />
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Post-Call Disposition</th>
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Status</th>
-                  <th className="w-24 px-4 py-2" />
                 </>
               ) : (
                 <>
@@ -254,7 +253,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
                     <>
                       <Th label="Countdown" onClick={() => toggle("age")} />
                       <th className="px-4 py-2 font-semibold uppercase tracking-wide">Type</th>
-                      <th className="w-24 px-4 py-2" />
                     </>
                   ) : (
                     <>
@@ -325,6 +323,10 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   <td className="px-4 py-2.5 font-medium text-slate-900">
                     <span className="flex items-center gap-2">
                       <span>{lead.name}</span>
+                      <InlineCallButton
+                        leadName={lead.name}
+                        onCall={() => startSingleLeadDialer(lead.id)}
+                      />
                       {lead.dnc && (
                         <span
                           title="Do Not Call"
@@ -343,16 +345,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       </td>
                       <td className="px-4 py-2.5">
                         <UrgentTypePill lead={lead} state={state} />
-                      </td>
-                      <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          aria-label={`Call ${lead.name}`}
-                          onClick={() => startSingleLeadDialer(lead.id)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-sky-500 text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:brightness-110"
-                        >
-                          <PhoneCall size={14} />
-                        </button>
                       </td>
                     </>
                   ) : (
@@ -406,6 +398,37 @@ export function LeadList({ listKey }: { listKey?: string }) {
         {rows.length === 0 && <p className="px-6 py-10 text-slate-500">No leads in this view.</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * Bare 15px emerald phone icon placed right after the lead name in smart-list
+ * Name cells. Replaces the old right-hand teal-circle call column — Raff
+ * wanted the dial button one click from where the eye already is.
+ */
+function InlineCallButton({ leadName, onCall }: { leadName: string; onCall: () => void }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onCall();
+      }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      aria-label={`Call ${leadName}`}
+      title="Call"
+      className="ml-1 inline-flex cursor-pointer items-center justify-center p-0.5 transition-transform duration-[120ms] ease-out hover:scale-[1.15]"
+      style={{
+        color: hover ? "#6EE7B7" : "#34D399",
+        filter: hover ? "drop-shadow(0 0 6px rgba(52,211,153,0.8))" : undefined,
+      }}
+    >
+      <Phone size={15} strokeWidth={2.25} aria-hidden />
+    </button>
   );
 }
 
@@ -648,6 +671,7 @@ function TodaysSetsRow({
       <td className="px-4 py-2.5 font-medium text-slate-900">
         <span className="flex items-center gap-2">
           <span>{lead.name}</span>
+          <InlineCallButton leadName={lead.name} onCall={onCall} />
           {lead.dnc && (
             <span
               title="Do Not Call"
@@ -719,16 +743,6 @@ function TodaysSetsRow({
             {status}
           </span>
         )}
-      </td>
-      <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-        <button
-          type="button"
-          aria-label={`Call ${lead.name}`}
-          onClick={onCall}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-sky-500 text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:brightness-110"
-        >
-          <PhoneCall size={14} />
-        </button>
       </td>
     </>
   );

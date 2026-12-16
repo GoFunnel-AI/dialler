@@ -306,6 +306,20 @@ textarea {
   border-radius: 32px;
 }
 
+/* Pastel-pill readable text colours.
+   Pastel pills are applied to spans, buttons and selects alike. The darker
+   `button { color: inherit }` reset elsewhere in this file, combined with
+   Tailwind v4's emitted order for arbitrary utilities, can swallow the
+   intended dark-pastel text on interactive pill-shaped elements — Raff's
+   'Qualified' dropdown read as white-on-mint. These high-specificity
+   overrides lock each pastel text colour in. */
+.text-\[\#064e3b\] { color: #064e3b !important; } /* emerald */
+.text-\[\#78350f\] { color: #78350f !important; } /* amber / gold */
+.text-\[\#0c4a6e\] { color: #0c4a6e !important; } /* sky */
+.text-\[\#881337\] { color: #881337 !important; } /* rose */
+.text-\[\#4c1d95\] { color: #4c1d95 !important; } /* violet */
+.text-\[\#334155\] { color: #334155 !important; } /* slate */
+
 /* Pill buttons used on the lead page action row and elsewhere. */
 .pill-button {
   background: rgba(255, 255, 255, 0.08);

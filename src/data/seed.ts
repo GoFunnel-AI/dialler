@@ -498,6 +498,7 @@ export function createSeed(now = new Date()): CrmState {
   gaurav.lostFromHot = false;
   gaurav.url = "https://app.licenseandscale.com/lead/gaurav-malhotra";
   gaurav.optInResource = "Operator Scorecard Call";
+  gaurav.monthlyRevenue = 180_000;
   gaurav.optInFields = [
     { label: "Agency size", value: "14 people" },
     { label: "Monthly revenue", value: "$140k–$220k" },
@@ -568,6 +569,14 @@ export function createSeed(now = new Date()): CrmState {
     lead.source = "instagram";
     lead.channel = "organic";
     lead.sourceDetail = "Instagram Organic";
+  });
+  // Seed every lead with a plausible monthly revenue ($5k-$250k), with a
+  // deterministic spread driven by the lead's index so the demo values
+  // don't shuffle between sessions.
+  const REVENUE_BUCKETS = [5_000, 8_000, 12_000, 18_000, 24_000, 32_000, 42_000, 55_000, 70_000, 90_000, 120_000, 150_000, 180_000, 220_000, 250_000];
+  leads.forEach((lead, i) => {
+    if (typeof lead.monthlyRevenue === "number" && lead.monthlyRevenue > 0) return;
+    lead.monthlyRevenue = REVENUE_BUCKETS[(i * 7) % REVENUE_BUCKETS.length]!;
   });
 
   const leadById = new Map(leads.map((l) => [l.id, l]));

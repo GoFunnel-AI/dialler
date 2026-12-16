@@ -131,8 +131,10 @@ export interface Lead {
   dnc?: boolean;
   /** Name of the resource / offer / webinar they opted in for (e.g. "Agency Pricing Playbook"). */
   optInResource?: string;
-  /** Extra form fields captured on opt-in (agency size, revenue band, etc.) — shown on the lead page. */
+  /** Extra form fields captured on opt-in (agency size, revenue band, etc.) — shown on the lead page sidebar under About. */
   optInFields?: { label: string; value: string }[];
+  /** Self-reported monthly revenue in USD (surfaces on the lead page header, after phone/email/TZ). */
+  monthlyRevenue?: number;
   /** Setter who first owned the fresh lead; keeps the 30-min exclusive dial window. */
   firstDialBy?: string;
   /** ISO timestamp when the 30-min first-dial exclusive window ends. */

@@ -18,25 +18,26 @@ import {
   Phone,
   Plus,
   StickyNote,
+  TrendingUp,
 } from "lucide-react";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { formatMoney, formatRowWhen, formatTime, firstName } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { sourceLabel } from "../lib/labels";
-import { LEAD_STATUSES, LOST_REASONS, OPP_STATUSES, SERVICES, SOURCES, type OppStatus } from "../types";
+import { LEAD_STATUSES, LOST_REASONS, SERVICES, SOURCES } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
-import { Avatar, EditableSelect, EditableText, Menu, MenuItem, OppChip, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
+import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
 
 export function LeadPage() {
   const { leadId = "" } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const listKey = params.get("list") || "leads";
-  const { state, setStatus, updateLead, updateOpportunity, addActivity, completeTask, addFile, flash, markNurture } = useCrm();
+  const { state, setStatus, updateLead, addActivity, completeTask, addFile, flash, markNurture } = useCrm();
   const lead = state.leads.find((item) => item.id === leadId);
   const [panel, setPanel] = useState<"details" | "files">("details");
   const [composer, setComposer] = useState<ComposerMode | null>(null);
@@ -69,7 +70,6 @@ export function LeadPage() {
   const list = getList(listKey, state);
   const index = list.leads.findIndex((item) => item.id === lead.id);
   const contacts = state.contacts.filter((item) => item.leadId === lead.id);
-  const opps = state.opportunities.filter((item) => item.leadId === lead.id);
   const openTasks = state.tasks.filter((item) => item.leadId === lead.id && !item.completed);
   const listHref = listKey === "inbox" ? "/inbox" : listKey === "leads" ? "/leads" : listKey.startsWith("view:") ? `/views/${listKey.slice(5)}` : "/leads";
 
@@ -142,9 +142,14 @@ export function LeadPage() {
               </MenuItem>
             ))}
           >
-            <button type="button" onClick={() => setStatusOpen((v) => !v)} className={`${PILL_BASE} ${leadStatusClass(lead.status)} inline-flex items-center gap-1`}>
-              {lead.status}
-              <ChevronDown size={14} />
+            <button
+              type="button"
+              onClick={() => setStatusOpen((v) => !v)}
+              className={`${PILL_BASE} ${leadStatusClass(lead.status)} inline-flex items-center gap-1.5 px-3 py-1`}
+              title="Change lead status"
+            >
+              <span className="text-[12px] font-medium leading-none">{lead.status}</span>
+              <ChevronDown size={13} strokeWidth={2.5} className="opacity-80" aria-hidden />
             </button>
           </Menu>
         </div>
@@ -294,6 +299,22 @@ export function LeadPage() {
                   </AboutRow>
                 </div>
               </Section>
+              {lead.optInFields && lead.optInFields.length > 0 && (
+                <Section
+                  title="OPT-IN ANSWERS"
+                  count={lead.optInFields.length}
+                  icon={<span className="text-slate-400">◉</span>}
+                >
+                  <dl className="grid grid-cols-[132px_minmax(0,1fr)] gap-x-3 gap-y-2 px-3 pb-3 text-[13px]">
+                    {lead.optInFields.map((f) => (
+                      <div key={f.label} className="contents">
+                        <dt className="truncate text-[12px] text-slate-500">{f.label}</dt>
+                        <dd className="text-slate-100">{f.value || "—"}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Section>
+              )}
               <Section title="TASKS" count={openTasks.length} icon={<span className="text-slate-400">☑</span>} onAdd={() => openComposer("task")}>
                 {openTasks.length === 0 ? null : (
                   <ul className="px-3 pb-2">
@@ -311,63 +332,10 @@ export function LeadPage() {
                   </ul>
                 )}
               </Section>
-              <Section title="OPPORTUNITIES" count={opps.length} icon={<span className="text-slate-400">◉</span>} onAdd={() => openComposer("opportunity")}>
-                <div className="space-y-2 px-3 pb-3">
-                  {opps.length === 0 && <p className="text-slate-500">No opportunities yet.</p>}
-                  {opps.map((opp) => {
-                    const contact = contacts.find((item) => item.id === opp.contactId) ?? contacts[0];
-                    return (
-                      <div key={opp.id}>
-                        <div className="rounded-lg border border-white/10 bg-[#2c2c2e] p-3">
-                          <div className="flex items-start gap-2">
-                            <Avatar name={contact?.name || lead.name} size={32} />
-                            <div className="min-w-0">
-                              <div className="font-medium">{contact?.name || lead.name}</div>
-                              <button
-                                type="button"
-                                className="text-[12px] text-slate-500"
-                                onClick={() => {
-                                  const next = window.prompt("Confidence %", String(opp.confidence));
-                                  if (next == null) return;
-                                  const n = Number(next);
-                                  if (Number.isFinite(n)) updateOpportunity(opp.id, { confidence: Math.max(0, Math.min(100, Math.round(n))) });
-                                }}
-                              >
-                                {opp.confidence}%
-                              </button>
-                              <div className="mt-1">
-                                <OppStatusMenu
-                                  status={opp.status}
-                                  onChange={(status) => {
-                                    updateOpportunity(opp.id, { status });
-                                    flash(`Opportunity marked ${status}`);
-                                  }}
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                className="mt-1 text-[12px] text-slate-500"
-                                onClick={() => {
-                                  const next = window.prompt("Value in USD", String(opp.value));
-                                  if (next == null) return;
-                                  const n = Number(next);
-                                  if (Number.isFinite(n)) updateOpportunity(opp.id, { value: Math.max(0, Math.round(n)) });
-                                }}
-                              >
-                                {formatMoney(opp.value)}
-                              </button>
-                              {opp.note && <p className="mt-2 whitespace-pre-wrap text-[12px] text-slate-600">{opp.note}</p>}
-                            </div>
-                          </div>
-                        </div>
-                        <button type="button" className="mt-1 px-1 text-[13px] text-slate-500 hover:text-slate-800" onClick={() => openComposer("note", opp.id)}>
-                          Add note
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </Section>
+              {/* OPPORTUNITIES section removed per Raff (Dec 2026) —
+                  opportunities aren't used in the setter / closer flow.
+                  Opp-related data (today's set, status chips on lists, calendar
+                  bookings) still reads from state.opportunities. */}
               <Section title="FIELDS">
                 <div className="grid grid-cols-[132px_minmax(0,1fr)] gap-x-2 px-3 pb-3 text-[13px]">
                   <Field label="Source">
@@ -489,35 +457,31 @@ function LeadHeaderBlock({
               <Clock size={13} className="text-amber-300" />
               Time Zone {tzFullLabel(tz)} · <span className="font-semibold tabular-nums">{localTime}</span>
             </span>
+            {typeof lead.monthlyRevenue === "number" && lead.monthlyRevenue > 0 && (
+              <span
+                className="inline-flex items-center gap-1.5 text-slate-200"
+                title="Reported monthly revenue"
+              >
+                <TrendingUp size={13} className="text-emerald-300" />
+                Monthly Revenue <span className="font-semibold tabular-nums">{formatMoneyShort(lead.monthlyRevenue)}</span>
+              </span>
+            )}
+            {extraContacts.length > 0 && (
+              <span className="text-[12px] text-slate-400">
+                +{extraContacts.length} contact{extraContacts.length === 1 ? "" : "s"}
+              </span>
+            )}
           </div>
-          {(lead.optInFields?.length || extraContacts.length > 0) && (
-            <details className="mt-2 text-[12px] text-slate-400">
-              <summary className="cursor-pointer select-none hover:text-slate-200">
-                Opt-in form fields {lead.optInFields?.length ? `· ${lead.optInFields.length}` : ""}
-                {extraContacts.length ? ` · +${extraContacts.length} contact${extraContacts.length === 1 ? "" : "s"}` : ""}
-              </summary>
-              <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1">
-                {lead.optInFields?.map((field) => (
-                  <div key={field.label} className="flex min-w-0 gap-2">
-                    <span className="text-slate-500">{field.label}:</span>
-                    <span className="truncate text-slate-200">{field.value}</span>
-                  </div>
-                ))}
-                {extraContacts.map((c) => (
-                  <div key={c.id} className="flex min-w-0 gap-2">
-                    <span className="text-slate-500">{c.title || "Contact"}:</span>
-                    <span className="truncate text-slate-200">
-                      {c.name} · {c.email} {c.phone ? `· ${c.phone}` : ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </details>
-          )}
         </div>
       </div>
     </div>
   );
+}
+
+function formatMoneyShort(n: number): string {
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1000) return `$${Math.round(n / 1000)}k`;
+  return `$${Math.round(n)}`;
 }
 
 function formatCountdown(ms: number): string {
@@ -587,31 +551,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <div className="py-1.5 text-slate-500">{label}</div>
       <div className="min-w-0 py-1.5">{children}</div>
     </>
-  );
-}
-
-function OppStatusMenu({ status, onChange }: { status: OppStatus; onChange: (status: OppStatus) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Menu
-      open={open}
-      onClose={() => setOpen(false)}
-      menu={OPP_STATUSES.map((item) => (
-        <MenuItem
-          key={item}
-          onClick={() => {
-            onChange(item);
-            setOpen(false);
-          }}
-        >
-          {item}
-        </MenuItem>
-      ))}
-    >
-      <button type="button" onClick={() => setOpen((v) => !v)}>
-        <OppChip status={status} />
-      </button>
-    </Menu>
   );
 }
 
