@@ -349,20 +349,43 @@ function TopBar() {
   }, []);
 
   const q = query.trim().toLowerCase();
+  const digits = q.replace(/\D+/g, "");
+  const contactsByLead = useMemo(() => {
+    const map = new Map<string, typeof state.contacts>();
+    for (const c of state.contacts) {
+      const arr = map.get(c.leadId) ?? [];
+      arr.push(c);
+      map.set(c.leadId, arr);
+    }
+    return map;
+  }, [state.contacts]);
   const leadHits = useMemo(() => {
     if (!q) return [];
     return state.leads
-      .filter((lead) =>
-        `${lead.name} ${lead.owner} ${lead.setter} ${lead.closer} ${lead.source} ${lead.serviceInterested} ${lead.campaignName}`
-          .toLowerCase()
-          .includes(q),
-      )
+      .filter((lead) => {
+        const text = `${lead.name} ${lead.owner} ${lead.setter} ${lead.closer} ${lead.source} ${lead.serviceInterested} ${lead.campaignName}`.toLowerCase();
+        if (text.includes(q)) return true;
+        const contacts = contactsByLead.get(lead.id) ?? [];
+        for (const c of contacts) {
+          const cText = `${c.name} ${c.email}`.toLowerCase();
+          if (cText.includes(q)) return true;
+          if (digits.length >= 3 && c.phone.replace(/\D+/g, "").includes(digits)) return true;
+        }
+        return false;
+      })
       .slice(0, 6);
-  }, [q, state.leads]);
+  }, [q, digits, state.leads, contactsByLead]);
   const contactHits = useMemo(() => {
     if (!q) return [];
-    return state.contacts.filter((contact) => `${contact.name} ${contact.email} ${contact.phone}`.toLowerCase().includes(q)).slice(0, 4);
-  }, [q, state.contacts]);
+    return state.contacts
+      .filter((contact) => {
+        const text = `${contact.name} ${contact.email}`.toLowerCase();
+        if (text.includes(q)) return true;
+        if (digits.length >= 3 && contact.phone.replace(/\D+/g, "").includes(digits)) return true;
+        return false;
+      })
+      .slice(0, 4);
+  }, [q, digits, state.contacts]);
 
   function openLead(id: string) {
     setOpen(false);
@@ -373,7 +396,7 @@ function TopBar() {
   return (
     <header className="glass-pane relative flex h-16 shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
-        className="relative w-[640px] max-w-[52%] shrink-0"
+        className="relative w-[440px] max-w-[38%] min-w-[260px] shrink"
         onSubmit={(event) => {
           event.preventDefault();
           const first = leadHits[0]?.id ?? contactHits[0]?.leadId;
@@ -390,7 +413,7 @@ function TopBar() {
               setOpen(true);
             }}
             onFocus={() => setOpen(true)}
-            placeholder="Search Leads, Contacts, Companies"
+            placeholder="Search Name, Number or Email"
             aria-label="Search leads and contacts"
             className="w-full rounded-full border border-transparent bg-[#2c2c2e] py-2.5 pl-11 pr-12 text-[15px] text-[#f5f5f7] outline-none placeholder:text-white/30 focus:border-[#0a84ff]"
           />

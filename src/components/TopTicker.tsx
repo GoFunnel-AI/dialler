@@ -266,44 +266,62 @@ export function TopTicker() {
     },
   ];
 
+  // Short labels used when the available width is tight. The full labels drive
+  // the `items` list; these are swapped in at narrower widths so all 8 cells
+  // remain visible inside the amber border without any horizontal scrolling.
+  const abbrevLabel: Record<TickerId, string> = {
+    cashToday: "CASH TDY",
+    cashWtd: "CASH WK",
+    cashMtd: "CASH MO",
+    showedToday: "SHOW TDY",
+    showedWtd: "SHOW WK",
+    showedMtd: "SHOW MO",
+    pbc: "$PBC",
+    rankToday: "RANK",
+  };
+
   const outerRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
-  const [marquee, setMarquee] = useState(false);
+  const measureAbbrevRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState<number>(1);
+  const [abbreviated, setAbbreviated] = useState<boolean>(false);
   const [naturalWidth, setNaturalWidth] = useState<number>(0);
 
   useEffect(() => {
     const outer = outerRef.current;
     const measure = measureRef.current;
-    if (!outer || !measure) return;
-    // Below this scale, all-8-visible becomes unreadable — switch to marquee.
-    const MIN_SCALE = 0.65;
+    const measureAbbrev = measureAbbrevRef.current;
+    if (!outer || !measure || !measureAbbrev) return;
     const check = () => {
-      const outerW = outer.clientWidth - 24; // subtract px-3 inner padding
+      const outerW = outer.clientWidth - 12; // subtract px-1.5 inner padding
       const natural = measure.scrollWidth;
-      setNaturalWidth(natural);
+      const naturalAbbrev = measureAbbrev.scrollWidth;
       if (natural <= outerW) {
+        setAbbreviated(false);
+        setNaturalWidth(natural);
         setScale(1);
-        setMarquee(false);
+      } else if (naturalAbbrev <= outerW) {
+        setAbbreviated(true);
+        setNaturalWidth(naturalAbbrev);
+        setScale(1);
       } else {
-        const s = outerW / natural;
-        if (s >= MIN_SCALE) {
-          setScale(s);
-          setMarquee(false);
-        } else {
-          setScale(1);
-          setMarquee(true);
-        }
+        // Both forms overflow: show abbreviated labels and scale to fit.
+        setAbbreviated(true);
+        setNaturalWidth(naturalAbbrev);
+        setScale(outerW / naturalAbbrev);
       }
     };
     check();
     const ro = new ResizeObserver(check);
     ro.observe(outer);
     ro.observe(measure);
+    ro.observe(measureAbbrev);
     return () => ro.disconnect();
   }, [items.length]);
 
-  const marqueeGap = "gap-4";
+  const displayItems: TickerItem[] = abbreviated
+    ? items.map((it) => ({ ...it, label: abbrevLabel[it.id] ?? it.label }))
+    : items;
 
   return (
     <div
@@ -311,54 +329,48 @@ export function TopTicker() {
       aria-label="Team performance ticker (example data)"
       className="group relative flex min-w-0 flex-1 items-stretch overflow-hidden rounded-md border border-amber-500/70 bg-black text-[11px] font-bold shadow-[inset_0_0_8px_rgba(249,115,22,0.18),0_0_6px_rgba(249,115,22,0.25)]"
     >
-      {/* Off-flow measurer — mirrors the non-marquee layout (text-[11px] + gap-3)
-          so scrollWidth reflects the minimum needed to fit all 8 items at natural size. */}
+      {/* Off-flow measurers — mirror the non-scaled layouts (full + abbreviated)
+          so scrollWidth reflects the minimum needed to fit all 8 items. */}
       <div
         ref={measureRef}
         aria-hidden="true"
-        className="pointer-events-none invisible absolute left-0 top-0 flex items-stretch gap-3 whitespace-nowrap text-[11px] font-mono font-bold tracking-wider"
+        className="pointer-events-none invisible absolute left-0 top-0 flex items-stretch gap-2 whitespace-nowrap text-[11px] font-mono font-bold tracking-wider"
       >
         {items.map((item) => (
           <TickerCell key={`m-${item.id}`} item={item} flashing={false} />
         ))}
       </div>
+      <div
+        ref={measureAbbrevRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute left-0 top-0 flex items-stretch gap-2 whitespace-nowrap text-[11px] font-mono font-bold tracking-wider"
+      >
+        {items.map((item) => (
+          <TickerCell
+            key={`ma-${item.id}`}
+            item={{ ...item, label: abbrevLabel[item.id] ?? item.label }}
+            flashing={false}
+          />
+        ))}
+      </div>
 
-      <div className="relative flex min-w-0 flex-1 items-stretch overflow-hidden whitespace-nowrap px-3 py-1.5 font-mono tracking-wider">
-        {marquee ? (
+      <div className="relative flex min-w-0 flex-1 items-stretch overflow-hidden whitespace-nowrap px-1.5 py-1.5 font-mono tracking-wider">
+        {scale < 1 && naturalWidth > 0 ? (
           <div
-            className={`flex items-stretch ${marqueeGap} ticker-marquee group-hover:[animation-play-state:paused]`}
-            style={{ willChange: "transform" }}
-          >
-            <div className={`flex shrink-0 items-stretch ${marqueeGap}`}>
-              {items.map((item) => (
-                <TickerCell key={item.id} item={item} flashing={flashes[item.id]} />
-              ))}
-            </div>
-            <div
-              className={`ml-5 flex shrink-0 items-stretch ${marqueeGap}`}
-              aria-hidden="true"
-            >
-              {items.map((item) => (
-                <TickerCell key={`dup-${item.id}`} item={item} flashing={false} />
-              ))}
-            </div>
-          </div>
-        ) : scale < 1 && naturalWidth > 0 ? (
-          <div
-            className="flex items-stretch justify-between gap-3"
+            className="flex items-stretch justify-between gap-2"
             style={{
               width: `${naturalWidth}px`,
               transform: `scale(${scale})`,
               transformOrigin: "left center",
             }}
           >
-            {items.map((item) => (
+            {displayItems.map((item) => (
               <TickerCell key={item.id} item={item} flashing={flashes[item.id]} />
             ))}
           </div>
         ) : (
-          <div className="flex w-full items-stretch justify-between gap-3">
-            {items.map((item) => (
+          <div className="flex w-full items-stretch justify-between gap-2">
+            {displayItems.map((item) => (
               <TickerCell key={item.id} item={item} flashing={flashes[item.id]} />
             ))}
           </div>
