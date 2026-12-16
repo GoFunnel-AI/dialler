@@ -35,7 +35,7 @@ class AppError extends Component<{ children: ReactNode }, { error: Error | null 
 function Gate() {
   const { state, needsReauth } = useCrm();
   if (!state.session.signedInAs) {
-    return <SignIn reason={needsReauth ? "Signed out after 30 minutes with no dialing. Verify to continue." : undefined} />;
+    return <SignIn reason={needsReauth ? "Signed out after 5 minutes with no dialing. Verify to continue." : undefined} />;
   }
   return (
     <>

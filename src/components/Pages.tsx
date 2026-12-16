@@ -92,7 +92,7 @@ export function SettingsPage() {
           <h2 className="font-semibold">Signed In As</h2>
           <p className="mt-1 text-slate-700">{me} · {email}</p>
           <p className="text-[12px] text-slate-500">
-            Hours worked this session: {hoursInSession}h. Signed out automatically after 30 min with no dialing; verification
+            Hours worked this session: {hoursInSession}h. Signed out automatically after 5 min with no dialing; verification
             uses the email + password sign-in screen.
           </p>
           <p className="mt-2 text-[12px] text-slate-500">
@@ -179,7 +179,7 @@ export function HelpPage() {
         <p>Whakamole is the setter home: a mole pops on the dirt when a new lead arrives, click it to claim and dial. A dial to the same lead is blocked for 5 minutes; use the pre-filled Whisperflow text instead. Every 100 dials fires a confetti celebration and broadcasts to the whole team. The leaderboard ranks setters by sets booked today.</p>
         <p>Calendar shows your demos, the team view, and Unbooked for direct bookings that need confirmation; a demo booked today that is still unconfirmed shows a fire glow.</p>
         <p>Top-right notifications are the Apple-style claim stack. The side chat sits on a button at the bottom right.</p>
-        <p>Signed out after 30 minutes with no dialing. The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>
+        <p>Signed out after 5 minutes with no dialing. The sign-in screen in this build only checks that the email ends in @licenseandscale.com and always opens the demo setter desk with example data; real Apple or Google OAuth and per-user accounts need to be wired before this is connected to live customer records.</p>
         <p>Press / to jump to search.</p>
       </div>
     </div>

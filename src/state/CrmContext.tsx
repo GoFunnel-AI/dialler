@@ -15,7 +15,7 @@ import type {
 import { partsET } from "../lib/format";
 
 export const COOLDOWN_SECONDS = 300;
-export const IDLE_SIGNOUT_SECONDS = 30 * 60;
+export const IDLE_SIGNOUT_SECONDS = 5 * 60;
 export const DPL_TARGET_LOW = 2.5;
 export const DPL_TARGET_HIGH = 3.5;
 export const COMPANY_DOMAIN = "licenseandscale.com";
@@ -229,7 +229,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         session: { ...current.session, signedInAs: null, email: null, sessionStart: null, lastDialAt: null },
       }));
       if (reason === "idle") setNeedsReauth(true);
-      flash(reason === "idle" ? "Signed out — 30 min with no dialing" : "Signed out");
+      flash(reason === "idle" ? "Signed out — 5 min with no dialing" : "Signed out");
     },
     [flash],
   );
@@ -418,7 +418,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [state.session.cooldowns],
   );
 
-  // Idle timer: sign the user out after 30 min with no dialing.
+  // Idle timer: sign the user out after 5 min with no dialing.
   useEffect(() => {
     if (!state.session.signedInAs || !state.session.lastDialAt) return;
     const interval = window.setInterval(() => {

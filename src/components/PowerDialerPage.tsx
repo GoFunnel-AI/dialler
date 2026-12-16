@@ -86,6 +86,29 @@ export function PowerDialerPage() {
     setCallActive(phase === "ringing" || phase === "connected");
     return () => setCallActive(false);
   }, [phase]);
+
+  // A ringing or connected call never counts as idle, however long it runs,
+  // so keep refreshing the idle timer while on the call.
+  useEffect(() => {
+    if (phase !== "ringing" && phase !== "connected") return;
+    touchDial();
+    const t = window.setInterval(() => touchDial(), 60_000);
+    return () => window.clearInterval(t);
+  }, [phase, touchDial]);
+
+  // Pause / Resume counts as dialer activity: the user is still at their desk.
+  const togglePaused = useCallback(() => {
+    touchDial();
+    setPaused((p) => !p);
+  }, [touchDial]);
+
+  const handleNoteChange = useCallback(
+    (value: string) => {
+      setNote(value);
+      touchDial();
+    },
+    [touchDial],
+  );
   const [paused, setPaused] = useState(false);
   const [overrides, setOverrides] = useState<Set<string>>(() => new Set());
   const [note, setNote] = useState("");
@@ -140,21 +163,23 @@ export function PowerDialerPage() {
     clearAllTimers();
     setNote("");
     setSkipReason(null);
+    touchDial();
     if (idx + 1 >= total) {
       setPhase("complete");
       return;
     }
     setIdx((v) => v + 1);
     setPhase("ringing");
-  }, [seed, idx, total, clearAllTimers]);
+  }, [seed, idx, total, clearAllTimers, touchDial]);
 
   const goBack = useCallback(() => {
     clearAllTimers();
     setNote("");
     setSkipReason(null);
+    touchDial();
     setIdx((v) => Math.max(0, v - 1));
     setPhase("ringing");
-  }, [clearAllTimers]);
+  }, [clearAllTimers, touchDial]);
 
   const endSession = useCallback(() => {
     clearAllTimers();
@@ -253,7 +278,7 @@ export function PowerDialerPage() {
       }
       if (event.key === " ") {
         event.preventDefault();
-        setPaused((p) => !p);
+        togglePaused();
       } else if (event.key === "ArrowRight" || event.key === "s") {
         event.preventDefault();
         advance();
@@ -268,7 +293,7 @@ export function PowerDialerPage() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, advance, goBack, endSession]);
+  }, [phase, advance, goBack, endSession, togglePaused]);
 
   function chooseDisposition(disp: DispositionConfig) {
     if (!lead) return;
@@ -349,7 +374,7 @@ export function PowerDialerPage() {
               />
 
               {phase === "wrap" && (
-                <DispositionPanel note={note} onNoteChange={setNote} onPick={chooseDisposition} />
+                <DispositionPanel note={note} onNoteChange={handleNoteChange} onPick={chooseDisposition} />
               )}
               {phase === "countdown" && (
                 <CountdownPanel seconds={countdown} onAdvanceNow={advance} paused={paused} />
@@ -373,7 +398,7 @@ export function PowerDialerPage() {
           <div className="sticky bottom-0 mt-6 flex items-center gap-2 border-t border-white/10 bg-black/70 py-3 backdrop-blur">
             <button
               type="button"
-              onClick={() => setPaused((p) => !p)}
+              onClick={togglePaused}
               className="pill-button flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] text-white"
             >
               {paused ? <Play size={14} /> : <Pause size={14} />}
