@@ -1,6 +1,15 @@
 import { chromium } from "playwright-core";
 import { mkdirSync } from "node:fs";
 
+// Dev-only script. Credentials are not stored in the repo; set them in the
+// shell before running, e.g. SMOKE_EMAIL=you@yourdomain SMOKE_PASSWORD=...
+const SMOKE_EMAIL = process.env.SMOKE_EMAIL;
+const SMOKE_PASSWORD = process.env.SMOKE_PASSWORD;
+if (!SMOKE_EMAIL || !SMOKE_PASSWORD) {
+  console.error("Set SMOKE_EMAIL and SMOKE_PASSWORD before running this script.");
+  process.exit(2);
+}
+
 mkdirSync("/tmp/smoke/calpop", { recursive: true });
 
 const browser = await chromium.launch({
@@ -16,8 +25,8 @@ try {
   await page.reload();
   const emailInput = await page.waitForSelector('input[type="email"]', { timeout: 10000 }).catch(() => null);
   if (emailInput) {
-    await page.fill('input[type="email"]', "raff@licenseandscale.com");
-    await page.fill('input[type="password"]', "demo");
+    await page.fill('input[type="email"]', SMOKE_EMAIL);
+    await page.fill('input[type="password"]', SMOKE_PASSWORD);
     await page.click('button[type="submit"]');
     await page.waitForTimeout(700);
   }
