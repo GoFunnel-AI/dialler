@@ -163,13 +163,18 @@ export interface Conversation {
 
 export interface Notification {
   id: string;
-  kind: "new-lead" | "fire-booking" | "system" | "money" | "fire" | "milestone";
+  kind: "new-lead" | "new-opt-in" | "new-direct-booking" | "system";
   at: string;
   leadId?: string;
   title: string;
   body?: string;
-  amount?: number;
   dismissed?: boolean;
+  /** For "new-opt-in": the resource the lead downloaded. */
+  resource?: string;
+  /** For "new-direct-booking": the closer the lead booked with. */
+  closerName?: string;
+  /** For "new-direct-booking": ISO timestamp of the scheduled call. */
+  callAt?: string;
 }
 
 export interface Celebration {

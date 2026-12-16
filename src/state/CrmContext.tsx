@@ -324,17 +324,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           (a) => a.kind === "call" && a.user === me && samePartsETDay(a.at, today),
         ).length + 1;
       const hitMilestone = dialsToday > 0 && dialsToday % DIAL_MILESTONE === 0;
-      const extraNotifications: Notification[] = hitMilestone
-        ? [
-            {
-              id: nid("ntf"),
-              at: nowIso,
-              kind: "milestone",
-              title: `${me} just hit ${dialsToday} dials`,
-              body: "Celebrate with the team — keep the energy going.",
-            },
-          ]
-        : [];
       setState((prev) => ({
         ...prev,
         activities: [
@@ -353,7 +342,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           },
           ...prev.activities,
         ],
-        notifications: [...extraNotifications, ...prev.notifications],
         session: {
           ...prev.session,
           lastDialAt: nowIso,
@@ -372,16 +360,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const celebrate = useCallback<CrmApi["celebrate"]>((name, dialCount, mine = false) => {
     setState((prev) => ({
       ...prev,
-      notifications: [
-        {
-          id: nid("ntf"),
-          at: new Date().toISOString(),
-          kind: "milestone",
-          title: `${name} just hit ${dialCount} dials`,
-          body: mine ? "Nice one — the whole team just saw it." : "Give them a shout in team chat.",
-        },
-        ...prev.notifications,
-      ],
       celebration: { id: nid("celebrate"), at: new Date().toISOString(), name, dialCount, mine },
     }));
   }, []);

@@ -371,9 +371,9 @@ function TopBar() {
   }
 
   return (
-    <header className="glass-pane relative flex h-14 shrink-0 items-center gap-3 rounded-3xl px-4">
+    <header className="glass-pane relative flex h-16 shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
-        className="relative w-[360px] max-w-[42%] shrink-0"
+        className="relative w-[640px] max-w-[52%] shrink-0"
         onSubmit={(event) => {
           event.preventDefault();
           const first = leadHits[0]?.id ?? contactHits[0]?.leadId;
@@ -381,7 +381,7 @@ function TopBar() {
         }}
       >
         <div className="relative">
-          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             id="global-search"
             value={query}
@@ -390,11 +390,11 @@ function TopBar() {
               setOpen(true);
             }}
             onFocus={() => setOpen(true)}
-            placeholder="Search"
+            placeholder="Search Leads, Contacts, Companies"
             aria-label="Search leads and contacts"
-            className="w-full rounded-full border border-transparent bg-[#2c2c2e] py-1.5 pl-9 pr-10 text-[13px] text-[#f5f5f7] outline-none placeholder:text-white/30 focus:border-[#0a84ff]"
+            className="w-full rounded-full border border-transparent bg-[#2c2c2e] py-2.5 pl-11 pr-12 text-[15px] text-[#f5f5f7] outline-none placeholder:text-white/30 focus:border-[#0a84ff]"
           />
-          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-[#3a3a3c] px-1.5 text-[11px] text-white/50">
+          <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-[#3a3a3c] px-1.5 py-0.5 text-[12px] text-white/50">
             /
           </kbd>
           {open && q && (
