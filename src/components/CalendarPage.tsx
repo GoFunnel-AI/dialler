@@ -496,9 +496,22 @@ function WeekGrid({
               className={`min-w-0 flex-1 border-l border-white/10 px-2 py-2 text-center text-[12px] ${
                 isToday ? "text-white" : "text-slate-400"
               }`}
+              style={
+                isToday
+                  ? {
+                      background:
+                        "linear-gradient(180deg, rgba(48,209,88,0.14) 0%, rgba(48,209,88,0.04) 100%)",
+                    }
+                  : undefined
+              }
             >
               <div className={`font-semibold ${isToday ? "text-white" : ""}`}>{etDayLabel(d)}</div>
-              {isToday && <div className="text-[10px] text-[#ff453a]">Today</div>}
+              {isToday && (
+                <span className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-[1px] text-[10px] font-semibold text-emerald-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                  Today
+                </span>
+              )}
             </div>
           );
         })}
@@ -549,7 +562,15 @@ function DayCol({
   const laid = useMemo(() => layoutDay(dayEvents), [dayEvents]);
   const hourLines = Array.from({ length: hoursInView() }, (_, i) => i);
   return (
-    <div className="relative min-w-0 flex-1 border-l border-white/10" style={{ height: totalHeight }}>
+    <div
+      className="relative min-w-0 flex-1 border-l border-white/10"
+      style={{
+        height: totalHeight,
+        background: isToday
+          ? "linear-gradient(180deg, rgba(48,209,88,0.055) 0%, rgba(48,209,88,0.015) 100%)"
+          : undefined,
+      }}
+    >
       {hourLines.map((i) => (
         <div key={i} className="border-b border-white/5" style={{ height: HOUR_PX }} />
       ))}

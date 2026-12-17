@@ -45,18 +45,22 @@ export const EDGE_COLORS: Record<EdgeKind, string> = {
   "edge-unconfirmed": "#ff453a",
   "edge-closed": "#8e8e93",
   "edge-meeting": "#bf5af2",
-  "edge-block": "rgba(255,255,255,0.22)",
+  "edge-block": "rgba(235, 235, 245, 0.32)",
 };
 
+// 17 Dec colour review: pumped booking fills by ~4pp so each family is
+// instantly distinguishable on a glance — Raff wanted "the colours to pop".
+// Block fill nudged up and its edge darkened so the hatched blocks don't
+// disappear against the glass-pane background.
 export const EVENT_KINDS: Record<EventType, EventKindMeta> = {
-  "booking-triaged": { label: "Triaged", family: "booking", fill: "rgba(255, 204, 0, 0.3)", text: "#fff4b8" },
-  "booking-outbound": { label: "Outbound", family: "booking", fill: "rgba(255, 149, 0, 0.3)", text: "#ffd49a" },
-  "booking-direct": { label: "Direct", family: "booking", fill: "rgba(10, 132, 255, 0.3)", text: "#9ec5ff" },
+  "booking-triaged": { label: "Triaged", family: "booking", fill: "rgba(255, 204, 0, 0.34)", text: "#fff4b8" },
+  "booking-outbound": { label: "Outbound", family: "booking", fill: "rgba(255, 149, 0, 0.34)", text: "#ffd49a" },
+  "booking-direct": { label: "Direct", family: "booking", fill: "rgba(10, 132, 255, 0.34)", text: "#9ec5ff" },
   "booking-closed": { label: "Closed out", family: "booking", fill: "rgba(142, 142, 147, 0.22)", text: "#e5e7eb" },
-  huddle: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.26)", text: "#eadaff" },
-  training: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.26)", text: "#eadaff" },
-  pipeline: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.26)", text: "#eadaff" },
-  block: { label: "Block", family: "block", fill: "rgba(142, 142, 147, 0.12)", text: "rgba(235, 235, 245, 0.6)" },
+  huddle: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.3)", text: "#eadaff" },
+  training: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.3)", text: "#eadaff" },
+  pipeline: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.3)", text: "#eadaff" },
+  block: { label: "Block", family: "block", fill: "rgba(142, 142, 147, 0.18)", text: "rgba(235, 235, 245, 0.72)" },
 };
 
 /** Legend groupings for the top legend bar. */
