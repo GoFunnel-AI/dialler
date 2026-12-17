@@ -33,6 +33,7 @@ import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
+import { AddReferralModal } from "./AddReferralModal";
 import { DialerBar } from "./DialerBar";
 import { isInSession, startSession } from "../lib/powerDialerStore";
 import { callCadence } from "../lib/callCadence";
@@ -48,6 +49,7 @@ export function LeadPage() {
   const [panel, setPanel] = useState<"details" | "files">("details");
   const [composer, setComposer] = useState<ComposerMode | null>(null);
   const [showBook, setShowBook] = useState(false);
+  const [showReferral, setShowReferral] = useState(false);
   const [noteOppId, setNoteOppId] = useState<string | null>(null);
   const [summary, setSummary] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -195,6 +197,16 @@ export function LeadPage() {
           >
             <CalendarPlus size={14} /> Book Them In
           </button>
+          {state.opportunities.some((o) => o.leadId === lead.id && o.status === "Won") && (
+            <button
+              type="button"
+              onClick={() => setShowReferral(true)}
+              title="Ask for a referral — $2,000 offer"
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-[12.5px] font-medium text-emerald-100 hover:bg-emerald-500/25"
+            >
+              <Plus size={13} /> Add Referral
+            </button>
+          )}
           <button
             type="button"
             className={actionBtn}
@@ -374,6 +386,14 @@ export function LeadPage() {
       </div>
       {composer && <Composer lead={lead} mode={composer} noteOppId={noteOppId} onClose={() => setComposer(null)} />}
       {showBook && <BookPanel lead={lead} contact={contacts[0]} onClose={() => setShowBook(false)} />}
+      {showReferral && (
+        <AddReferralModal
+          fromLeadId={lead.id}
+          fromLeadName={lead.name}
+          onClose={() => setShowReferral(false)}
+          onCreated={(leadId) => navigate(`/leads/${leadId}?list=leads`)}
+        />
+      )}
     </div>
   );
 }

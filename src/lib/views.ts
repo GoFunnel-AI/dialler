@@ -434,6 +434,18 @@ export const SMART_VIEWS: SmartView[] = [
     match: (lead, state) =>
       state.opportunities.some((o) => o.leadId === lead.id && o.status === "Won"),
   },
+  // 17 Dec: Raff wants a dedicated referral list for signed clients so the
+  // team can tap Add Referral in one click and offer the $2,000 bounty.
+  {
+    id: "rga-referrals",
+    name: "Signed Clients · Referral List",
+    dot: "green",
+    group: "rga" as ViewGroup,
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, state) =>
+      state.opportunities.some((o) => o.leadId === lead.id && o.status === "Won"),
+  },
 ];
 
 /**

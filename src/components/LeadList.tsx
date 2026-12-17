@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone } from "lucide-react";
+import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone, UserPlus } from "lucide-react";
+import { AddReferralModal } from "./AddReferralModal";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { SET_CONFIRMATION_STATUSES, type SetConfirmationStatus } from "../types";
 import {
@@ -44,6 +45,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const isInbox = key === "inbox";
   const isRevival = viewId === "revival-30-90";
   const isRga = viewId?.startsWith("rga-");
+  const isReferralList = viewId === "rga-referrals";
   const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
   const isUrgent = viewId === "urgent-dials-3m";
   // Today's Sets, Unconfirmed, and My Future Sets all share the 6-column
@@ -70,6 +72,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [phoneMenu, setPhoneMenu] = useState(false);
+  const [referralFrom, setReferralFrom] = useState<{ id: string; name: string } | null>(null);
 
   const defaultSort: { key: SortKey; dir: "asc" | "desc" } = view
     ? {
@@ -296,6 +299,12 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       {isRga && <Th label="Closer" onClick={() => toggle("owner")} />}
                       {isRga && <Th label="Program" onClick={() => toggle("name")} />}
                       {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
+                      {isReferralList && (
+                        <>
+                          <th className="px-4 py-2 font-semibold uppercase tracking-wide">Referrals</th>
+                          <th className="px-4 py-2 font-semibold uppercase tracking-wide">Add Referral</th>
+                        </>
+                      )}
                       {isNurture && <Th label="Tagged" onClick={() => toggle("last")} />}
                       <Th label="Last activity" onClick={() => toggle("last")} />
                       <Th label="Opp status" onClick={() => toggle("opp")} />
@@ -412,6 +421,23 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       {isRga && <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>}
                       {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.program ?? "—"}</td>}
                       {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.rgaCallType ?? "—"}</td>}
+                      {isReferralList && (
+                        <>
+                          <td className="px-4 py-2.5 text-slate-300">
+                            {state.leads.filter((l) => l.referrerLeadId === lead.id).length || "—"}
+                          </td>
+                          <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setReferralFrom({ id: lead.id, name: lead.name })}
+                              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11.5px] font-medium text-emerald-100 hover:bg-emerald-500/25"
+                              title="Add a referral from this signed client — $2,000 offer"
+                            >
+                              <UserPlus size={12} /> Add Referral
+                            </button>
+                          </td>
+                        </>
+                      )}
                       {isNurture && (
                         <td className="px-4 py-2.5 text-slate-500">
                           {lead.nurtureTaggedAt ? formatRowWhen(lead.nurtureTaggedAt) : "—"}
@@ -430,6 +456,14 @@ export function LeadList({ listKey }: { listKey?: string }) {
         </table>
         {rows.length === 0 && <p className="px-6 py-10 text-slate-500">No leads in this view.</p>}
       </div>
+      {referralFrom && (
+        <AddReferralModal
+          fromLeadId={referralFrom.id}
+          fromLeadName={referralFrom.name}
+          onClose={() => setReferralFrom(null)}
+          onCreated={(leadId) => navigate(`/leads/${leadId}?list=leads`)}
+        />
+      )}
     </div>
   );
 }

@@ -149,6 +149,10 @@ export interface Lead {
    *  asked for this on the lead page so it feeds the closer handoff; James:
    *  can later correlate to the tracker (the tracker is not touched here). */
   whatsappGroupCreated?: boolean;
+  /** When this lead came in as a referral from a signed client, the id of
+   *  the referring lead. Drives the RGA Signed Clients · Referrals list.
+   *  See the Add Referral flow Raff described on 17 Dec. */
+  referrerLeadId?: string;
 }
 
 export interface Contact {

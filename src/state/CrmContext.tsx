@@ -6,6 +6,7 @@ import type {
   AppSettings,
   CallMode,
   ChatMessage,
+  Contact,
   CrmState,
   Lead,
   LeadStatus,
@@ -87,6 +88,12 @@ interface CrmApi {
   /** Patch app settings (e.g. edit the first-dial SMS template). */
   updateSettings: (patch: Partial<AppSettings>) => void;
   settings: AppSettings;
+  /** Add Referral button — creates a fresh lead linked back to its
+   *  referrer, and an optional primary contact for phone / email. */
+  addReferral: (
+    fromLeadId: string,
+    args: { name: string; email?: string; phone?: string; note?: string },
+  ) => string;
 }
 
 
@@ -618,6 +625,73 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   const clearReauth = useCallback(() => setNeedsReauth(false), []);
 
+  const addReferral = useCallback<CrmApi["addReferral"]>(
+    (fromLeadId, args) => {
+      const trimmed = args.name.trim();
+      if (!trimmed) return "";
+      const nowIso = new Date().toISOString();
+      const leadId = nid("lead");
+      const contactId = nid("contact");
+      const me = stateRef.current.session.signedInAs ?? CURRENT_USER;
+      const referrer = stateRef.current.leads.find((l) => l.id === fromLeadId);
+      setState((prev) => {
+        const newLead: Lead = {
+          id: leadId,
+          name: trimmed,
+          status: "Potential",
+          owner: me,
+          setter: me,
+          closer: referrer?.closer ?? "",
+          source: "referral",
+          campaignName: "",
+          adSetName: "",
+          adName: "",
+          serviceInterested: "",
+          lostReason: "",
+          address: "",
+          url: "",
+          description: args.note?.trim() ?? `Referred by ${referrer?.name ?? "signed client"}`,
+          createdAt: nowIso,
+          leadMagnet: false,
+          lostFromHot: false,
+          files: [],
+          funnelType: "dmSetter",
+          channel: "organic",
+          sourceDetail: "Referral",
+          referrerLeadId: fromLeadId,
+        };
+        const newContact: Contact = {
+          id: contactId,
+          leadId,
+          name: trimmed,
+          email: args.email?.trim() ?? "",
+          phone: args.phone?.trim() ?? "",
+          title: "",
+        };
+        return {
+          ...prev,
+          leads: [newLead, ...prev.leads],
+          contacts: [newContact, ...prev.contacts],
+          activities: [
+            {
+              id: nid("act"),
+              leadId,
+              contactId,
+              kind: "note",
+              at: nowIso,
+              user: me,
+              body: `Referred by ${referrer?.name ?? "signed client"} — $2,000 referral offer in play.`,
+            },
+            ...prev.activities,
+          ],
+        };
+      });
+      flash(`Referral added · ${trimmed}`);
+      return leadId;
+    },
+    [flash],
+  );
+
   const api = useMemo<CrmApi>(
     () => ({
       state,
@@ -653,6 +727,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       sendFirstDialSms,
       canClaimNow,
       updateSettings,
+      addReferral,
       settings: state.settings ?? { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE },
     }),
     [
@@ -689,6 +764,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       sendFirstDialSms,
       canClaimNow,
       updateSettings,
+      addReferral,
     ],
   );
 
