@@ -6,13 +6,15 @@ import type { Activity, CrmState, Lead, Opportunity } from "../types";
 export type DotKind = "neutral" | "red" | "green" | "warn";
 export type ViewGroup =
   | "setter"
+  | "urgent"
   | "speed"
+  | "resourceOptIn"
+  | "directBookings"
   | "nurture"
+  | "webinar"
   | "working"
   | "rebooking"
   | "textEmail"
-  | "webinar"
-  | "revival"
   | "rga";
 export type SortDir = "asc" | "desc";
 export type SortBy = "name" | "created" | "demo" | "last";
@@ -37,17 +39,21 @@ export interface SmartGroup {
   label: string;
 }
 
-// Group order Raff called out on 17 Dec, highest priority first. The
-// sidebar renders in this exact order.
+// Walkthrough priority order (17 Dec correction). Each top-level group is
+// what the sidebar renders; Urgent, Speed To Lead, Resource Opt-Ins, and
+// Direct Bookings used to share the "speed" group — the walkthrough wants
+// them separated so each has its own sidebar heading. Revival list deleted.
 export const GROUPS: SmartGroup[] = [
   { id: "setter", label: "Setter Views" },
+  { id: "urgent", label: "Urgent Dials 3m" },
   { id: "speed", label: "Speed To Lead" },
-  { id: "nurture", label: "Callback / Nurture" },
+  { id: "resourceOptIn", label: "Resource Opt-Ins" },
+  { id: "directBookings", label: "Direct Bookings" },
+  { id: "nurture", label: "Nurture / Callback / WhatsApp" },
+  { id: "webinar", label: "Webinar Intensive" },
   { id: "working", label: "Working Lists" },
   { id: "rebooking", label: "Rebooking" },
   { id: "textEmail", label: "Text & Email" },
-  { id: "webinar", label: "Webinar Intensive" },
-  { id: "revival", label: "Revival" },
   { id: "rga", label: "RGA · Signed Clients" },
 ];
 
@@ -162,7 +168,7 @@ export const SMART_VIEWS: SmartView[] = [
     name: "Urgent Dials 3m",
     dot: "red",
     badgeTone: "red",
-    group: "speed",
+    group: "urgent",
     sortBy: "created",
     sortDir: "asc",
     match: (lead, state, now) => {
@@ -195,15 +201,20 @@ export const SMART_VIEWS: SmartView[] = [
     id: "opt-in-leads",
     name: "Resource Opt-Ins",
     dot: "neutral",
-    group: "speed",
+    group: "resourceOptIn",
     sortBy: "created",
     sortDir: "desc",
-    match: (lead, state, now) => lead.leadMagnet === true && leadLocallyCallable(lead.id, state, now),
+    // 17 Dec correction: exclude any lead that already has an opportunity —
+    // Raff only wants fresh opt-ins the setter hasn't booked yet.
+    match: (lead, state, now) =>
+      lead.leadMagnet === true &&
+      leadOpps(lead.id, state).length === 0 &&
+      leadLocallyCallable(lead.id, state, now),
   },
 
   {
     id: "my-callback-nurture",
-    name: "My Callback / Nurture",
+    name: "Nurture / Callback / WhatsApp",
     dot: "neutral",
     group: "nurture",
     sortBy: "last",
@@ -246,7 +257,7 @@ export const SMART_VIEWS: SmartView[] = [
     id: "direct-bookings-no-triage",
     name: "Direct Bookings (No Triage)",
     dot: "red",
-    group: "speed",
+    group: "directBookings",
     sortBy: "demo",
     sortDir: "asc",
     match: (lead, state, now) =>
@@ -402,27 +413,8 @@ export const SMART_VIEWS: SmartView[] = [
     },
   },
 
-  {
-    id: "revival-30-90",
-    name: "30–90+ Day Engagement Revival",
-    dot: "warn",
-    group: "revival",
-    sortBy: "last",
-    sortDir: "desc",
-    match: (lead, state, now) => {
-      const ageDays = (now.getTime() - new Date(lead.createdAt).getTime()) / (24 * 3600_000);
-      if (ageDays <= 30) return false;
-      const windowStart = now.getTime() - 30 * 24 * 3600_000;
-      const hasSignal = state.activities.some((a) => {
-        if (a.leadId !== lead.id) return false;
-        if (new Date(a.at).getTime() < windowStart) return false;
-        if (a.signal === "email-open" || a.signal === "webinar-registered") return true;
-        if ((a.kind === "sms" || a.kind === "email") && a.direction === "inbound") return true;
-        return false;
-      });
-      return hasSignal && leadLocallyCallable(lead.id, state, now);
-    },
-  },
+  // 17 Dec correction: the 30–90+ Day Engagement Revival list is removed
+  // from the walkthrough. Raff doesn't want it in the sidebar.
 
   {
     id: "rga-signed-clients",
@@ -471,7 +463,6 @@ const NURTURE_SHARED_VIEWS = new Set<string>([
   "webinar-direct-bookings",
   "webinar-nb",
   "webinar-optin-ns",
-  "revival-30-90",
 ]);
 
 function nurtureLockHidesFromMe(lead: Lead, now: Date, me: string, viewId: string): boolean {

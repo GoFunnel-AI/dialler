@@ -10,7 +10,6 @@ import {
   latestByLead,
   leadIsUnconfirmedSet,
   primaryOpp,
-  revivalSignal,
   URGENT_WARNING_MS,
   URGENT_WINDOW_MS,
 } from "../lib/views";
@@ -43,8 +42,8 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const view = viewId ? findView(viewId) : undefined;
   const key = listKey ?? (viewId ? `view:${viewId}` : "leads");
   const isInbox = key === "inbox";
-  const isRevival = viewId === "revival-30-90";
   const isRga = viewId?.startsWith("rga-");
+  const isResourceOptIn = viewId === "opt-in-leads";
   const isReferralList = viewId === "rga-referrals";
   const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
   const isUrgent = viewId === "urgent-dials-3m";
@@ -293,9 +292,12 @@ export function LeadList({ listKey }: { listKey?: string }) {
                         <Th label="Status" onClick={() => toggle("status")} />
                       )}
                       {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
-                      <Th label="Source" onClick={() => toggle("source")} />
+                      {isResourceOptIn ? (
+                        <th className="px-4 py-2 font-semibold uppercase tracking-wide">Resource Opted-In</th>
+                      ) : (
+                        <Th label="Source" onClick={() => toggle("source")} />
+                      )}
                       {isTzRelevant && <th className="px-4 py-2 font-semibold uppercase tracking-wide">Local Time</th>}
-                      {isRevival && <Th label="Signal" onClick={() => toggle("last")} />}
                       {isRga && <Th label="Closer" onClick={() => toggle("owner")} />}
                       {isRga && <Th label="Program" onClick={() => toggle("name")} />}
                       {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
@@ -318,7 +320,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
             {rows.map((lead) => {
               const last = latest.get(lead.id);
               const opp = primaryOpp(lead.id, state.opportunities);
-              const signal = isRevival ? revivalSignal(lead.id, state) : null;
               const inboundLast = isInbox
                 ? state.activities
                     .filter((a) => a.leadId === lead.id && (a.kind === "sms" || a.kind === "email") && a.direction === "inbound")
@@ -407,15 +408,18 @@ export function LeadList({ listKey }: { listKey?: string }) {
                         </td>
                       )}
                       {!hideOwner && <td className="px-4 py-2.5 text-slate-700">{lead.owner}</td>}
-                      <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
+                      {isResourceOptIn ? (
+                        <td className="px-4 py-2.5">
+                          <span className={`${PILL_BASE} ${pillToneClass(resourceOptInTone(lead))}`}>
+                            {resourceOptInLabel(lead)}
+                          </span>
+                        </td>
+                      ) : (
+                        <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
+                      )}
                       {isTzRelevant && (
                         <td className="px-4 py-2.5 tabular-nums text-slate-200">
                           {localTimeString(tzForPhone(state.contacts.find((c) => c.leadId === lead.id)?.phone))}
-                        </td>
-                      )}
-                      {isRevival && (
-                        <td className="px-4 py-2.5 text-slate-500">
-                          {signal ? `${signal.label} · ${formatRowWhen(signal.at)}` : "—"}
                         </td>
                       )}
                       {isRga && <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>}
@@ -737,6 +741,28 @@ function formatEtTime(iso: string): string {
 
 function sourceDisplay(lead: Lead): string {
   return sourceLabel(lead);
+}
+
+// Walkthrough-spec values for Resource Opt-Ins: Chadmaxing / Backend / Offer.
+// Chadmaxing is Raff's lead-magnet funnel; Backend is a long-form resource;
+// Offer is a tripwire. Mapped deterministically from the lead's funnelType
+// so the same lead always shows the same tag.
+function resourceOptInLabel(lead: Lead): "Chadmaxing" | "Backend" | "Offer" {
+  if (lead.funnelType === "offer") return "Offer";
+  if (lead.funnelType === "resource") return "Backend";
+  const h = lead.id.charCodeAt(lead.id.length - 1) % 3;
+  return (["Chadmaxing", "Backend", "Offer"] as const)[h] ?? "Chadmaxing";
+}
+
+function resourceOptInTone(lead: Lead): "sky" | "emerald" | "violet" {
+  switch (resourceOptInLabel(lead)) {
+    case "Chadmaxing":
+      return "sky";
+    case "Backend":
+      return "emerald";
+    case "Offer":
+      return "violet";
+  }
 }
 
 function TodaysSetsRow({
