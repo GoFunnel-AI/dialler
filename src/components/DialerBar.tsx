@@ -271,7 +271,12 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
   function onEnd() {
     const key = session?.listKey ?? "";
     endSession();
-    if (key.startsWith("view:")) {
+    // "single:..." sessions are started from the lead page's Dial button —
+    // ending them should leave the setter on the same lead, not kick back to
+    // a list view.
+    if (key.startsWith("single:")) {
+      // no navigation
+    } else if (key.startsWith("view:")) {
       navigate(`/views/${encodeURIComponent(key.slice(5))}`, { replace: true });
     } else if (key === "inbox") {
       navigate("/inbox", { replace: true });
@@ -312,7 +317,7 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
             disabled={session.phase === "ringing" || session.phase === "connected"}
             title={
               session.phase === "ringing" || session.phase === "connected"
-                ? "Mark Picked Up or a no-answer disposition first"
+                ? "Mark Pickup Or No Pickup"
                 : "Skip to next (→)"
             }
           >
@@ -331,7 +336,7 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
         {session.phase === "ringing" || session.phase === "connected" ? (
           <RingingRow
             onPickedUp={onPickedUp}
-            onAttempted={() => onNoAnswer("attempted")}
+            onNoPickup={() => onNoAnswer("attempted")}
             onVoicemail={() => onNoAnswer("voicemail")}
             onNurture={onNurture}
           />
@@ -467,12 +472,12 @@ function SessionButton({
 
 function RingingRow({
   onPickedUp,
-  onAttempted,
+  onNoPickup,
   onVoicemail,
   onNurture,
 }: {
   onPickedUp: () => void;
-  onAttempted: () => void;
+  onNoPickup: () => void;
   onVoicemail: () => void;
   onNurture: () => void;
 }) {
@@ -487,15 +492,16 @@ function RingingRow({
       </button>
       <button
         type="button"
-        onClick={onAttempted}
-        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:border-white/25"
+        onClick={onNoPickup}
+        className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/10 px-3.5 py-1.5 text-[12px] font-semibold text-rose-100 hover:bg-rose-500/20"
       >
-        <PhoneOff size={13} /> No Answer
+        <PhoneOff size={13} /> No Pickup
       </button>
       <button
         type="button"
         onClick={onVoicemail}
         className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:border-white/25"
+        title="Voicemail is a kind of No Pickup; logs the voicemail outcome specifically."
       >
         <Voicemail size={13} /> Voicemail
       </button>
@@ -507,7 +513,7 @@ function RingingRow({
       >
         Nurture / Callback
       </button>
-      <span className="ml-auto text-[11px] text-slate-500">Can't advance until Picked Up or a no-answer disposition</span>
+      <span className="ml-auto text-[11px] font-medium text-amber-200">Mark Pickup Or No Pickup</span>
     </div>
   );
 }

@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  Activity,
   AlignLeft,
   BookmarkPlus,
   Calendar,
   CalendarPlus,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   Clock,
   Ellipsis,
   Lock,
@@ -20,7 +20,7 @@ import {
   StickyNote,
   TrendingUp,
 } from "lucide-react";
-import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
+import { CLOSERS, SETTERS } from "../data/seed";
 import { formatMoney, formatRowWhen, formatTime, firstName } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
@@ -31,6 +31,7 @@ import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
 import { DialerBar } from "./DialerBar";
+import { isInSession, startSession } from "../lib/powerDialerStore";
 import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
 
 export function LeadPage() {
@@ -38,7 +39,7 @@ export function LeadPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const listKey = params.get("list") || "leads";
-  const { state, setStatus, updateLead, addActivity, completeTask, addFile, flash, markNurture } = useCrm();
+  const { state, setStatus, updateLead, completeTask, addFile, flash, markNurture } = useCrm();
   const lead = state.leads.find((item) => item.id === leadId);
   const [panel, setPanel] = useState<"details" | "files">("details");
   const [composer, setComposer] = useState<ComposerMode | null>(null);
@@ -46,7 +47,6 @@ export function LeadPage() {
   const [noteOppId, setNoteOppId] = useState<string | null>(null);
   const [summary, setSummary] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
-  const [callOpen, setCallOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [fileName, setFileName] = useState("");
@@ -81,26 +81,9 @@ export function LeadPage() {
   }
 
   function openComposer(mode: ComposerMode, oppId?: string) {
-    setCallOpen(false);
     setActivityOpen(false);
     setNoteOppId(oppId ?? null);
     setComposer(mode);
-  }
-
-  function quickCall(outcome: "attempted" | "answered" | "voicemail") {
-    const durationSec = outcome === "answered" ? 180 : outcome === "voicemail" ? 20 : 0;
-    addActivity({
-      leadId: lead!.id,
-      contactId: contacts[0]?.id ?? "",
-      kind: "call",
-      at: new Date().toISOString(),
-      user: CURRENT_USER,
-      direction: "outbound",
-      outcome,
-      durationSec,
-    });
-    flash(outcome === "attempted" ? "No-answer logged" : outcome === "answered" ? "Connected call logged" : "Voicemail logged");
-    setCallOpen(false);
   }
 
   const summaryText = buildSummary(lead, state);
@@ -134,7 +117,7 @@ export function LeadPage() {
         sourceBlock={lead.optInResource}
       />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Menu
             open={statusOpen}
             onClose={() => setStatusOpen(false)}
@@ -154,6 +137,54 @@ export function LeadPage() {
               <ChevronDown size={13} strokeWidth={2.5} className="opacity-80" aria-hidden />
             </button>
           </Menu>
+          {/* Post-Call Disposition — directly to the left of the Dial /
+              Pickup controls, per the 17 Dec walkthrough. Was "Activity"; the
+              menu still logs post-call outcomes (meeting, note, email, SMS,
+              call, task) but the label now frames it as a disposition. */}
+          <Menu
+            open={activityOpen}
+            onClose={() => setActivityOpen(false)}
+            menu={
+              <>
+                <MenuItem onClick={() => openComposer("call")}>Log a call</MenuItem>
+                <MenuItem onClick={() => openComposer("sms")}>Log an SMS</MenuItem>
+                <MenuItem onClick={() => openComposer("email")}>Log an email</MenuItem>
+                <MenuItem onClick={() => openComposer("meeting")}>Log a meeting</MenuItem>
+                <MenuItem onClick={() => openComposer("note")}>Log a note</MenuItem>
+                <MenuItem onClick={() => openComposer("task")}>Add a task</MenuItem>
+              </>
+            }
+          >
+            <button
+              type="button"
+              className={actionBtn}
+              onClick={() => setActivityOpen((v) => !v)}
+              title="Post-Call Disposition"
+              aria-label="Post-Call Disposition"
+            >
+              <ClipboardList size={14} /> Disposition <ChevronDown size={14} />
+            </button>
+          </Menu>
+          {/* Big primary Dial button — "more in your face", starts a
+              single-lead dial session. Once it starts the DialerBar at the
+              top of the page takes over and will block the setter from
+              leaving until Pickup or No Pickup is marked. */}
+          <button
+            type="button"
+            onClick={() => {
+              if (isInSession(lead.id)) return;
+              startSession({
+                listTitle: "Single Dial",
+                listKey: `single:${listKey}`,
+                leadIds: [lead.id],
+              });
+            }}
+            disabled={isInSession(lead.id)}
+            title={isInSession(lead.id) ? "Dial in progress — see the bar at the top" : "Dial — mandatory Pickup or No Pickup"}
+            className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-[14px] font-semibold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Phone size={16} strokeWidth={2.5} /> Dial
+          </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -184,47 +215,6 @@ export function LeadPage() {
           <button type="button" className={actionBtn} onClick={() => openComposer("sms")}>
             <MessageSquare size={14} /> SMS
           </button>
-          <Menu
-            open={callOpen}
-            onClose={() => setCallOpen(false)}
-            menuClassName="right-0 top-full mt-1"
-            menu={
-              <>
-                <MenuItem onClick={() => quickCall("attempted")}>No answer</MenuItem>
-                <MenuItem onClick={() => quickCall("answered")}>Connected · 3 min</MenuItem>
-                <MenuItem onClick={() => quickCall("voicemail")}>Left voicemail</MenuItem>
-                <MenuItem onClick={() => openComposer("call")}>Log a call…</MenuItem>
-              </>
-            }
-          >
-            <div className="inline-flex">
-              <button type="button" className={`${actionBtn} rounded-r-none`} onClick={() => openComposer("call")}>
-                <Phone size={14} /> Call
-              </button>
-              <button type="button" aria-label="Call options" className="rounded-r-lg border border-l-0 border-white/10 bg-[#2c2c2e] px-1.5 text-white/70 hover:bg-[#3a3a3c]" onClick={() => setCallOpen((v) => !v)}>
-                <ChevronDown size={14} />
-              </button>
-            </div>
-          </Menu>
-          <Menu
-            open={activityOpen}
-            onClose={() => setActivityOpen(false)}
-            menuClassName="right-0 top-full mt-1"
-            menu={
-              <>
-                <MenuItem onClick={() => openComposer("meeting")}>Log a meeting</MenuItem>
-                <MenuItem onClick={() => openComposer("note")}>Log a note</MenuItem>
-                <MenuItem onClick={() => openComposer("email")}>Log an email</MenuItem>
-                <MenuItem onClick={() => openComposer("sms")}>Log an SMS</MenuItem>
-                <MenuItem onClick={() => openComposer("call")}>Log a call</MenuItem>
-                <MenuItem onClick={() => openComposer("task")}>Add a task</MenuItem>
-              </>
-            }
-          >
-            <button type="button" className={actionBtn} onClick={() => setActivityOpen((v) => !v)}>
-              <Activity size={14} /> Activity <ChevronDown size={14} />
-            </button>
-          </Menu>
           <Menu
             open={moreOpen}
             onClose={() => setMoreOpen(false)}
