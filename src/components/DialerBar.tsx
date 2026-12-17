@@ -10,7 +10,6 @@ import {
   PhoneOff,
   Play,
   SkipForward,
-  Voicemail,
   X,
 } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
@@ -348,7 +347,6 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
           <RingingRow
             onPickedUp={onPickedUp}
             onNoPickup={() => onNoAnswer("attempted")}
-            onVoicemail={() => onNoAnswer("voicemail")}
             onNurture={onNurture}
           />
         ) : session.phase === "wrap" ? (
@@ -484,14 +482,14 @@ function SessionButton({
 function RingingRow({
   onPickedUp,
   onNoPickup,
-  onVoicemail,
   onNurture,
 }: {
   onPickedUp: () => void;
   onNoPickup: () => void;
-  onVoicemail: () => void;
   onNurture: () => void;
 }) {
+  // 17 Dec push: the Voicemail button (and its divider) was removed per
+  // Raff's walkthrough — voicemails fold into No Pickup now.
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
@@ -508,15 +506,6 @@ function RingingRow({
       >
         <PhoneOff size={13} /> No Pickup
       </button>
-      <button
-        type="button"
-        onClick={onVoicemail}
-        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:border-white/25"
-        title="Voicemail is a kind of No Pickup; logs the voicemail outcome specifically."
-      >
-        <Voicemail size={13} /> Voicemail
-      </button>
-      <span className="mx-1 h-5 w-px bg-white/10" />
       <button
         type="button"
         onClick={onNurture}
