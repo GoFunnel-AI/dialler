@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import {
@@ -32,15 +32,17 @@ import {
 } from "../lib/calendar";
 import { Avatar, OppChip, PageHeader, PILL_BASE, pillToneClass, useDismiss } from "./ui";
 
-type Tab = "setter" | "closer" | "team" | "unbooked" | "calendly";
+type Tab = "setter" | "closer" | "team" | "blocked";
 
-function buildTabs(meFirst: string): { id: Tab; label: string }[] {
+// 17 Dec correction: tabs are Team / Setter / Closer / Blocked. The
+// personal Calendly tab is gone, and the stand-alone Unbooked tab moves
+// into Closer View as the Unbooked Direct panel above the grid.
+function buildTabs(_meFirst: string): { id: Tab; label: string }[] {
   return [
     { id: "team", label: "Team View" },
-    { id: "calendly", label: `${meFirst}'s Calendly` },
     { id: "setter", label: "Setter View" },
     { id: "closer", label: "Closer View" },
-    { id: "unbooked", label: "Unbooked (direct)" },
+    { id: "blocked", label: "Blocked View" },
   ];
 }
 
@@ -113,25 +115,15 @@ export function CalendarPage() {
       if (tab === "closer") return ev.attendees === "all" || ev.attendees === "closers";
       return true;
     };
-    const matchesBlock = (ev: CalEvent): boolean => {
-      if (!ev.rep) return false;
-      // Personal blocks only belong to closers now. Setters' blocks are hidden
-      // from every calendar view (sign-off Dec 2026) — their calls and sets
-      // still render, just not the personal blocks.
-      if (!(CLOSERS as readonly string[]).includes(ev.rep)) return false;
-      if (tab === "setter") return false;
-      if (tab === "closer") {
-        if (closerPick === ALL_CLOSERS) return true;
-        return ev.rep === closerPick;
-      }
-      // Team View and Calendly tab both show closer blocks unfiltered.
-      return true;
-    };
+    // 17 Dec correction: blocks only appear in Blocked View. Every other
+    // tab filters them out entirely so bookings and meetings stand alone.
     return allEvents.filter((ev) => {
       const meta = EVENT_KINDS[ev.type];
+      if (meta.family === "block") return tab === "blocked";
+      if (tab === "blocked") return false;
       if (meta.family === "booking") return matchesBooking(ev);
       if (meta.family === "meeting") return matchesMeeting(ev);
-      return matchesBlock(ev);
+      return false;
     });
   }, [allEvents, tab, setterPick, closerPick]);
 
@@ -191,71 +183,70 @@ export function CalendarPage() {
         })}
       </div>
 
-      {tab !== "calendly" && tab !== "unbooked" && (
-        <div className="flex shrink-0 flex-wrap items-center gap-3 px-6 py-3">
-          <div className="inline-flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setOffsetWeeks((o) => o - 1)}
-              className="rounded-full border border-white/10 p-1.5 text-slate-300 hover:text-white"
-              aria-label="Previous week"
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setOffsetWeeks(0)}
-              className="rounded-full border border-white/10 px-3 py-1 text-[12px] font-medium text-slate-200 hover:text-white"
-            >
-              This Week
-            </button>
-            <button
-              type="button"
-              onClick={() => setOffsetWeeks((o) => o + 1)}
-              className="rounded-full border border-white/10 p-1.5 text-slate-300 hover:text-white"
-              aria-label="Next week"
-            >
-              <ChevronRight size={14} />
-            </button>
-          </div>
-          <div className="ml-auto text-[13px] font-medium text-slate-300">
-            {etWeekRangeLabel(days[0]!, days[6]!)}
-          </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-3 px-6 py-3">
+        <div className="inline-flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setOffsetWeeks((o) => o - 1)}
+            className="rounded-full border border-white/10 p-1.5 text-slate-300 hover:text-white"
+            aria-label="Previous week"
+          >
+            <ChevronLeft size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setOffsetWeeks(0)}
+            className="rounded-full border border-white/10 px-3 py-1 text-[12px] font-medium text-slate-200 hover:text-white"
+          >
+            This Week
+          </button>
+          <button
+            type="button"
+            onClick={() => setOffsetWeeks((o) => o + 1)}
+            className="rounded-full border border-white/10 p-1.5 text-slate-300 hover:text-white"
+            aria-label="Next week"
+          >
+            <ChevronRight size={14} />
+          </button>
         </div>
-      )}
-
-      {tab !== "calendly" && tab !== "unbooked" && <CalendarLegend />}
-
-      {tab === "calendly" && <CalendlyPane />}
-
-      {tab === "unbooked" && (
-        <UnbookedList
-          events={allEvents.filter(
-            (ev) => ev.edge === "edge-unconfirmed" && (ev.bookedVia === "direct" || ev.bookedVia === "calendly"),
-          )}
-          state={state}
-          now={now}
-          onConfirm={(oppId, name) => {
-            updateOpportunity(oppId, { confirmed: true });
-            flash(`Confirmed ${name}`);
-          }}
-          onSelect={(ev) => setSelected(ev)}
-        />
-      )}
-
-      {(tab === "setter" || tab === "closer" || tab === "team") && (
-        <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
-          <div className="glass-pane relative rounded-2xl" style={{ paddingTop: 0 }}>
-            <WeekGrid
-              days={days}
-              events={visibleEvents}
-              now={now}
-              isCivilToday={isCivilToday}
-              onSelect={setSelected}
-            />
-          </div>
+        <div className="ml-auto text-[13px] font-medium text-slate-300">
+          {etWeekRangeLabel(days[0]!, days[6]!)}
         </div>
-      )}
+      </div>
+
+      <CalendarLegend />
+
+      <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
+        {/* Closer View gets the Unbooked Direct panel above its grid so the
+            closer can Confirm + Call the direct bookings before anything
+            else. Raff asked for this on 17 Dec. */}
+        {tab === "closer" && (
+          <UnbookedList
+            events={allEvents.filter(
+              (ev) =>
+                ev.edge === "edge-unconfirmed" &&
+                (ev.bookedVia === "direct" || ev.bookedVia === "calendly") &&
+                (closerPick === ALL_CLOSERS || ev.closer === closerPick),
+            )}
+            state={state}
+            now={now}
+            onConfirm={(oppId, name) => {
+              updateOpportunity(oppId, { confirmed: true });
+              flash(`Confirmed ${name}`);
+            }}
+            onSelect={(ev) => setSelected(ev)}
+          />
+        )}
+        <div className="glass-pane relative rounded-2xl" style={{ paddingTop: 0 }}>
+          <WeekGrid
+            days={days}
+            events={visibleEvents}
+            now={now}
+            isCivilToday={isCivilToday}
+            onSelect={setSelected}
+          />
+        </div>
+      </div>
 
       {selected && (
         <EventPopover
@@ -377,24 +368,6 @@ function FillLegendChip({ type, label }: { type: EventType; label: string }) {
   );
 }
 
-function CalendlyPane() {
-  return (
-    <div className="mx-auto w-full max-w-2xl p-6">
-      <div className="glass-pane flex flex-col items-center gap-3 rounded-3xl p-10 text-center">
-        <UserPlus size={28} className="text-sky-300" />
-        <h2 className="text-[18px] font-semibold">Calendly bookings would land here</h2>
-        <p className="text-[13px] text-slate-400">
-          The embed shows every setter's Calendly, routing rules, and the routed-to history. This build ships a
-          placeholder — it needs the Calendly API key and a server route to proxy events.
-        </p>
-        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">
-          Example
-        </span>
-      </div>
-    </div>
-  );
-}
-
 function UnbookedList({
   events,
   state,
@@ -500,15 +473,16 @@ function WeekGrid({
                 isToday
                   ? {
                       background:
-                        "linear-gradient(180deg, rgba(48,209,88,0.14) 0%, rgba(48,209,88,0.04) 100%)",
+                        "linear-gradient(180deg, rgba(255,69,58,0.14) 0%, rgba(255,69,58,0.04) 100%)",
+                      borderBottom: "2px solid #ff453a",
                     }
                   : undefined
               }
             >
               <div className={`font-semibold ${isToday ? "text-white" : ""}`}>{etDayLabel(d)}</div>
               {isToday && (
-                <span className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-[1px] text-[10px] font-semibold text-emerald-100">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                <span className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-red-400/60 bg-red-500/20 px-1.5 py-[1px] text-[10px] font-semibold text-red-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
                   Today
                 </span>
               )}
@@ -567,7 +541,7 @@ function DayCol({
       style={{
         height: totalHeight,
         background: isToday
-          ? "linear-gradient(180deg, rgba(48,209,88,0.055) 0%, rgba(48,209,88,0.015) 100%)"
+          ? "linear-gradient(180deg, rgba(255,69,58,0.055) 0%, rgba(255,69,58,0.015) 100%)"
           : undefined,
       }}
     >

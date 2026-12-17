@@ -48,14 +48,13 @@ export const EDGE_COLORS: Record<EdgeKind, string> = {
   "edge-block": "rgba(235, 235, 245, 0.32)",
 };
 
-// 17 Dec colour review: pumped booking fills by ~4pp so each family is
-// instantly distinguishable on a glance — Raff wanted "the colours to pop".
-// Block fill nudged up and its edge darkened so the hatched blocks don't
-// disappear against the glass-pane background.
+// 17 Dec correction from the walkthrough: Team = purple, Triage = yellow,
+// Outbound = BLUE (was orange), Direct = TEAL (was blue). Left-edge keeps
+// green=confirmed / red=unconfirmed on top of these fills.
 export const EVENT_KINDS: Record<EventType, EventKindMeta> = {
   "booking-triaged": { label: "Triaged", family: "booking", fill: "rgba(255, 204, 0, 0.34)", text: "#fff4b8" },
-  "booking-outbound": { label: "Outbound", family: "booking", fill: "rgba(255, 149, 0, 0.34)", text: "#ffd49a" },
-  "booking-direct": { label: "Direct", family: "booking", fill: "rgba(10, 132, 255, 0.34)", text: "#9ec5ff" },
+  "booking-outbound": { label: "Outbound", family: "booking", fill: "rgba(10, 132, 255, 0.34)", text: "#9ec5ff" },
+  "booking-direct": { label: "Direct", family: "booking", fill: "rgba(48, 209, 184, 0.34)", text: "#b3f0e3" },
   "booking-closed": { label: "Closed out", family: "booking", fill: "rgba(142, 142, 147, 0.22)", text: "#e5e7eb" },
   huddle: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.3)", text: "#eadaff" },
   training: { label: "Team Meeting", family: "meeting", fill: "rgba(191, 90, 242, 0.3)", text: "#eadaff" },
