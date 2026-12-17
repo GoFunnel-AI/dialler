@@ -816,11 +816,13 @@ function PriorRow({ activity }: { activity: Activity }) {
     ? ""
     : answered
       ? "Picked Up"
-      : activity.outcome === "voicemail"
-        ? "Voicemail"
-        : noAnswer
-          ? "No Pickup"
-          : "";
+      : activity.voicemailDrop
+        ? "No Pickup (Voicemail Drop)"
+        : activity.outcome === "voicemail"
+          ? "Voicemail"
+          : noAnswer
+            ? "No Pickup"
+            : "";
   const caller = activity.user ?? "";
   const notes = (activity.body || activity.preview || "").trim();
   const hasNotes = notes.length > 0 || (activity.kind === "call" && (answered || isMeeting));
@@ -844,7 +846,9 @@ function PriorRow({ activity }: { activity: Activity }) {
                 ? "bg-emerald-500/20 text-emerald-200"
                 : outcome === "Voicemail"
                   ? "bg-amber-500/20 text-amber-200"
-                  : "bg-rose-500/20 text-rose-200"
+                  : outcome === "No Pickup (Voicemail Drop)"
+                    ? "bg-indigo-500/20 text-indigo-200"
+                    : "bg-rose-500/20 text-rose-200"
             }`}
           >
             {outcome}

@@ -9,7 +9,9 @@ import {
   Phone,
   PhoneOff,
   Play,
+  Settings as SettingsIcon,
   SkipForward,
+  Voicemail,
   X,
 } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
@@ -37,6 +39,8 @@ import {
   DIALER_DISPOSITIONS,
   type DispositionConfig,
 } from "../lib/dialerDispositions";
+import { useVoicemailDrop } from "../lib/voicemailDrops";
+import { Link } from "react-router-dom";
 
 const COUNTDOWN_MS = 3000;
 const SKIP_MS = 1500;
@@ -71,6 +75,22 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
   const me = state.session.signedInAs ?? "Raff Talbot";
   const currentLeadId = session?.leadIds[session.index];
   const isCurrent = session && currentLeadId === leadIdInView;
+
+  // Voicemail Drop state for the current ringing lead. The button in the
+  // ringing row opens one of three compact banners:
+  //   "missing"  → rep has NOT saved a drop → nudge them into Settings
+  //   "confirm"  → ask before dropping the recording into the call
+  //   "dropped"  → briefly show "Voicemail dropped" while countdown advances
+  // Resets back to "closed" whenever the ringing phase leaves or the current
+  // lead changes so the next call starts with no banner.
+  const myVoicemailDrop = useVoicemailDrop(me);
+  const [vmDropPrompt, setVmDropPrompt] = useState<"closed" | "missing" | "confirm" | "dropped">("closed");
+  // Reset the banner when the session or current lead changes — but NOT on
+  // phase change, so the "Voicemail dropped" success flash stays visible
+  // through the 3-second countdown and the setter can see what happened.
+  useEffect(() => {
+    setVmDropPrompt("closed");
+  }, [session?.id, session?.index]);
 
   // Hide the bar if the viewer is on a different lead than the session points to —
   // they can still hit the sidebar Power Dialer link to jump back.
@@ -278,6 +298,49 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     touchDial();
   }
 
+  function onVoicemailDropClick() {
+    if (!lead) return;
+    if (!myVoicemailDrop) {
+      setVmDropPrompt("missing");
+      return;
+    }
+    setVmDropPrompt("confirm");
+  }
+
+  function onConfirmVoicemailDrop() {
+    if (!lead || !myVoicemailDrop) return;
+    // Best-effort playback so the drop *feels* like it plays into the call.
+    // Autoplay can be blocked by the browser; the flow still logs cleanly.
+    try {
+      const audio = new Audio(myVoicemailDrop.dataUrl);
+      audio.volume = 0.55;
+      void audio.play().catch(() => {});
+    } catch {
+      /* ignore */
+    }
+    logDial({
+      leadId: lead.id,
+      outcome: "attempted",
+      durationSec: 0,
+      mode: "outbound",
+      voicemailDrop: true,
+    });
+    setVmDropPrompt("dropped");
+    // Mirror the first-dial auto-SMS behaviour from onNoAnswer so a dropped
+    // voicemail on a brand-new lead still fires the 30-min lock + SMS.
+    const priorOutbound = state.activities.some(
+      (a) => a.leadId === lead.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
+    );
+    if (!priorOutbound) {
+      sendFirstDialSms(lead.id);
+      const first = lead.name.split(/\s+/)[0] ?? lead.name;
+      const resource = lead.optInResource || "the resource";
+      setAutoSmsNotice(`Hey ${first}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
+    }
+    setPhase("countdown");
+    touchDial();
+  }
+
   function onEnd() {
     const key = session?.listKey ?? "";
     endSession();
@@ -348,6 +411,7 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
             onPickedUp={onPickedUp}
             onNoPickup={() => onNoAnswer("attempted")}
             onNurture={onNurture}
+            onVoicemailDrop={onVoicemailDropClick}
           />
         ) : session.phase === "wrap" ? (
           <WrapRow
@@ -372,6 +436,15 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
           <CompleteRow onEnd={onEnd} />
         ) : null}
       </div>
+
+      {(session.phase === "ringing" || session.phase === "connected" || session.phase === "countdown") && vmDropPrompt !== "closed" && (
+        <VoicemailDropPrompt
+          state={vmDropPrompt}
+          dropLength={myVoicemailDrop?.durationSec}
+          onConfirm={onConfirmVoicemailDrop}
+          onDismiss={() => setVmDropPrompt("closed")}
+        />
+      )}
 
       {session.autoSmsNotice && (
         <div className="mt-2 flex items-start gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[12px] text-sky-100">
@@ -483,13 +556,16 @@ function RingingRow({
   onPickedUp,
   onNoPickup,
   onNurture,
+  onVoicemailDrop,
 }: {
   onPickedUp: () => void;
   onNoPickup: () => void;
   onNurture: () => void;
+  onVoicemailDrop: () => void;
 }) {
-  // 17 Dec push: the Voicemail button (and its divider) was removed per
-  // Raff's walkthrough — voicemails fold into No Pickup now.
+  // 17 Dec push: the stand-alone Voicemail button was replaced with a proper
+  // Voicemail Drop button (plays the rep's saved script into the call), and
+  // the old `No Pickup`-only vertical divider is gone.
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
@@ -508,12 +584,102 @@ function RingingRow({
       </button>
       <button
         type="button"
+        onClick={onVoicemailDrop}
+        className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/40 bg-indigo-500/10 px-3.5 py-1.5 text-[12px] font-semibold text-indigo-100 hover:bg-indigo-500/20"
+        title="Drop your saved voicemail script into the call"
+      >
+        <Voicemail size={13} /> Voicemail Drop
+      </button>
+      <button
+        type="button"
         onClick={onNurture}
         className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-[12px] font-medium text-amber-100 hover:bg-amber-500/20"
       >
         Nurture / Callback / WhatsApp
       </button>
       <span className="ml-auto text-[11px] font-medium text-amber-200">Mark Pickup Or No Pickup</span>
+    </div>
+  );
+}
+
+/**
+ * Compact banner shown beneath the ringing row when the setter clicks
+ * `Voicemail Drop`. Three-state micro-flow:
+ *   - "missing"   → rep has no saved drop; link straight to Settings.
+ *   - "confirm"   → "Drop Voicemail" / "No Drop" choice (safe default; one
+ *                   accidental click won't play a message to the lead).
+ *   - "dropped"   → brief "Voicemail dropped" success flash while the
+ *                   3-second auto-advance runs its course.
+ */
+function VoicemailDropPrompt({
+  state,
+  dropLength,
+  onConfirm,
+  onDismiss,
+}: {
+  state: "missing" | "confirm" | "dropped";
+  dropLength?: number;
+  onConfirm: () => void;
+  onDismiss: () => void;
+}) {
+  if (state === "missing") {
+    return (
+      <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-100">
+        <Voicemail size={13} className="mt-0.5 text-amber-200" />
+        <span className="flex-1">
+          <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-amber-200">No Voicemail Drop Saved</span>
+          Go into settings and make one, then you can drop it here on the next ring that goes to voicemail.
+        </span>
+        <Link
+          to="/settings#voicemail-drop"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/60 bg-amber-400/15 px-2.5 py-1 text-[11px] font-semibold text-amber-50 hover:bg-amber-400/25"
+          onClick={onDismiss}
+        >
+          <SettingsIcon size={11} /> Open Settings
+        </Link>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="shrink-0 text-amber-200/70 hover:text-white"
+          aria-label="Dismiss"
+        >
+          <X size={13} />
+        </button>
+      </div>
+    );
+  }
+  if (state === "confirm") {
+    return (
+      <div className="mt-2 flex items-start gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/10 px-3 py-2 text-[12px] text-indigo-100">
+        <Voicemail size={13} className="mt-0.5 text-indigo-200" />
+        <span className="flex-1">
+          <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-200">Drop Voicemail?</span>
+          Play your saved voicemail script{typeof dropLength === "number" ? ` (${dropLength.toFixed(1)}s)` : ""} into the call and log it as a no-pickup drop.
+        </span>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-500/80 px-3 py-1 text-[11px] font-semibold text-indigo-50 hover:bg-indigo-500"
+        >
+          <Voicemail size={11} /> Drop Voicemail
+        </button>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-slate-100 hover:border-white/25"
+        >
+          No Drop
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2 flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-100">
+      <Check size={13} className="text-emerald-300" />
+      <span className="flex-1">
+        <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">Voicemail Dropped</span>
+        Logged as No Pickup (Voicemail Drop). Advancing to the next lead…
+      </span>
     </div>
   );
 }

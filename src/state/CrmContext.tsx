@@ -69,7 +69,7 @@ interface CrmApi {
   postChat: (body: string, conversationId?: string) => void;
   dismissNotification: (id: string) => void;
   pushNotification: (notification: Omit<Notification, "id" | "at">) => void;
-  logDial: (args: { leadId: string; outcome: Activity["outcome"]; durationSec: number; mode?: CallMode; fromMole?: boolean }) => { ok: boolean; reason?: string };
+  logDial: (args: { leadId: string; outcome: Activity["outcome"]; durationSec: number; mode?: CallMode; fromMole?: boolean; voicemailDrop?: boolean }) => { ok: boolean; reason?: string };
   sendWhisperflow: (leadId: string) => void;
   cooldownRemaining: (leadId: string) => number;
   needsReauth: boolean;
@@ -348,7 +348,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   );
 
   const logDial = useCallback<CrmApi["logDial"]>(
-    ({ leadId, outcome, durationSec, mode, fromMole }) => {
+    ({ leadId, outcome, durationSec, mode, fromMole, voicemailDrop }) => {
       const current = stateRef.current;
       const lead = current.leads.find((item) => item.id === leadId);
       if (!lead) return { ok: false, reason: "Lead not found." };
@@ -379,6 +379,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
             durationSec,
             mode: resolvedMode,
             fromMole: !!fromMole,
+            voicemailDrop: voicemailDrop || undefined,
           },
           ...prev.activities,
         ],

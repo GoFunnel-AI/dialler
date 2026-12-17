@@ -226,6 +226,14 @@ export interface Activity {
   dispositionTag?: "pickup";
   /** True for auto-sent first-dial SMS (shows a small "auto" badge on the timeline). */
   auto?: boolean;
+  /**
+   * Call activities only. True when the dial went to voicemail AND the setter
+   * hit the `Voicemail Drop` button in the DialerBar (their pre-recorded
+   * script was played into the call). Displayed as
+   * `No Pickup (Voicemail Drop)` on prior-call rows and timeline items so a
+   * drop reads differently from a plain no-answer attempt.
+   */
+  voicemailDrop?: boolean;
 }
 
 export interface ChatMessage {

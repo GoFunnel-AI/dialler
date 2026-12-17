@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { Camera, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { Camera, Check, CircleStop, Mic, Play, Trash2, Voicemail } from "lucide-react";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
@@ -9,6 +9,17 @@ import {
   setProfilePhoto,
   useProfilePhoto,
 } from "../lib/profilePhotos";
+import {
+  buildSimulatedDrop,
+  canRecordWithMic,
+  fmtDropDuration,
+  removeVoicemailDrop,
+  renderVoicemailDropScript,
+  setVoicemailDrop,
+  startMicRecording,
+  useVoicemailDrop,
+  type MicRecordingHandle,
+} from "../lib/voicemailDrops";
 import { Avatar, PageHeader, PILL_BASE, pillToneClass, StatusDot } from "./ui";
 
 export function ContactsPage() {
@@ -85,6 +96,14 @@ export function SettingsPage() {
   const { state, reset } = useCrm();
   const [confirm, setConfirm] = useState(false);
   const me = state.session.signedInAs ?? CURRENT_USER;
+  const location = useLocation();
+  // Jump straight to a card when deep-linked (e.g. #voicemail-drop from the
+  // DialerBar "Go into settings and make one" banner).
+  useEffect(() => {
+    if (!location.hash) return;
+    const el = document.getElementById(location.hash.slice(1));
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [location.hash]);
   const email = state.session.email ?? `${me.split(" ")[0]?.toLowerCase()}@licenseandscale.com`;
   const sessionStart = state.session.sessionStart ? new Date(state.session.sessionStart) : null;
   const hoursInSession = sessionStart
@@ -143,6 +162,7 @@ export function SettingsPage() {
             Mock
           </span>
         </section>
+        <PhoneAndVoicemailSection repName={me} />
         <TeamProfilePhotosSection />
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Notifications</h2>
@@ -286,6 +306,212 @@ function ProfilePhotoRow({
         </button>
       )}
     </li>
+  );
+}
+
+/**
+ * Phone & Voicemail — Voicemail Drop card.
+ * Each rep records their own drop once and the DialerBar `Voicemail Drop`
+ * button plays it into the call. Recordings persist per rep in localStorage
+ * (see `src/lib/voicemailDrops.ts`). Default state is "no drop saved" so the
+ * DialerBar flow boots into the "Go into settings and make one" banner.
+ */
+function PhoneAndVoicemailSection({ repName }: { repName: string }) {
+  const drop = useVoicemailDrop(repName);
+  const [recording, setRecording] = useState<MicRecordingHandle | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const playbackRef = useRef<HTMLAudioElement | null>(null);
+  const script = renderVoicemailDropScript(repName);
+  const micSupported = canRecordWithMic();
+
+  // Tick the elapsed timer while recording.
+  useEffect(() => {
+    if (!recording) return;
+    const t = window.setInterval(() => {
+      setElapsed((Date.now() - recording.startedAtMs) / 1000);
+    }, 100);
+    return () => window.clearInterval(t);
+  }, [recording]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 2200);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  async function onStartMic() {
+    if (recording) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const handle = await startMicRecording();
+      setRecording(handle);
+      setElapsed(0);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not access the microphone.";
+      setError(`${msg} Try "Save Script Recording" instead — it stores a placeholder drop you can swap out later.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onStopMic() {
+    if (!recording) return;
+    setBusy(true);
+    try {
+      const drop = await recording.stop();
+      setVoicemailDrop(repName, drop);
+      setRecording(null);
+      setElapsed(0);
+      setNotice("Voicemail drop saved.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the recording.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onCancelMic() {
+    if (!recording) return;
+    recording.cancel();
+    setRecording(null);
+    setElapsed(0);
+  }
+
+  function onSaveSimulated() {
+    setError(null);
+    const simulated = buildSimulatedDrop(4);
+    setVoicemailDrop(repName, simulated);
+    setNotice("Script recording saved (placeholder audio).");
+  }
+
+  function onPlayback() {
+    if (!drop) return;
+    if (playbackRef.current) playbackRef.current.pause();
+    const audio = new Audio(drop.dataUrl);
+    audio.volume = 0.85;
+    playbackRef.current = audio;
+    void audio.play().catch(() => {
+      setError("Browser blocked audio playback. Click the page first, then press Play again.");
+    });
+  }
+
+  function onRemove() {
+    removeVoicemailDrop(repName);
+    setNotice("Voicemail drop removed.");
+  }
+
+  return (
+    <section
+      id="voicemail-drop"
+      className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4"
+    >
+      <div className="flex items-center gap-2">
+        <Voicemail size={15} className="text-indigo-300" />
+        <h2 className="font-semibold">Phone &amp; Voicemail · Voicemail Drop</h2>
+      </div>
+      <p className="mt-1 text-[12.5px] text-slate-400">
+        Record your voicemail message once and the DialerBar <span className="text-indigo-200">Voicemail Drop</span> button will play it into any call that goes to voicemail. One drop per rep; stored in this browser.
+      </p>
+
+      <div className="mt-3 rounded-xl border border-white/10 bg-black/25 p-3">
+        <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+          Voicemail Drop Script · {repName.split(/\s+/)[0]}
+        </h3>
+        <p className="whitespace-pre-line text-[13px] leading-[1.55] text-slate-200">{script}</p>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {!recording ? (
+          <>
+            <button
+              type="button"
+              onClick={onStartMic}
+              disabled={busy || !micSupported}
+              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/80 px-3.5 py-1.5 text-[12px] font-semibold text-indigo-50 shadow-[0_6px_14px_-6px_rgba(99,102,241,0.65)] hover:bg-indigo-500 disabled:opacity-50"
+              title={micSupported ? "Record from your microphone" : "Microphone recording is not available in this browser"}
+            >
+              <Mic size={13} /> {drop ? "Re-record Voicemail Drop" : "Record Voicemail Drop"}
+            </button>
+            <button
+              type="button"
+              onClick={onSaveSimulated}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:border-white/25 disabled:opacity-50"
+              title="Save a placeholder recording when you can't use the mic (handy for QA / testing)"
+            >
+              <Check size={13} /> Save Script Recording
+            </button>
+            {drop && (
+              <>
+                <button
+                  type="button"
+                  onClick={onPlayback}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1.5 text-[12px] font-semibold text-emerald-100 hover:bg-emerald-500/20"
+                >
+                  <Play size={13} /> Play
+                </button>
+                <button
+                  type="button"
+                  onClick={onRemove}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-300 hover:border-rose-400/40 hover:text-rose-200"
+                >
+                  <Trash2 size={13} /> Delete
+                </button>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-2 rounded-full border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-[12px] font-semibold text-rose-100">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-rose-300" />
+              Recording · {fmtDropDuration(elapsed)}
+            </span>
+            <button
+              type="button"
+              onClick={onStopMic}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/80 px-3.5 py-1.5 text-[12px] font-semibold text-indigo-50 hover:bg-indigo-500 disabled:opacity-50"
+            >
+              <CircleStop size={13} /> Stop &amp; Save
+            </button>
+            <button
+              type="button"
+              onClick={onCancelMic}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:border-white/25"
+            >
+              Cancel
+            </button>
+          </>
+        )}
+      </div>
+
+      <div className="mt-2.5 min-h-[18px] text-[12px]">
+        {drop && !recording && (
+          <p className="text-slate-400">
+            Saved {new Date(drop.recordedAtMs).toLocaleString()} · {fmtDropDuration(drop.durationSec)} ·{" "}
+            <span className={drop.source === "mic" ? "text-emerald-300" : "text-amber-200"}>
+              {drop.source === "mic" ? "Microphone recording" : "Script placeholder"}
+            </span>
+          </p>
+        )}
+        {!drop && !recording && (
+          <p className="text-amber-200">
+            No voicemail drop saved yet. The DialerBar <span className="text-indigo-200">Voicemail Drop</span> button will nudge you back here.
+          </p>
+        )}
+        {!micSupported && !recording && (
+          <p className="mt-1 text-[11.5px] text-slate-500">
+            Mic recording isn't available in this browser; <span className="text-slate-300">Save Script Recording</span> still works for testing.
+          </p>
+        )}
+        {error && <p className="mt-1 text-rose-300">{error}</p>}
+        {notice && <p className="mt-1 text-emerald-300">{notice}</p>}
+      </div>
+    </section>
   );
 }
 

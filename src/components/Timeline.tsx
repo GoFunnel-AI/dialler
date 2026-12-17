@@ -60,6 +60,7 @@ function teammate(items: Activity[], lead: Lead): string {
 function callCopy(activity: Activity, leadName: string): string {
   // Raff (17 Dec Push 1): never label a no-pickup as "Triage call". The rep's
   // full name lives in the adjacent avatar pill; the title stays the outcome.
+  if (activity.voicemailDrop) return `Attempted Call · No Pickup (Voicemail Drop) · ${leadName}`;
   if (activity.outcome === "voicemail") return `Attempted Call · Voicemail · ${leadName}`;
   if (activity.outcome === "attempted") return `Attempted Call · No Pickup · ${leadName}`;
   if (activity.outcome === "answered" && activity.direction === "inbound") return `Inbound Call from ${leadName}`;
@@ -96,6 +97,7 @@ export function OpenedPill({ opened, kind }: { opened: boolean; kind: "email" | 
 }
 
 function CallIcon({ activity }: { activity: Activity }) {
+  if (activity.voicemailDrop) return <Voicemail size={16} className="text-indigo-400" />;
   if (activity.outcome === "voicemail") return <Voicemail size={16} className="text-slate-500" />;
   if (activity.outcome === "answered" && activity.direction === "inbound") return <PhoneIncoming size={16} className="text-emerald-600" />;
   if (activity.outcome === "answered") return <PhoneOutgoing size={16} className="text-emerald-600" />;
