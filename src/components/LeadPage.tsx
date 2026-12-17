@@ -762,21 +762,21 @@ function PriorCallsPinned({
   );
   if (rows.length === 0) return null;
   return (
-    <div className="border-b border-white/5 bg-white/[0.03] px-4 py-2">
+    <div className="border-b border-white/5 bg-white/[0.03] px-4 py-3">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="mb-1 flex w-full items-center gap-1.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-white/50 hover:text-white"
+        className="mb-2 flex w-full items-center gap-2 text-left text-[12.5px] font-semibold text-white/80 hover:text-white"
       >
-        {open ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+        {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
         Prior Calls &amp; Meetings
         <span className="ml-1 rounded-full bg-white/[0.08] px-1.5 py-[1px] text-[10px] font-semibold text-white/70">
           {rows.length}
         </span>
       </button>
       {open && (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-1.5">
           {rows.map((act) => (
             <PriorRow key={act.id} activity={act} />
           ))}
@@ -787,12 +787,13 @@ function PriorCallsPinned({
 }
 
 /** Build the display label for a prior-calls row. Crucially: a no-pickup is
- *  NEVER labelled "Triage call" — it is always "Attempted Call · No Pickup",
- *  because a no-pickup didn't connect and there was no triage. */
+ *  NEVER labelled "Triage call" — the outcome pill next to the title carries
+ *  the "No Pickup" / "Voicemail" wording, so the title itself stays as just
+ *  "Attempted Call" (no duplication). */
 function priorRowLabel(activity: Activity): string {
   if (activity.kind === "meeting") return activity.title || "Meeting";
-  if (activity.outcome === "voicemail") return "Attempted Call · Voicemail";
-  if (activity.outcome === "attempted") return "Attempted Call · No Pickup";
+  if (activity.outcome === "voicemail") return "Attempted Call";
+  if (activity.outcome === "attempted") return "Attempted Call";
   if (activity.mode === "triage") return "Triage Call";
   if (activity.direction === "inbound") return "Inbound Call";
   return "Outbound Call";
@@ -824,27 +825,21 @@ function PriorRow({ activity }: { activity: Activity }) {
   const notes = (activity.body || activity.preview || "").trim();
   const hasNotes = notes.length > 0 || (activity.kind === "call" && (answered || isMeeting));
   return (
-    <li className="rounded-md bg-white/[0.02] px-1.5 py-1.5 text-[12px] text-white/85">
+    <li className="rounded-lg bg-white/[0.02] px-3 py-2.5 text-[12.5px] text-white/85">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2 text-left"
+        className="flex w-full items-center gap-3 text-left"
         aria-expanded={open}
         title={hasNotes ? "Click to expand call notes" : "No additional notes"}
       >
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.05]">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.05]">
           {icon}
         </span>
         <span className="font-semibold text-white">{label}</span>
-        {caller && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-[2px] text-[11px] font-medium text-white/90">
-            <Avatar name={caller} size={14} rounded="lg" />
-            {caller}
-          </span>
-        )}
         {outcome && (
           <span
-            className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
               outcome === "Picked Up"
                 ? "bg-emerald-500/20 text-emerald-200"
                 : outcome === "Voicemail"
@@ -855,20 +850,26 @@ function PriorRow({ activity }: { activity: Activity }) {
             {outcome}
           </span>
         )}
+        {caller && (
+          <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white/90">
+            <Avatar name={caller} size={16} rounded="lg" />
+            {caller}
+          </span>
+        )}
         {activity.kind === "call" && activity.mode === "triage" && answered && (
-          <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-sky-200">
+          <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200">
             Triage
           </span>
         )}
         {activity.durationSec != null && activity.durationSec > 0 && (
           <span className="text-white/50">· {Math.round(activity.durationSec / 60)}m</span>
         )}
-        <span className="ml-auto whitespace-nowrap text-[11px] text-white/50">
+        <span className="ml-auto whitespace-nowrap text-[11.5px] text-white/50">
           {formatRowWhen(activity.at)}
         </span>
         {hasNotes && (
           <ChevronDown
-            size={12}
+            size={13}
             className={`shrink-0 text-white/50 transition ${open ? "rotate-180" : ""}`}
           />
         )}
@@ -906,14 +907,14 @@ function ActivityFeedSection({
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between border-b border-white/5 bg-white/[0.02] px-4 py-1.5">
+      <div className="mt-1.5 flex items-center justify-between border-b border-white/5 bg-white/[0.02] px-4 py-2.5">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/50 hover:text-white"
+          className="flex items-center gap-2 text-[12.5px] font-semibold text-white/80 hover:text-white"
         >
-          {open ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+          {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
           Activity
         </button>
         <span className="text-[11px] text-white/40">All · Calls · Emails · SMS</span>
