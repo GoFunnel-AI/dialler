@@ -37,17 +37,29 @@ export interface SmartGroup {
   label: string;
 }
 
+// Group order Raff called out on 17 Dec, highest priority first. The
+// sidebar renders in this exact order.
 export const GROUPS: SmartGroup[] = [
   { id: "setter", label: "Setter Views" },
-  { id: "nurture", label: "My Callback / Nurture" },
   { id: "speed", label: "Speed To Lead" },
-  { id: "webinar", label: "Webinar Intensive" },
+  { id: "nurture", label: "Callback / Nurture" },
   { id: "working", label: "Working Lists" },
   { id: "rebooking", label: "Rebooking" },
   { id: "textEmail", label: "Text & Email" },
+  { id: "webinar", label: "Webinar Intensive" },
   { id: "revival", label: "Revival" },
   { id: "rga", label: "RGA · Signed Clients" },
 ];
+
+/** True when the lead's local time is between 8 AM and 7 PM — the common
+ *  rule Raff laid down on 17 Dec for every calling smart list. Any list a
+ *  setter dials from runs this on top of its normal filter so leads only
+ *  appear while they're actually callable in their own time zone. */
+function leadLocallyCallable(leadId: string, state: CrmState, now: Date): boolean {
+  const contact = state.contacts.find((c) => c.leadId === leadId);
+  if (!contact?.phone) return true;
+  return withinBusinessHours(tzForPhone(contact.phone), now);
+}
 
 function sameETCivilDay(iso: string, now: Date): boolean {
   const target = civilInET(new Date(iso));
@@ -171,12 +183,13 @@ export const SMART_VIEWS: SmartView[] = [
   },
   {
     id: "speed-to-lead-all",
-    name: "Speed To Lead",
+    name: "Speed To Lead (<24 Hr)",
     dot: "green",
     group: "speed",
     sortBy: "created",
     sortDir: "desc",
-    match: (lead, _state, now) => hoursSince(lead.createdAt, now) <= 24,
+    match: (lead, state, now) =>
+      hoursSince(lead.createdAt, now) <= 24 && leadLocallyCallable(lead.id, state, now),
   },
   {
     id: "opt-in-leads",
@@ -185,7 +198,7 @@ export const SMART_VIEWS: SmartView[] = [
     group: "speed",
     sortBy: "created",
     sortDir: "desc",
-    match: (lead) => lead.leadMagnet === true,
+    match: (lead, state, now) => lead.leadMagnet === true && leadLocallyCallable(lead.id, state, now),
   },
 
   {
@@ -236,8 +249,10 @@ export const SMART_VIEWS: SmartView[] = [
     group: "speed",
     sortBy: "demo",
     sortDir: "asc",
-    match: (lead, state) =>
-      leadOpps(lead.id, state).some((opp) => opp.bookedVia === "direct") && !hasCallBy(lead.id, state),
+    match: (lead, state, now) =>
+      leadOpps(lead.id, state).some((opp) => opp.bookedVia === "direct") &&
+      !hasCallBy(lead.id, state) &&
+      leadLocallyCallable(lead.id, state, now),
   },
   {
     id: "organic-under-7",
@@ -246,8 +261,10 @@ export const SMART_VIEWS: SmartView[] = [
     group: "working",
     sortBy: "created",
     sortDir: "desc",
-    match: (lead, _state, now) =>
-      lead.channel === "organic" && hoursSince(lead.createdAt, now) < 7 * 24,
+    match: (lead, state, now) =>
+      lead.channel === "organic" &&
+      hoursSince(lead.createdAt, now) < 7 * 24 &&
+      leadLocallyCallable(lead.id, state, now),
   },
   {
     id: "paid-under-7",
@@ -256,32 +273,34 @@ export const SMART_VIEWS: SmartView[] = [
     group: "working",
     sortBy: "created",
     sortDir: "desc",
-    match: (lead, _state, now) =>
-      lead.channel === "paid" && hoursSince(lead.createdAt, now) < 7 * 24,
+    match: (lead, state, now) =>
+      lead.channel === "paid" &&
+      hoursSince(lead.createdAt, now) < 7 * 24 &&
+      leadLocallyCallable(lead.id, state, now),
   },
   {
     id: "ns-ca-rs",
-    name: "NS/CA/RS",
+    name: "NS / CA / RS",
     dot: "red",
     group: "rebooking",
     sortBy: "demo",
     sortDir: "asc",
-    match: (lead, state) =>
+    match: (lead, state, now) =>
       leadOpps(lead.id, state).some(
         (o) => o.status === "No Show" || o.status === "Cancelled" || o.status === "Rescheduled",
-      ),
+      ) && leadLocallyCallable(lead.id, state, now),
   },
   {
     id: "organic-paid-7-30",
-    name: "Organic/Paid (7-30 Days)",
+    name: "Organic / Paid (7–30 Days)",
     dot: "warn",
     group: "working",
     sortBy: "created",
     sortDir: "desc",
-    match: (lead, _state, now) => {
+    match: (lead, state, now) => {
       if (!ORGANIC_OR_PAID.has(lead.source)) return false;
       const h = hoursSince(lead.createdAt, now);
-      return h >= 7 * 24 && h <= 30 * 24;
+      return h >= 7 * 24 && h <= 30 * 24 && leadLocallyCallable(lead.id, state, now);
     },
   },
   {
@@ -308,7 +327,7 @@ export const SMART_VIEWS: SmartView[] = [
   },
   {
     id: "show-no-close-14",
-    name: "Show No Close (14 Days+)",
+    name: "Show, No Close (14 Days+)",
     dot: "warn",
     group: "rebooking",
     sortBy: "demo",
@@ -318,12 +337,12 @@ export const SMART_VIEWS: SmartView[] = [
       if (opps.some((o) => o.status === "Won" || o.status === "Lost")) return false;
       return opps.some(
         (o) => o.status === "Demo Completed" && hoursSince(o.demoAt, now) >= 14 * 24,
-      );
+      ) && leadLocallyCallable(lead.id, state, now);
     },
   },
   {
     id: "text-email-response",
-    name: "Text/Email Response",
+    name: "Text / Email Response",
     dot: "green",
     group: "textEmail",
     sortBy: "last",
@@ -335,17 +354,18 @@ export const SMART_VIEWS: SmartView[] = [
           (a.kind === "sms" || a.kind === "email") &&
           a.direction === "inbound" &&
           hoursSince(a.at, now) <= 48,
-      ),
+      ) && leadLocallyCallable(lead.id, state, now),
   },
   {
     id: "text-email-opened",
-    name: "Text/Email Opened",
+    name: "Text / Email Opened",
     dot: "neutral",
     group: "textEmail",
     sortBy: "last",
     sortDir: "desc",
-    match: (lead, state) =>
-      state.activities.some((a) => a.leadId === lead.id && a.signal === "email-open"),
+    match: (lead, state, now) =>
+      state.activities.some((a) => a.leadId === lead.id && a.signal === "email-open") &&
+      leadLocallyCallable(lead.id, state, now),
   },
 
   {
@@ -384,7 +404,7 @@ export const SMART_VIEWS: SmartView[] = [
 
   {
     id: "revival-30-90",
-    name: "30-90+ Day Engagement Revival",
+    name: "30–90+ Day Engagement Revival",
     dot: "warn",
     group: "revival",
     sortBy: "last",
@@ -393,13 +413,14 @@ export const SMART_VIEWS: SmartView[] = [
       const ageDays = (now.getTime() - new Date(lead.createdAt).getTime()) / (24 * 3600_000);
       if (ageDays <= 30) return false;
       const windowStart = now.getTime() - 30 * 24 * 3600_000;
-      return state.activities.some((a) => {
+      const hasSignal = state.activities.some((a) => {
         if (a.leadId !== lead.id) return false;
         if (new Date(a.at).getTime() < windowStart) return false;
         if (a.signal === "email-open" || a.signal === "webinar-registered") return true;
         if ((a.kind === "sms" || a.kind === "email") && a.direction === "inbound") return true;
         return false;
       });
+      return hasSignal && leadLocallyCallable(lead.id, state, now);
     },
   },
 

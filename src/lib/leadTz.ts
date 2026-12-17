@@ -72,8 +72,10 @@ export function localHour(tz: TzName, now = new Date()): number {
 
 /** Calling hours: 8 ≤ local hour < 21 (so 8:00 AM through 8:59 PM). */
 export function withinCallWindow(tz: TzName, now = new Date()): boolean {
+  // 17 Dec update: Raff set every smart list + dialer skip to the same
+  // 8 AM–7 PM lead-local window (was 8 AM–9 PM).
   const hour = localHour(tz, now);
-  return hour >= 8 && hour < 21;
+  return hour >= 8 && hour < 19;
 }
 
 /**
@@ -82,6 +84,8 @@ export function withinCallWindow(tz: TzName, now = new Date()): boolean {
  * (9am–8pm) so the setter only sees people they can productively reach.
  */
 export function withinBusinessHours(tz: TzName, now = new Date()): boolean {
+  // 17 Dec update: unified to 8 AM–7 PM across every smart list and
+  // Time Zone Relevant (was 9 AM–8 PM).
   const hour = localHour(tz, now);
-  return hour >= 9 && hour < 20;
+  return hour >= 8 && hour < 19;
 }
