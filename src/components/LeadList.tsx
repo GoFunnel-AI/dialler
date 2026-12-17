@@ -46,8 +46,13 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const isRga = viewId?.startsWith("rga-");
   const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
   const isUrgent = viewId === "urgent-dials-3m";
-  const isTodaysSets = viewId === "todays-sets" || viewId === "unconfirmed-sets";
-  const isUnconfirmed = viewId === "unconfirmed-sets";
+  // Today's Sets, Unconfirmed, and My Future Sets all share the 6-column
+  // scheduler layout Raff asked for on 17 Dec: Time, Booking Type, Closer,
+  // Source, Confirmed / Unconfirmed, Post-Call Disposition.
+  const isTodaysSets =
+    viewId === "todays-sets" ||
+    viewId === "unconfirmed-sets" ||
+    viewId === "my-future-sets";
   const isTzRelevant = viewId === "tz-relevant";
   // Keep tz-relevant ticking so the Local Time column stays current.
   const [, setTzTick] = useState(0);
@@ -95,10 +100,15 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   const list = getList(key, state, undefined, me);
+  const isFutureSets = viewId === "my-future-sets";
   const rows = [...list.leads].sort((a, b) => {
     if (isTodaysSets && sort.key === "demo") {
-      const ao = todaysSetOpp(a.id, state.opportunities);
-      const bo = todaysSetOpp(b.id, state.opportunities);
+      const ao = isFutureSets
+        ? futureSetOpp(a.id, state.opportunities)
+        : todaysSetOpp(a.id, state.opportunities);
+      const bo = isFutureSets
+        ? futureSetOpp(b.id, state.opportunities)
+        : todaysSetOpp(b.id, state.opportunities);
       const at = ao ? new Date(ao.demoAt).getTime() : 0;
       const bt = bo ? new Date(bo.demoAt).getTime() : 0;
       return (at - bt) * (sort.dir === "asc" ? 1 : -1);
@@ -261,8 +271,8 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Booking Type</th>
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Closer</th>
                   <Th label="Source" onClick={() => toggle("source")} />
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Confirmed / Unconfirmed</th>
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Post-Call Disposition</th>
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Status</th>
                 </>
               ) : (
                 <>
@@ -327,14 +337,19 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   {isTodaysSets ? (
                     <TodaysSetsRow
                       lead={lead}
-                      opp={todaysSetOpp(lead.id, state.opportunities) ?? primaryOpp(lead.id, state.opportunities)}
+                      opp={
+                        (isFutureSets
+                          ? futureSetOpp(lead.id, state.opportunities)
+                          : todaysSetOpp(lead.id, state.opportunities)) ??
+                        primaryOpp(lead.id, state.opportunities)
+                      }
                       disposition={dispositions[lead.id] ?? DEFAULT_DISPOSITION}
                       onDispositionChange={(value) =>
                         setDispositions((prev) => ({ ...prev, [lead.id]: value }))
                       }
                       onCall={() => startSingleLeadDialer(lead.id)}
                       onConfirm={confirmSet}
-                      allowEditConfirmation={isUnconfirmed}
+                      allowEditConfirmation={isTodaysSets}
                     />
                   ) : (
                     <>
@@ -651,6 +666,23 @@ function todaysSetOpp(
     .sort((a, b) => +new Date(b.setAt) - +new Date(a.setAt))[0];
 }
 
+/** My Future Sets row helper: the next upcoming Demo Booked opportunity
+ *  on this lead. Mirrors `todaysSetOpp` but keyed on demoAt in the future. */
+function futureSetOpp(
+  leadId: string,
+  opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
+) {
+  const nowMs = Date.now();
+  return opportunities
+    .filter(
+      (o) =>
+        o.leadId === leadId &&
+        o.status === "Demo Booked" &&
+        new Date(o.demoAt).getTime() > nowMs,
+    )
+    .sort((a, b) => +new Date(a.demoAt) - +new Date(b.demoAt))[0];
+}
+
 function formatEtTime(iso: string): string {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
@@ -711,6 +743,42 @@ function TodaysSetsRow({
       </td>
       <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>
       <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
+      {/* Confirmed / Unconfirmed sits BEFORE the Post-Call Disposition per
+          Raff (17 Dec) so the setter confirms status first, then logs the
+          outcome. Always editable — not just on the Unconfirmed list. */}
+      <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+        {opp ? (
+          <div className="flex items-center gap-2">
+            {allowEditConfirmation && (
+              <input
+                type="checkbox"
+                aria-label={`Confirm ${lead.name}`}
+                checked={confirmed}
+                disabled={confirmed}
+                onChange={(e) => {
+                  if (e.target.checked) onConfirm(opp.id, "Confirmed");
+                }}
+                className="h-4 w-4 cursor-pointer accent-emerald-500"
+                title={confirmed ? "Already confirmed" : "Mark as Confirmed"}
+              />
+            )}
+            <select
+              value={status}
+              onChange={(e) => onConfirm(opp.id, e.target.value as SetConfirmationStatus)}
+              aria-label={`Confirmation status for ${lead.name}`}
+              className={`${PILL_BASE} ${pillToneClass(confirmationTone)} cursor-pointer appearance-none pr-6 outline-none focus:ring-1 focus:ring-sky-400`}
+            >
+              {SET_CONFIRMATION_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <span className="text-slate-400">—</span>
+        )}
+      </td>
       <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
         <select
           value={disposition}
@@ -728,39 +796,6 @@ function TodaysSetsRow({
             </option>
           ))}
         </select>
-      </td>
-      <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-        {allowEditConfirmation && opp ? (
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              aria-label={`Confirm ${lead.name}`}
-              checked={confirmed}
-              disabled={confirmed}
-              onChange={(e) => {
-                if (e.target.checked) onConfirm(opp.id, "Confirmed");
-              }}
-              className="h-4 w-4 cursor-pointer accent-emerald-500"
-              title={confirmed ? "Already confirmed" : "Mark as Confirmed"}
-            />
-            <select
-              value={status}
-              onChange={(e) => onConfirm(opp.id, e.target.value as SetConfirmationStatus)}
-              aria-label={`Confirmation status for ${lead.name}`}
-              className={`${PILL_BASE} ${pillToneClass(confirmationTone)} cursor-pointer appearance-none pr-6 outline-none focus:ring-1 focus:ring-sky-400`}
-            >
-              {SET_CONFIRMATION_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <span className={`${PILL_BASE} ${pillToneClass(confirmationTone)}`}>
-            {status}
-          </span>
-        )}
       </td>
     </>
   );
