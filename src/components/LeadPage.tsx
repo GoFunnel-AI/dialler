@@ -194,9 +194,9 @@ export function LeadPage() {
             type="button"
             className={actionBtn}
             onClick={() => setShowBook(true)}
-            title="Book a call on Calendly"
+            title="Book Them In — Calendly-style closer scheduler"
           >
-            <CalendarPlus size={14} /> Book
+            <CalendarPlus size={14} /> Book Them In
           </button>
           <button
             type="button"
