@@ -93,7 +93,8 @@ export function BookPanel({
 
   function confirm() {
     if (!slot) return;
-    if (conflictOnPicked) return;
+    // 17 Dec correction: double bookings are ALLOWED — the closer makes the
+    // call. We just warn, we don't block.
     const nowIso = new Date().toISOString();
     addOpportunity({
       leadId: lead.id,
@@ -235,20 +236,25 @@ export function BookPanel({
                   <button
                     key={s.iso}
                     type="button"
-                    disabled={busy}
                     onClick={() => setSlot(s.iso)}
-                    title={busy ? `Busy — ${slotConflicts[s.iso]?.leadName} already booked with ${closer}` : s.label}
-                    className={`relative rounded-md border px-2 py-1 text-center text-[11.5px] ${
+                    title={
                       busy
-                        ? "cursor-not-allowed border-rose-400/20 bg-rose-500/5 text-rose-300/60 line-through"
-                        : active
-                        ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-100"
-                        : "border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.07]"
+                        ? `Double booking — ${slotConflicts[s.iso]?.leadName} already with ${closer}. Allowed, confirmed with a warning.`
+                        : s.label
+                    }
+                    className={`relative rounded-md border px-2 py-1 text-center text-[11.5px] ${
+                      active
+                        ? busy
+                          ? "border-amber-400/60 bg-amber-500/15 text-amber-100"
+                          : "border-emerald-400/40 bg-emerald-400/10 text-emerald-100"
+                        : busy
+                          ? "border-amber-400/30 bg-amber-500/5 text-amber-200/90 hover:bg-amber-500/10"
+                          : "border-white/10 bg-white/[0.03] text-slate-200 hover:bg-white/[0.07]"
                     }`}
                   >
                     {s.label}
                     {busy && (
-                      <span className="pointer-events-none absolute -right-1 -top-1 flex h-3 w-3 items-center justify-center rounded-full bg-rose-500 text-[8px] font-bold text-white">!</span>
+                      <span className="pointer-events-none absolute -right-1 -top-1 flex h-3 w-3 items-center justify-center rounded-full bg-amber-400 text-[8px] font-bold text-slate-900">!</span>
                     )}
                   </button>
                 );
@@ -256,9 +262,11 @@ export function BookPanel({
             </div>
           </Field>
           {conflictOnPicked && (
-            <div className="flex items-center gap-2 rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-[12px] font-medium text-rose-100">
-              <AlertTriangle size={13} />
-              {closer} already has {conflictOnPicked.leadName} at this time — double booking blocked.
+            <div className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1.5 text-[12px] font-medium text-amber-100">
+              <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+              <span>
+                Double booking: {closer} already has a call with {conflictOnPicked.leadName} at this time. Booking is allowed.
+              </span>
             </div>
           )}
           <Field label="Email"><input value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></Field>
@@ -272,8 +280,13 @@ export function BookPanel({
           <button
             type="button"
             onClick={confirm}
-            disabled={!slot || !!conflictOnPicked}
-            className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-400/15 px-3 py-1 text-[12px] font-medium text-emerald-100 hover:bg-emerald-400/25 disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={!slot}
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
+              conflictOnPicked
+                ? "border-amber-400/50 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
+                : "border-emerald-400/40 bg-emerald-400/15 text-emerald-100 hover:bg-emerald-400/25"
+            }`}
+            title={conflictOnPicked ? "Confirm with double-booking warning" : "Book this slot"}
           >
             <Check size={13} /> Book Them In
           </button>
