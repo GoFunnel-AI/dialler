@@ -1,11 +1,18 @@
 /**
- * Estimate a lead's local time zone from their phone. Our example data uses US
- * area codes only, but we fall back to US Eastern when we can't tell.
+ * Estimate a lead's local time zone from their phone. Our example data
+ * covers US area codes + UK (+44) — a +44 prefix resolves to Europe/London
+ * so the Local Time column + calling-window logic work correctly for UK
+ * leads. Anything else falls back to US Eastern.
  *
- * The outside-calling-window check uses local hour 8–21 (8am–9pm).
+ * The outside-calling-window check uses local hour 8–19 (8am–7pm).
  */
 
-type TzName = "America/New_York" | "America/Chicago" | "America/Denver" | "America/Los_Angeles";
+type TzName =
+  | "America/New_York"
+  | "America/Chicago"
+  | "America/Denver"
+  | "America/Los_Angeles"
+  | "Europe/London";
 
 const AREA_TO_TZ: Record<string, TzName> = {
   // Eastern
@@ -32,6 +39,10 @@ const TZ_LABEL: Record<TzName, string> = {
   "America/Chicago": "CT",
   "America/Denver": "MT",
   "America/Los_Angeles": "PT",
+  // Europe/London reports GMT in winter / BST in summer automatically via
+  // Intl.DateTimeFormat — the "GMT" label here is a conservative fallback
+  // used only when the formatter can't produce a tz abbreviation.
+  "Europe/London": "GMT",
 };
 
 function areaCodeFromPhone(phone: string): string | undefined {
@@ -40,8 +51,15 @@ function areaCodeFromPhone(phone: string): string | undefined {
   return match ? match[1] : undefined;
 }
 
+/** Lead phones that start with +44 (or 0044) are UK → Europe/London. */
+function isUkPhone(phone: string): boolean {
+  const stripped = phone.replace(/[^\d+]/g, "");
+  return stripped.startsWith("+44") || stripped.startsWith("0044");
+}
+
 export function tzForPhone(phone: string | undefined | null): TzName {
   if (!phone) return "America/New_York";
+  if (isUkPhone(phone)) return "Europe/London";
   const area = areaCodeFromPhone(phone);
   if (!area) return "America/New_York";
   return AREA_TO_TZ[area] ?? "America/New_York";
@@ -56,7 +74,25 @@ export function localTimeString(tz: TzName, now = new Date()): string {
     hour: "numeric",
     minute: "2-digit",
     timeZone: tz,
+    timeZoneName: tz === "Europe/London" ? "short" : undefined,
   });
+  if (tz === "Europe/London") {
+    // en-US timeZoneName short returns "GMT" / "GMT+1" for London; map "GMT+1" → "BST".
+    const parts = formatter.formatToParts(now);
+    const tzPart = parts.find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+    const timeOnly = parts
+      .filter((p) => p.type !== "timeZoneName" && p.type !== "literal")
+      .map((p) => p.value)
+      .join("");
+    const trailingLiteral = parts
+      .filter((p) => p.type === "literal")
+      .map((p) => p.value)
+      .join("")
+      .trim();
+    const prefix = trailingLiteral ? parts.map((p) => p.value).join("").replace(tzPart, "").trim() : timeOnly;
+    const label = tzPart === "GMT" || tzPart === "GMT+0" ? "GMT" : tzPart === "GMT+1" ? "BST" : tzPart;
+    return `${prefix} ${label}`.replace(/\s+/g, " ").trim();
+  }
   return `${formatter.format(now)} ${TZ_LABEL[tz]}`;
 }
 

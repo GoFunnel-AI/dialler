@@ -284,10 +284,33 @@ function emailFor(name: string, extra = ""): string {
   return `${first}.${last}${extra}@example.com`;
 }
 
+/**
+ * UK leads sprinkled across the seed so the DialerBar's auto-matched Caller
+ * ID pill has real `+44` numbers to pick up on. Keyed by lead index so the
+ * right seat in Today's Sets / Speed To Lead / Direct Bookings lights up
+ * when Raff clicks in.
+ */
+const UK_LEAD_PHONES: Record<number, { phone: string; city: string }> = {
+  // Amira Hassan — Raff-owned fresh lead (Speed To Lead + Today's Sets +
+  // Unconfirmed). Clicking her from any smart list auto-matches UK caller
+  // ID on dial.
+  5: { phone: "+44 7700 900412", city: "London, UK" },
+  // Jordan Blake — Raff-owned fresh lead (Speed To Lead + Today's Sets).
+  4: { phone: "+44 20 7946 0519", city: "London, UK" },
+  // Colin Wright — a few-day-old lead, covers the Nurture / regular lists.
+  6: { phone: "+44 7700 900831", city: "Manchester, UK" },
+};
+
 function phoneFor(i: number): string {
+  const uk = UK_LEAD_PHONES[i];
+  if (uk) return uk.phone;
   const area = AREAS[i % AREAS.length];
   const line = String(1000 + ((i * 73) % 9000)).padStart(4, "0");
   return `(${area}) 555-${line}`;
+}
+
+function cityOverrideForLead(i: number): string | undefined {
+  return UK_LEAD_PHONES[i]?.city;
 }
 
 function statusFor(i: number): LeadStatus {
@@ -447,7 +470,9 @@ export function createSeed(now = new Date()): CrmState {
             : i >= 44 && i <= 46
               ? "Went quiet"
               : "",
-      address: i !== 0 && (i % 11 === 0 || i % 13 === 0) ? "" : ADDRESSES[i % ADDRESSES.length]!,
+      address:
+        cityOverrideForLead(i) ??
+        (i !== 0 && (i % 11 === 0 || i % 13 === 0) ? "" : ADDRESSES[i % ADDRESSES.length]!),
       url: `https://app.licenseandscale.com/lead/${slugify(name)}`,
       description: i !== 0 && i % 8 === 0 ? "" : BLURBS[i % BLURBS.length]!,
       createdAt: atOffset(clock, CREATED_OFFSET[i]!, 8, 5 + (i % 20)),

@@ -656,6 +656,8 @@ function tzFullLabel(tz: ReturnType<typeof tzForPhone>): string {
       return "Mountain";
     case "America/Los_Angeles":
       return "Pacific";
+    case "Europe/London":
+      return "UK";
   }
 }
 

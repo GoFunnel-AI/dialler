@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Camera, Check, CircleStop, Mic, Play, Trash2, Voicemail } from "lucide-react";
+import { Camera, Check, CircleStop, Mic, Phone, Play, Plus, Star, Trash2, Voicemail } from "lucide-react";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
@@ -20,6 +20,16 @@ import {
   useVoicemailDrop,
   type MicRecordingHandle,
 } from "../lib/voicemailDrops";
+import {
+  addCallerIdNumber,
+  removeCallerIdNumber,
+  setAutoMatch,
+  setCallerIdPrimary,
+  toggleCallerIdActive,
+  useCallerIdSettings,
+  type CallerIdNumber,
+  type PhoneCountry,
+} from "../lib/callerIdPools";
 import { Avatar, PageHeader, PILL_BASE, pillToneClass, StatusDot } from "./ui";
 
 export function ContactsPage() {
@@ -90,8 +100,6 @@ export function AllViewsPage() {
   );
 }
 
-const ROTATION_NUMBERS = ["+1 (215) 555-0180", "+1 (310) 555-0142", "+1 (646) 555-0101"];
-
 export function SettingsPage() {
   const { state, reset } = useCrm();
   const [confirm, setConfirm] = useState(false);
@@ -138,21 +146,6 @@ export function SettingsPage() {
           </span>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-          <h2 className="font-semibold">Power Dialer numbers · auto-rotation</h2>
-          <ul className="mt-1 grid gap-1 text-[13px] text-slate-700">
-            {ROTATION_NUMBERS.map((num, i) => (
-              <li key={num} className="flex items-center justify-between">
-                <span>{num}</span>
-                <span className={i === 0 ? "text-emerald-600" : "text-slate-500"}>{i === 0 ? "in use" : "on cooldown"}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-[12px] text-slate-500">
-            A real build swaps to the next number automatically when the current one is on cooldown. This build lists the
-            pool; rotation logic is a backend concern.
-          </p>
-        </section>
-        <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">GitHub data layer</h2>
           <p className="mt-1 text-slate-600">
             Cameron's plan is to mirror leads, calls and bookings in the company GitHub so there is one data layer. Not wired
@@ -162,6 +155,7 @@ export function SettingsPage() {
             Mock
           </span>
         </section>
+        <CallerIdPoolsSection />
         <PhoneAndVoicemailSection repName={me} />
         <TeamProfilePhotosSection />
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
@@ -305,6 +299,222 @@ function ProfilePhotoRow({
           <Trash2 size={12} /> Remove
         </button>
       )}
+    </li>
+  );
+}
+
+/**
+ * Phone & Voicemail — Caller ID Number Pools card.
+ *
+ * Centralized UI for the two outbound pools (UK +44 / US +1) the DialerBar
+ * draws from when it auto-matches a Caller ID to the lead's country. Reps
+ * can toggle numbers active, promote a new primary per country, and add
+ * fresh numbers inline. State is held in `src/lib/callerIdPools.ts` and
+ * persisted in `localStorage` on this device.
+ */
+function CallerIdPoolsSection() {
+  const settings = useCallerIdSettings();
+  const ukNumbers = settings.numbers.filter((n) => n.country === "UK");
+  const usNumbers = settings.numbers.filter((n) => n.country === "US");
+  return (
+    <section
+      id="caller-id-pools"
+      className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Phone size={15} className="text-sky-300" />
+            <h2 className="font-semibold">Phone &amp; Voicemail · Caller ID Number Pools</h2>
+          </div>
+          <p className="mt-1 text-[12.5px] text-slate-400">
+            Automatically dials UK (+44) leads from a UK number and US (+1) leads from a US number. Reps can override per call in the DialerBar.
+          </p>
+        </div>
+        <label className="flex shrink-0 cursor-pointer select-none items-center gap-2 text-[12px] font-medium text-slate-200">
+          <input
+            type="checkbox"
+            className="sr-only"
+            checked={settings.autoMatch}
+            onChange={(e) => setAutoMatch(e.target.checked)}
+            aria-label="Auto-match Caller ID to lead country"
+          />
+          <span className="text-[11.5px] uppercase tracking-[0.08em] text-slate-400">Auto-match</span>
+          <span
+            aria-hidden
+            className={`relative inline-flex h-5 w-9 items-center rounded-full border transition ${
+              settings.autoMatch
+                ? "border-emerald-400/50 bg-emerald-500/40"
+                : "border-white/15 bg-white/10"
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition ${
+                settings.autoMatch ? "translate-x-4" : "translate-x-1"
+              }`}
+            />
+          </span>
+          <span className={`text-[11px] font-semibold tabular-nums ${settings.autoMatch ? "text-emerald-300" : "text-slate-500"}`}>
+            {settings.autoMatch ? "On" : "Off"}
+          </span>
+        </label>
+      </div>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <CallerIdPoolBlock country="UK" flag="🇬🇧" title="UK Pool · +44" numbers={ukNumbers} />
+        <CallerIdPoolBlock country="US" flag="🇺🇸" title="US Pool · +1" numbers={usNumbers} />
+      </div>
+    </section>
+  );
+}
+
+function CallerIdPoolBlock({
+  country,
+  flag,
+  title,
+  numbers,
+}: {
+  country: PhoneCountry;
+  flag: string;
+  title: string;
+  numbers: CallerIdNumber[];
+}) {
+  const [draftDisplay, setDraftDisplay] = useState("");
+  const [draftLabel, setDraftLabel] = useState("");
+  const [adding, setAdding] = useState(false);
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const d = draftDisplay.trim();
+    const l = draftLabel.trim();
+    if (!d) return;
+    addCallerIdNumber({ country, display: d, label: l });
+    setDraftDisplay("");
+    setDraftLabel("");
+    setAdding(false);
+  }
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-[13px] leading-none">{flag}</span>
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-300">{title}</h3>
+      </div>
+      <ul className="space-y-1.5">
+        {numbers.map((n) => (
+          <CallerIdPoolRow key={n.id} number={n} />
+        ))}
+        {numbers.length === 0 && (
+          <li className="rounded-lg border border-dashed border-white/10 bg-white/[0.02] px-2.5 py-2 text-[12px] text-slate-500">
+            No numbers in this pool.
+          </li>
+        )}
+      </ul>
+      {adding ? (
+        <form onSubmit={submit} className="mt-2 flex flex-wrap items-center gap-1.5">
+          <input
+            type="text"
+            value={draftDisplay}
+            onChange={(e) => setDraftDisplay(e.target.value)}
+            placeholder={country === "UK" ? "+44 20 ..." : "+1 (305) 555-..."}
+            autoFocus
+            className="w-[150px] rounded-md border border-white/15 bg-white/[0.04] px-2 py-1 text-[12px] text-white placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={draftLabel}
+            onChange={(e) => setDraftLabel(e.target.value)}
+            placeholder={country === "UK" ? "London, UK" : "Miami, FL"}
+            className="w-[130px] rounded-md border border-white/15 bg-white/[0.04] px-2 py-1 text-[12px] text-white placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1 rounded-full bg-sky-500/80 px-2.5 py-1 text-[11px] font-semibold text-sky-50 hover:bg-sky-500"
+          >
+            <Check size={11} /> Add
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdding(false);
+              setDraftDisplay("");
+              setDraftLabel("");
+            }}
+            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-white/25"
+          >
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="mt-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11.5px] font-medium text-slate-200 hover:border-white/25"
+        >
+          <Plus size={11} /> Add Number
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CallerIdPoolRow({ number }: { number: CallerIdNumber }) {
+  return (
+    <li
+      className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${
+        number.active
+          ? "border-white/10 bg-white/[0.04]"
+          : "border-white/[0.04] bg-white/[0.015] opacity-55"
+      }`}
+    >
+      <label className="relative inline-flex cursor-pointer items-center" title={number.active ? "Active" : "Inactive"}>
+        <input
+          type="checkbox"
+          className="sr-only"
+          checked={number.active}
+          onChange={() => toggleCallerIdActive(number.id)}
+          aria-label={`${number.active ? "Deactivate" : "Activate"} ${number.display}`}
+        />
+        <span
+          aria-hidden
+          className={`inline-flex h-4 w-7 items-center rounded-full border transition ${
+            number.active ? "border-emerald-400/50 bg-emerald-500/40" : "border-white/15 bg-white/10"
+          }`}
+        >
+          <span
+            className={`inline-block h-3 w-3 rounded-full bg-white transition ${
+              number.active ? "translate-x-3" : "translate-x-0.5"
+            }`}
+          />
+        </span>
+      </label>
+      <span className="flex-1 text-[12.5px] text-white">
+        <span className="tabular-nums">{number.display}</span>
+        {number.label && <span className="ml-2 text-[11px] text-slate-400">{number.label}</span>}
+        {number.primary && (
+          <span className="ml-1.5 inline-flex items-center gap-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-emerald-300">
+            <Star size={8} className="fill-emerald-300 text-emerald-300" />
+            Primary
+          </span>
+        )}
+      </span>
+      {!number.primary && number.active && (
+        <button
+          type="button"
+          onClick={() => setCallerIdPrimary(number.country, number.id)}
+          className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-slate-300 hover:border-emerald-400/40 hover:text-emerald-200"
+          title={`Make ${number.display} the primary ${number.country} number`}
+        >
+          Set primary
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => removeCallerIdNumber(number.id)}
+        className="text-slate-400 hover:text-rose-300"
+        title={`Remove ${number.display}`}
+        aria-label={`Remove ${number.display}`}
+      >
+        <Trash2 size={11} />
+      </button>
     </li>
   );
 }
