@@ -386,12 +386,16 @@ export function LeadPage() {
                   <Field label="Ad Name">
                     <EditableText value={lead.adName} placeholder="Add ad name" onSave={(adName) => updateLead(lead.id, { adName })} />
                   </Field>
-                  {/* Push 2 (17 Dec): the WhatsApp Group Created tick moved
-                      out of the Fields panel and into the Book Them In
-                      drawer, directly under the Phone Number field, so it
-                      sits where the setter actually makes the group during
-                      the hand-off. Removed per the 17 Dec walkthrough:
-                      Service Interested, Lost Reason, Setter, Closer. */}
+                  {/* Push 2 (17 Dec): WhatsApp Group Created is NOT rendered
+                      here — the only place that UI lives is inside the Book
+                      Them In drawer (BookPanel.tsx), directly under the
+                      Phone Number field. Do NOT re-add it to this Fields
+                      panel, to any detail drawer, or to the Power Dialer
+                      lead pane. The lead-page WhatsApp affordance in the
+                      header row is the quick-message wa.me icon only
+                      (WhatsAppLinkButton above). Also removed per the 17
+                      Dec walkthrough: Service Interested, Lost Reason,
+                      Setter, Closer. */}
                 </div>
               </Section>
             </div>

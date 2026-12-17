@@ -145,9 +145,13 @@ export interface Lead {
   nurtureClaimedBy?: string;
   /** ISO timestamp when the nurture 24-hr exclusive window ends. */
   nurtureClaimedUntil?: string;
-  /** Yes/No tick: has the setter opened a WhatsApp group with this lead? Raff
-   *  asked for this on the lead page so it feeds the closer handoff; James:
-   *  can later correlate to the tracker (the tracker is not touched here). */
+  /** Yes/No tick: has the setter opened a WhatsApp group with this lead? Push 2
+   *  (17 Dec) moved the UI for this flag OUT of the lead-page Fields panel
+   *  and into the Book Them In drawer, directly under the Phone Number field.
+   *  It MUST NOT be rendered anywhere else on any lead page, FIELDS card,
+   *  detail drawer or Power Dialer lead pane — only the Book Them In form
+   *  shows and toggles it. The field stays on the model only so the Book
+   *  Them In drawer can read/persist it across sessions. */
   whatsappGroupCreated?: boolean;
   /** When this lead came in as a referral from a signed client, the id of
    *  the referring lead. Drives the RGA Signed Clients · Referrals list.
