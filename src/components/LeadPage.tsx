@@ -35,6 +35,7 @@ import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
 import { DialerBar } from "./DialerBar";
 import { isInSession, startSession } from "../lib/powerDialerStore";
+import { callCadence } from "../lib/callCadence";
 import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
 
 export function LeadPage() {
@@ -171,23 +172,19 @@ export function LeadPage() {
           {/* Big primary Dial button — "more in your face", starts a
               single-lead dial session. Once it starts the DialerBar at the
               top of the page takes over and will block the setter from
-              leaving until Pickup or No Pickup is marked. */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isInSession(lead.id)) return;
-              startSession({
-                listTitle: "Single Dial",
-                listKey: `single:${listKey}`,
-                leadIds: [lead.id],
-              });
-            }}
-            disabled={isInSession(lead.id)}
-            title={isInSession(lead.id) ? "Dial in progress — see the bar at the top" : "Dial — mandatory Pickup or No Pickup"}
-            className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-[14px] font-semibold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Phone size={16} strokeWidth={2.5} /> Dial
-          </button>
+              leaving until Pickup or No Pickup is marked. Cadence rules
+              (17 Dec) grey the button out when the daily cap is hit or the
+              30-min second-dial gap hasn't elapsed. */}
+          <DialButton lead={lead} listKey={listKey} />
+          {(() => {
+            const cad = callCadence(lead.id, state.activities);
+            if (cad.allowed) return null;
+            return (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                <Clock size={11} /> {cad.reason}
+              </span>
+            );
+          })()}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -540,6 +537,39 @@ function AboutRow({ icon, children }: { icon: ReactNode; children: ReactNode }) 
       <span className="mt-0.5">{icon}</span>
       <div className="min-w-0 flex-1 text-slate-800">{children}</div>
     </div>
+  );
+}
+
+/** Big primary Dial button on the lead page. Reads call-cadence state so
+ *  the button is disabled (with the reason) when the daily cap is hit or
+ *  the 30-min second-dial gap hasn't elapsed. */
+function DialButton({ lead, listKey }: { lead: { id: string }; listKey: string }) {
+  const { state } = useCrm();
+  const inSession = isInSession(lead.id);
+  const cad = callCadence(lead.id, state.activities);
+  const blocked = inSession || !cad.allowed;
+  const title = inSession
+    ? "Dial in progress — see the bar at the top"
+    : !cad.allowed
+    ? `${cad.reason} — override from the dialer bar`
+    : "Dial — mandatory Pickup or No Pickup";
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (blocked) return;
+        startSession({
+          listTitle: "Single Dial",
+          listKey: `single:${listKey}`,
+          leadIds: [lead.id],
+        });
+      }}
+      disabled={blocked}
+      title={title}
+      className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-[14px] font-semibold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <Phone size={16} strokeWidth={2.5} /> Dial
+    </button>
   );
 }
 

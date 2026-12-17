@@ -33,6 +33,7 @@ import {
 } from "../lib/powerDialerStore";
 import { setCallActive } from "../lib/notificationSounds";
 import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
+import { callCadence } from "../lib/callCadence";
 import {
   DIALER_DISPOSITIONS,
   type DispositionConfig,
@@ -159,6 +160,16 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       const window_ = firstDial ? "30 min" : "24 hr";
       setPhase("skipped");
       setSkipReason(`Locked to ${lockedTo} · exclusive for ${window_}`);
+      if (!session.paused) window.setTimeout(advance, SKIP_MS);
+      return;
+    }
+    // Cadence rules Raff spelled out on 17 Dec: single dial first, 30-min
+    // gap before the second, 3-per-day cap. Honour them unless the setter
+    // explicitly overrides (Dial Anyway).
+    const cadence = callCadence(targetId, state.activities);
+    if (!cadence.allowed) {
+      setPhase("skipped");
+      setSkipReason(cadence.reason ?? "Cadence block");
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
       return;
     }
