@@ -634,17 +634,26 @@ function UrgentCountdown({ lead, state }: { lead: Lead; state: ReturnType<typeof
   const mins = Math.floor(remainingMs / 60_000);
   const secs = Math.floor((remainingMs % 60_000) / 1000);
   const label = `${mins}:${String(secs).padStart(2, "0")}`;
+  // iOS-style timer pill Raff asked for on 17 Dec: bigger numbers, dark glass
+  // pane, red pulse ring in the last 30s so the setter notices without looking.
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[12px] font-semibold tabular-nums ${
+      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[13px] font-bold tabular-nums ${
         danger
-          ? "border-red-500 bg-red-100 text-red-700 shadow-[0_0_8px_rgba(239,68,68,0.35)]"
-          : "border-amber-200 bg-amber-50 text-amber-700"
+          ? "urgent-pulse-ring border-red-400/70 bg-red-500/20 text-red-100"
+          : "border-amber-300/50 bg-amber-500/15 text-amber-100"
       }`}
       title={danger ? `${label} left — about to drop` : `${label} left of 3:00`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${danger ? "bg-red-500 animate-pulse" : "bg-amber-500"}`} />
-      {label}
+      <span
+        className={`h-2 w-2 rounded-full ${
+          danger ? "bg-red-400 animate-pulse" : "bg-amber-400"
+        }`}
+      />
+      <span className="leading-none">{label}</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider opacity-70">
+        {danger ? "Final" : "Left"}
+      </span>
     </span>
   );
 }

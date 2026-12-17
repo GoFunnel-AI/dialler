@@ -337,7 +337,7 @@ function Card({
 
   return (
     <article
-      className={`glass-pane pointer-events-auto rounded-2xl p-3 pl-3.5 text-[13px] text-white ${accent.ring} ${accent.edge}`}
+      className={`notification-in glass-pane pointer-events-auto rounded-2xl p-3 pl-3.5 text-[13px] text-white ${accent.ring} ${accent.edge}`}
       style={paneStyle}
     >
       <div className="flex items-start gap-3">
