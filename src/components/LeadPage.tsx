@@ -386,16 +386,12 @@ export function LeadPage() {
                   <Field label="Ad Name">
                     <EditableText value={lead.adName} placeholder="Add ad name" onSave={(adName) => updateLead(lead.id, { adName })} />
                   </Field>
-                  {/* Yes / No WhatsApp Group Created tick per Raff (17 Dec):
-                      part of the setter -> closer handoff signal. */}
-                  <Field label="WhatsApp Group Created">
-                    <WhatsAppGroupTick
-                      value={lead.whatsappGroupCreated ?? false}
-                      onSave={(whatsappGroupCreated) => updateLead(lead.id, { whatsappGroupCreated })}
-                    />
-                  </Field>
-                  {/* Removed per the 17 Dec walkthrough: Service Interested,
-                      Lost Reason, Setter, Closer. */}
+                  {/* Push 2 (17 Dec): the WhatsApp Group Created tick moved
+                      out of the Fields panel and into the Book Them In
+                      drawer, directly under the Phone Number field, so it
+                      sits where the setter actually makes the group during
+                      the hand-off. Removed per the 17 Dec walkthrough:
+                      Service Interested, Lost Reason, Setter, Closer. */}
                 </div>
               </Section>
             </div>
@@ -928,36 +924,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <div className="py-1.5 text-slate-500">{label}</div>
       <div className="min-w-0 py-1.5">{children}</div>
     </>
-  );
-}
-
-/** Tiny Yes / No tick for lead-page booleans (currently just the WhatsApp
- *  group handoff flag). Shows a green check when on, a grey dot when off. */
-function WhatsAppGroupTick({ value, onSave }: { value: boolean; onSave: (next: boolean) => void }) {
-  return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={value}
-        onClick={() => onSave(!value)}
-        className={`relative inline-flex h-5 w-9 items-center rounded-full border transition ${
-          value
-            ? "border-emerald-400/60 bg-emerald-500/30"
-            : "border-white/15 bg-white/[0.06]"
-        }`}
-        title={value ? "Yes — WhatsApp group created" : "No — no WhatsApp group yet"}
-      >
-        <span
-          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
-            value ? "translate-x-5" : "translate-x-1"
-          }`}
-        />
-      </button>
-      <span className={`text-[12px] font-medium ${value ? "text-emerald-300" : "text-slate-400"}`}>
-        {value ? "Yes" : "No"}
-      </span>
-    </div>
   );
 }
 
