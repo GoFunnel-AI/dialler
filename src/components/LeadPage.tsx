@@ -5,6 +5,7 @@ import {
   AlignLeft,
   BookmarkPlus,
   CalendarPlus,
+  Check,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -50,13 +51,33 @@ import {
   useNavigationLock,
 } from "../lib/navigationLock";
 import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
+import {
+  PRE_CALL_DISPOSITIONS,
+  POST_CALL_DISPOSITIONS,
+  findAnyDisposition,
+  findPostCallDisposition,
+  findPreCallDisposition,
+  postCallDotClass,
+  preCallDotClass,
+} from "../lib/dispositions";
+import { primaryOpp } from "../lib/views";
 
 export function LeadPage() {
   const { leadId = "" } = useParams();
   const [params] = useSearchParams();
   const navigate = useLockAwareNavigate();
   const listKey = params.get("list") || "leads";
-  const { state, setStatus, updateLead, completeTask, addFile, flash, markNurture } = useCrm();
+  const {
+    state,
+    setStatus,
+    updateLead,
+    completeTask,
+    addFile,
+    flash,
+    markNurture,
+    applyPreCallDisposition,
+    applyPostCallDisposition,
+  } = useCrm();
   // Prior Calls & Meetings and the Activity Feed each collapse independently
   // per Raff's 17 Dec request — "Close-style" controls at the top of each
   // block. Default both expanded, like Close CRM does.
@@ -175,34 +196,112 @@ export function LeadPage() {
               <ChevronDown size={13} strokeWidth={2.5} className="opacity-80" aria-hidden />
             </button>
           </Menu>
-          {/* Post-Call Disposition — directly to the left of the Dial /
-              Pickup controls, per the 17 Dec walkthrough. Was "Activity"; the
-              menu still logs post-call outcomes (meeting, note, email, SMS,
-              call, task) but the label now frames it as a disposition. */}
-          <Menu
-            open={activityOpen}
-            onClose={() => setActivityOpen(false)}
-            menu={
-              <>
-                <MenuItem onClick={() => openComposer("call")}>Log a call</MenuItem>
-                <MenuItem onClick={() => openComposer("sms")}>Log an SMS</MenuItem>
-                <MenuItem onClick={() => openComposer("email")}>Log an email</MenuItem>
-                <MenuItem onClick={() => openComposer("meeting")}>Log a meeting</MenuItem>
-                <MenuItem onClick={() => openComposer("note")}>Log a note</MenuItem>
-                <MenuItem onClick={() => openComposer("task")}>Add a task</MenuItem>
-              </>
-            }
-          >
-            <button
-              type="button"
-              className={actionBtn}
-              onClick={() => setActivityOpen((v) => !v)}
-              title="Post-Call Disposition"
-              aria-label="Post-Call Disposition"
-            >
-              <ClipboardList size={14} /> Disposition <ChevronDown size={14} />
-            </button>
-          </Menu>
+          {/*
+            Disposition dropdown — Push 7 (17 Dec): the menu is now a
+            centralized Pre-Call + Post-Call picker backed by
+            `src/lib/dispositions.ts`. Picking a Pre-Call entry tags the
+            lead; picking a Post-Call entry tags the primary opportunity if
+            one exists, otherwise the lead. Dot colours match Close's
+            Custom Activities screenshot (blue/amber/rose/yellow for
+            Pre-Call, emerald/orange for Post-Call).
+          */}
+          {(() => {
+            const activeOpp = primaryOpp(lead.id, state.opportunities);
+            const currentPre = findPreCallDisposition(lead.preCallDisposition);
+            const currentPost = findPostCallDisposition(
+              activeOpp?.postCallDisposition ?? lead.postCallDisposition,
+            );
+            return (
+              <Menu
+                open={activityOpen}
+                onClose={() => setActivityOpen(false)}
+                menu={
+                  <div className="w-72 py-1">
+                    <DispositionMenuHeader label="Pre-Call Dispositions" />
+                    {PRE_CALL_DISPOSITIONS.map((disp) => (
+                      <DispositionMenuItem
+                        key={disp.id}
+                        label={disp.label}
+                        dotClass={preCallDotClass(disp.tone)}
+                        active={currentPre?.id === disp.id}
+                        onClick={() => {
+                          applyPreCallDisposition(lead.id, disp.id);
+                          setActivityOpen(false);
+                        }}
+                      />
+                    ))}
+                    <div className="my-1 border-t border-white/10" />
+                    <DispositionMenuHeader label="Post-Call Dispositions" />
+                    {POST_CALL_DISPOSITIONS.map((disp) => (
+                      <DispositionMenuItem
+                        key={disp.id}
+                        label={disp.label}
+                        dotClass={postCallDotClass(disp.tone)}
+                        active={currentPost?.id === disp.id}
+                        onClick={() => {
+                          applyPostCallDisposition(
+                            { leadId: lead.id, oppId: activeOpp?.id ?? null },
+                            disp.id,
+                          );
+                          setActivityOpen(false);
+                        }}
+                      />
+                    ))}
+                    {(currentPre || currentPost) && (
+                      <>
+                        <div className="my-1 border-t border-white/10" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (currentPre) applyPreCallDisposition(lead.id, null);
+                            if (currentPost) {
+                              applyPostCallDisposition(
+                                { leadId: lead.id, oppId: activeOpp?.id ?? null },
+                                null,
+                              );
+                            }
+                            setActivityOpen(false);
+                          }}
+                          className="block w-full px-3 py-1.5 text-left text-[12px] text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                        >
+                          Clear disposition
+                        </button>
+                      </>
+                    )}
+                  </div>
+                }
+              >
+                <button
+                  type="button"
+                  className={actionBtn}
+                  onClick={() => setActivityOpen((v) => !v)}
+                  title="Pre-Call / Post-Call Disposition"
+                  aria-label="Disposition"
+                >
+                  <ClipboardList size={14} />
+                  {currentPre || currentPost ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          currentPre
+                            ? preCallDotClass(currentPre.tone)
+                            : currentPost
+                              ? postCallDotClass(currentPost.tone)
+                              : "bg-slate-400"
+                        }`}
+                      />
+                      <span className="max-w-[200px] truncate text-[12px]">
+                        {(currentPre ?? currentPost)?.label}
+                      </span>
+                    </span>
+                  ) : (
+                    <span>Disposition</span>
+                  )}
+                  <ChevronDown size={14} />
+                </button>
+              </Menu>
+            );
+          })()}
           {/* Big primary Dial control — "more in your face". When the setter
               clicks Dial it transforms IN PLACE into side-by-side Pickup /
               No Pickup buttons until they log one, and navigation is locked
@@ -422,6 +521,9 @@ export function LeadPage() {
         </section>
       </div>
       {composer && <Composer lead={lead} mode={composer} noteOppId={noteOppId} onClose={() => setComposer(null)} />}
+      {/* Helper components for the Disposition menu live below the main
+          export. Keep them in-file so the colour-dot styling stays close
+          to the picker that uses them. */}
       {showBook && <BookPanel lead={lead} contact={contacts[0]} onClose={() => setShowBook(false)} />}
       {showReferral && (
         <AddReferralModal
@@ -993,6 +1095,8 @@ function buildSummary(lead: NonNullable<ReturnType<typeof useCrm>["state"]["lead
   const connects = calls.filter((activity) => activity.outcome === "answered");
   const last = [...acts].sort((a, b) => +new Date(b.at) - +new Date(a.at)).find((activity) => new Date(activity.at).getTime() <= Date.now());
   const opp = opps[0];
+  const dispositionId = lead.preCallDisposition ?? opp?.postCallDisposition ?? lead.postCallDisposition;
+  const dispLabel = findAnyDisposition(dispositionId)?.label;
   return [
     `${lead.name} is ${lead.status}.`,
     `${lead.source} lead${lead.serviceInterested ? `, interested in ${lead.serviceInterested}` : ""}.`,
@@ -1000,8 +1104,48 @@ function buildSummary(lead: NonNullable<ReturnType<typeof useCrm>["state"]["lead
     `Setter ${lead.setter}, closer ${lead.closer}, owner ${lead.owner}.`,
     `${calls.length} calls (${connects.length} answered), ${acts.filter((a) => a.kind === "email").length} emails, ${acts.filter((a) => a.kind === "sms").length} SMS.`,
     last ? `Last activity: ${last.kind} ${formatRowWhen(last.at)} by ${last.user === lead.name ? firstName(lead.name) : last.user}.` : "",
+    dispLabel ? `Latest disposition: ${dispLabel}.` : "",
     lead.description,
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/* Header row inside the Disposition menu — reads as "Pre-Call Dispositions"
+   / "Post-Call Dispositions" in small-caps slate on the dark glass menu. */
+function DispositionMenuHeader({ label }: { label: string }) {
+  return (
+    <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+      {label}
+    </div>
+  );
+}
+
+/* One row inside the Disposition menu. `dotClass` is the pre-built tailwind
+   class for the coloured leading dot (see preCallDotClass / postCallDotClass
+   in `src/lib/dispositions.ts`). */
+function DispositionMenuItem({
+  label,
+  dotClass,
+  active,
+  onClick,
+}: {
+  label: string;
+  dotClass: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] ${
+        active ? "bg-sky-500/15 text-sky-100" : "text-slate-200 hover:bg-white/5"
+      }`}
+    >
+      <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
+      <span className="flex-1 truncate">{label}</span>
+      {active && <Check size={12} className="text-sky-300" />}
+    </button>
+  );
 }

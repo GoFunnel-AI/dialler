@@ -10,8 +10,6 @@
  * the tab ends the session, same as the previous Power Dialer page.
  */
 
-import type { Disposition as DispositionId, DispositionConfig } from "./dialerDispositions";
-
 export type Phase =
   | "ringing"
   | "connected"
@@ -30,7 +28,6 @@ export interface ActiveSession {
   phase: Phase;
   paused: boolean;
   pickupMarked: boolean;
-  note: string;
   dials: number;
   pickups: number;
   sets: number;
@@ -85,7 +82,6 @@ export function startSession(seed: {
     phase: "ringing",
     paused: false,
     pickupMarked: false,
-    note: "",
     dials: 0,
     pickups: 0,
     sets: 0,
@@ -119,7 +115,6 @@ export function setIndex(idx: number) {
     phase: "ringing",
     paused: active.paused,
     pickupMarked: false,
-    note: "",
     skipReason: null,
     autoSmsNotice: null,
     callStartMs: Date.now(),
@@ -149,10 +144,6 @@ export function setPhase(phase: Phase, extra?: Partial<ActiveSession>) {
 
 export function setPaused(paused: boolean) {
   patch({ paused });
-}
-
-export function setNote(note: string) {
-  patch({ note });
 }
 
 export function setSkipReason(reason: string | null) {
@@ -186,12 +177,18 @@ export function markDialLocal(opts: { isSet?: boolean } = {}) {
   });
 }
 
-export function applyDisposition(disp: DispositionConfig) {
+/**
+ * Called when the setter picks a Pre-Call Disposition (or clicks Next Lead)
+ * after a Picked Up call. Moves the session into the 3-second countdown so
+ * the next lead comes up automatically. `isSet` bumps the session's `sets`
+ * counter when the disposition is one of the three Pre-Call booking tags
+ * (Direct Booking / Outbound Booked). Pickup counters are handled when
+ * Pickup itself is clicked (see `markPickupLocal`).
+ */
+export function completeWrap(opts: { isSet?: boolean } = {}) {
   if (!active) return;
   patch({
-    dials: active.dials + 1,
-    pickups: active.pickups + (active.pickupMarked ? 0 : disp.isPickup ? 1 : 0),
-    sets: active.sets + (disp.isSet ? 1 : 0),
+    sets: active.sets + (opts.isSet ? 1 : 0),
     phase: "countdown",
     countdownSec: 3,
   });
@@ -201,5 +198,3 @@ export function applyDisposition(disp: DispositionConfig) {
 export function isInSession(leadId: string): boolean {
   return Boolean(active && active.leadIds.includes(leadId));
 }
-
-export type { DispositionId };

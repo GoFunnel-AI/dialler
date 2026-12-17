@@ -157,6 +157,18 @@ export interface Lead {
    *  the referring lead. Drives the RGA Signed Clients · Referrals list.
    *  See the Add Referral flow Raff described on 17 Dec. */
   referrerLeadId?: string;
+  /** Latest Pre-Call Disposition id the setter tagged on this lead (see
+   *  `src/lib/dispositions.ts` for the canonical list). Surfaces as a pill
+   *  on the lead page and feeds the Lead Page Disposition dropdown's
+   *  highlighted entry. */
+  preCallDisposition?: string;
+  /** ISO timestamp of the latest Pre-Call Disposition tag. */
+  preCallDispositionAt?: string;
+  /** Latest Post-Call Disposition id for leads with no booked opportunity
+   *  (closed/historical). Normally this lives on the Opportunity record. */
+  postCallDisposition?: string;
+  /** ISO timestamp of the latest Post-Call Disposition tag at the lead level. */
+  postCallDispositionAt?: string;
 }
 
 export interface Contact {
@@ -184,6 +196,12 @@ export interface Opportunity {
   bookedVia?: "setter" | "direct" | "calendly" | "outbound" | "dmSetter";
   /** Rich confirmation status (replaces just-a-boolean): Confirmed, Unconfirmed, WhatsApp, Reschedule Requested. */
   confirmationStatus?: SetConfirmationStatus;
+  /** Latest Post-Call Disposition id the closer tagged on this booked
+   *  call (see `src/lib/dispositions.ts`). Drives the Sets table's
+   *  Post-Call Disposition column + the lead-page pill. */
+  postCallDisposition?: string;
+  /** ISO timestamp of the latest Post-Call Disposition tag. */
+  postCallDispositionAt?: string;
 }
 
 export interface Task {

@@ -17,6 +17,10 @@ import type {
 } from "../types";
 import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
 import { firstName } from "../lib/format";
+import {
+  findPostCallDisposition,
+  findPreCallDisposition,
+} from "../lib/dispositions";
 
 export const COOLDOWN_SECONDS = 300;
 // A setter is signed out after 10 minutes with no user input anywhere in the
@@ -83,6 +87,21 @@ interface CrmApi {
   confirmSet: (oppId: string, status?: SetConfirmationStatus) => void;
   /** Sends the first-dial auto SMS + starts the 30-min first-dial lock. */
   sendFirstDialSms: (leadId: string) => void;
+  /**
+   * Tag a lead with a Pre-Call Disposition (setter-side). Updates the lead,
+   * logs a "status" activity, and applies side-effects: Nurture flips the
+   * 24-hr nurture lock, DNC toggles `lead.dnc`. Pass `id: null` to clear.
+   */
+  applyPreCallDisposition: (leadId: string, dispositionId: string | null) => void;
+  /**
+   * Tag a booked opportunity with a Post-Call Disposition (closer-side).
+   * Falls back to a lead-level tag when no opportunity id is provided.
+   * Pass `id: null` to clear.
+   */
+  applyPostCallDisposition: (
+    args: { leadId: string; oppId?: string | null },
+    dispositionId: string | null,
+  ) => void;
   /** True if the current user may dial this lead (not locked by another setter's exclusive). */
   canClaimNow: (leadId: string) => boolean;
   /** Patch app settings (e.g. edit the first-dial SMS template). */
@@ -624,6 +643,98 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     };
   }, [state.session.signedInAs, touchDial]);
 
+  const applyPreCallDisposition = useCallback<CrmApi["applyPreCallDisposition"]>(
+    (leadId, dispositionId) => {
+      const current = stateRef.current;
+      const lead = current.leads.find((l) => l.id === leadId);
+      if (!lead) return;
+      const me = current.session.signedInAs ?? CURRENT_USER;
+      const nowIso = new Date().toISOString();
+      if (!dispositionId) {
+        updateLead(leadId, {
+          preCallDisposition: undefined,
+          preCallDispositionAt: undefined,
+        });
+        flash("Pre-call disposition cleared");
+        return;
+      }
+      const disp = findPreCallDisposition(dispositionId);
+      if (!disp) return;
+      const patch: Partial<Lead> = {
+        preCallDisposition: dispositionId,
+        preCallDispositionAt: nowIso,
+      };
+      if (disp.isDnc) patch.dnc = true;
+      updateLead(leadId, patch);
+      if (disp.isNurture) {
+        // markNurture logs its own status note + applies the 24-hr lock.
+        markNurture(leadId);
+      }
+      const contact = current.contacts.find((c) => c.leadId === leadId);
+      addActivity({
+        leadId,
+        contactId: contact?.id ?? "",
+        kind: "status",
+        at: nowIso,
+        user: me,
+        body: `Pre-call disposition: ${disp.label}`,
+      });
+      if (disp.isSet) logSummitSet(me, lead.name);
+      // Don't double-flash when markNurture already toasted.
+      if (!disp.isNurture) flash(`Marked as ${disp.label}`);
+    },
+    [addActivity, flash, logSummitSet, markNurture, updateLead],
+  );
+
+  const applyPostCallDisposition = useCallback<CrmApi["applyPostCallDisposition"]>(
+    ({ leadId, oppId }, dispositionId) => {
+      const current = stateRef.current;
+      const lead = current.leads.find((l) => l.id === leadId);
+      if (!lead) return;
+      const me = current.session.signedInAs ?? CURRENT_USER;
+      const nowIso = new Date().toISOString();
+      if (!dispositionId) {
+        if (oppId) {
+          updateOpportunity(oppId, {
+            postCallDisposition: undefined,
+            postCallDispositionAt: undefined,
+          });
+        } else {
+          updateLead(leadId, {
+            postCallDisposition: undefined,
+            postCallDispositionAt: undefined,
+          });
+        }
+        flash("Post-call disposition cleared");
+        return;
+      }
+      const disp = findPostCallDisposition(dispositionId);
+      if (!disp) return;
+      if (oppId) {
+        updateOpportunity(oppId, {
+          postCallDisposition: dispositionId,
+          postCallDispositionAt: nowIso,
+        });
+      } else {
+        updateLead(leadId, {
+          postCallDisposition: dispositionId,
+          postCallDispositionAt: nowIso,
+        });
+      }
+      const contact = current.contacts.find((c) => c.leadId === leadId);
+      addActivity({
+        leadId,
+        contactId: contact?.id ?? "",
+        kind: "status",
+        at: nowIso,
+        user: me,
+        body: `Post-call disposition: ${disp.label}`,
+      });
+      flash(`Marked as ${disp.label}`);
+    },
+    [addActivity, flash, updateLead, updateOpportunity],
+  );
+
   const clearReauth = useCallback(() => setNeedsReauth(false), []);
 
   const addReferral = useCallback<CrmApi["addReferral"]>(
@@ -729,6 +840,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       canClaimNow,
       updateSettings,
       addReferral,
+      applyPreCallDisposition,
+      applyPostCallDisposition,
       settings: state.settings ?? { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE },
     }),
     [
@@ -766,6 +879,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       canClaimNow,
       updateSettings,
       addReferral,
+      applyPreCallDisposition,
+      applyPostCallDisposition,
     ],
   );
 

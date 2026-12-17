@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
@@ -19,14 +19,13 @@ import { useActiveSession } from "../hooks/useActiveSession";
 import {
   addOverride,
   advance,
-  applyDisposition,
   back,
+  completeWrap,
   endSession,
   isInSession,
   markPickupLocal,
   setAutoSmsNotice,
   setCountdownSec,
-  setNote,
   setPaused,
   setPhase,
   setSkipReason,
@@ -36,11 +35,11 @@ import { setCallActive } from "../lib/notificationSounds";
 import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
 import { callCadence } from "../lib/callCadence";
 import {
-  DIALER_DISPOSITIONS,
-  type DispositionConfig,
-} from "../lib/dialerDispositions";
+  PRE_CALL_DISPOSITIONS,
+  preCallPillClass,
+  type PreCallDisposition,
+} from "../lib/dispositions";
 import { useVoicemailDrop } from "../lib/voicemailDrops";
-import { Link } from "react-router-dom";
 
 const COUNTDOWN_MS = 3000;
 const SKIP_MS = 1500;
@@ -62,14 +61,12 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
   const {
     state,
     logDial,
-    logSummitSet,
     touchDial,
     setOnCall,
     markPickup,
-    markNurture,
     sendFirstDialSms,
-    updateLead,
     canClaimNow,
+    applyPreCallDisposition,
   } = useCrm();
 
   const me = state.session.signedInAs ?? "Raff Talbot";
@@ -212,18 +209,32 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
   }, [session?.phase, session?.paused, session?.id]);
 
   // Keyboard shortcuts while a session is live and the viewer is on its lead.
+  // Raff (17 Dec Push 7 walkthrough): "1" jumps to the next lead when the
+  // nav lock is clear, "2" through "9" + "0" fire the matching Pre-Call
+  // Disposition after Pickup (wrap phase), space pauses, arrows navigate,
+  // escape ends.
   useEffect(() => {
     if (!isCurrent || !session) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target;
       if (target instanceof HTMLElement && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
+      // Pre-Call Disposition hotkeys (only after Pickup, when nav is unlocked).
       if (session.phase === "wrap") {
-        const disp = DIALER_DISPOSITIONS.find((d) => d.shortcut === event.key);
+        const disp = PRE_CALL_DISPOSITIONS.find((d) => d.shortcut === event.key);
         if (disp) {
           event.preventDefault();
-          onDisposition(disp);
+          onPreCallDisposition(disp);
           return;
         }
+      }
+      // "1" = Next Lead. Only when nav isn't locked to this lead — the
+      // ringing phase holds the lock until Pickup / No Pickup / Voicemail
+      // Drop is logged.
+      if (event.key === "1") {
+        if (session.phase === "ringing" || session.phase === "connected") return;
+        event.preventDefault();
+        advance();
+        return;
       }
       if (event.key === " ") {
         event.preventDefault();
@@ -276,25 +287,13 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     touchDial();
   }
 
-  function onDisposition(disp: DispositionConfig) {
+  function onPreCallDisposition(disp: PreCallDisposition) {
     if (!lead || !session) return;
-    const result = logDial({
-      leadId: lead.id,
-      outcome: session.pickupMarked ? "answered" : disp.outcome,
-      durationSec: session.pickupMarked ? 0 : disp.isPickup ? 45 + Math.floor(Math.random() * 60) : 0,
-      mode: "outbound",
-    });
-    if (!result.ok) return;
-    if (disp.isSet) logSummitSet(me, lead.name);
-    if (disp.id === "dnc") updateLead(lead.id, { dnc: true });
-    applyDisposition(disp);
-    touchDial();
-  }
-
-  function onNurture() {
-    if (!lead) return;
-    markNurture(lead.id);
-    setPhase("countdown");
+    // The Picked Up call activity is already on the feed (markPickup logged
+    // it when the setter pressed Pickup). Here we just tag the lead with
+    // the disposition + advance.
+    applyPreCallDisposition(lead.id, disp.id);
+    completeWrap({ isSet: !!disp.isSet });
     touchDial();
   }
 
@@ -366,7 +365,12 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       {/* Row 1: left meta + centre state + right controls */}
       <div className="flex items-center gap-3">
         <SessionChip title={session.listTitle} position={`${session.index + 1} of ${total}`} />
-        <StateChip tone={stateTone} label={stateText} timer={fmtDuration(callSeconds)} phase={session.phase} />
+        {/* 17 Dec Push 7: hide the state pill entirely during the wrap phase
+            (post-Pickup disposition selection) — the Pre-Call Disposition
+            buttons in row 2 already communicate what the setter needs to do. */}
+        {session.phase !== "wrap" && (
+          <StateChip tone={stateTone} label={stateText} timer={fmtDuration(callSeconds)} phase={session.phase} />
+        )}
         {lead.firstDialUntil && Date.now() < +new Date(lead.firstDialUntil) && (
           <LockChip label={`${lead.firstDialBy ?? "Setter"} · ${fmtCountdown(+new Date(lead.firstDialUntil) - Date.now())} left`} tone="amber" />
         )}
@@ -410,16 +414,12 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
           <RingingRow
             onPickedUp={onPickedUp}
             onNoPickup={() => onNoAnswer("attempted")}
-            onNurture={onNurture}
             onVoicemailDrop={onVoicemailDropClick}
           />
         ) : session.phase === "wrap" ? (
           <WrapRow
-            note={session.note}
-            onNote={setNote}
-            onPick={onDisposition}
-            pickupMarked={session.pickupMarked}
-            onNurture={onNurture}
+            onNextLead={advance}
+            onPick={onPreCallDisposition}
           />
         ) : session.phase === "countdown" ? (
           <CountdownRow seconds={session.countdownSec} onAdvanceNow={advance} paused={session.paused} />
@@ -555,17 +555,18 @@ function SessionButton({
 function RingingRow({
   onPickedUp,
   onNoPickup,
-  onNurture,
   onVoicemailDrop,
 }: {
   onPickedUp: () => void;
   onNoPickup: () => void;
-  onNurture: () => void;
   onVoicemailDrop: () => void;
 }) {
-  // 17 Dec push: the stand-alone Voicemail button was replaced with a proper
-  // Voicemail Drop button (plays the rep's saved script into the call), and
-  // the old `No Pickup`-only vertical divider is gone.
+  // 17 Dec Push 7: during the ringing / pre-answer phase we expose ONLY the
+  // three live-call actions. Disposition buttons (including Nurture /
+  // Callback / WhatsApp and Bad Fit) are hidden until the setter marks
+  // Pickup — they're the Pre-Call Disposition set that appears in WrapRow.
+  // "1 Next Lead" isn't shown here either because navigation is locked
+  // until Pickup / No Pickup / Voicemail Drop is logged.
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
@@ -573,7 +574,7 @@ function RingingRow({
         onClick={onPickedUp}
         className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/80 px-3.5 py-1.5 text-[12px] font-semibold text-emerald-50 shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:bg-emerald-500"
       >
-        <Phone size={13} /> Picked Up
+        <Phone size={13} /> Pickup
       </button>
       <button
         type="button"
@@ -589,13 +590,6 @@ function RingingRow({
         title="Drop your saved voicemail script into the call"
       >
         <Voicemail size={13} /> Voicemail Drop
-      </button>
-      <button
-        type="button"
-        onClick={onNurture}
-        className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-[12px] font-medium text-amber-100 hover:bg-amber-500/20"
-      >
-        Nurture / Callback / WhatsApp
       </button>
       <span className="ml-auto text-[11px] font-medium text-amber-200">Mark Pickup Or No Pickup</span>
     </div>
@@ -684,67 +678,55 @@ function VoicemailDropPrompt({
   );
 }
 
+/**
+ * WrapRow — shown after the setter marks Pickup. Lets them tag one of the
+ * nine centralized Pre-Call Dispositions (keyboard 2–9, 0) or jump to the
+ * next lead with "1 Next Lead". The old Quick note input + legacy
+ * disposition buttons were removed on 17 Dec Push 7; Nurture / Callback /
+ * WhatsApp is now the first Pre-Call Disposition (shortcut 2), not a
+ * separate sibling control.
+ */
 function WrapRow({
-  note,
-  onNote,
+  onNextLead,
   onPick,
-  pickupMarked,
-  onNurture,
 }: {
-  note: string;
-  onNote: (v: string) => void;
-  onPick: (disp: DispositionConfig) => void;
-  pickupMarked: boolean;
-  onNurture: () => void;
+  onNextLead: () => void;
+  onPick: (disp: PreCallDisposition) => void;
 }) {
-  // After an explicit Picked Up, filter to pickup-outcome dispositions
-  // so the setter can't mark "No Answer" on a picked-up call.
-  const options = pickupMarked ? DIALER_DISPOSITIONS.filter((d) => d.isPickup) : DIALER_DISPOSITIONS;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <input
-        type="text"
-        value={note}
-        onChange={(e) => onNote(e.target.value)}
-        placeholder="Quick note…"
-        className="w-[260px] rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[12px] text-white placeholder:text-slate-500 focus:border-sky-400/60 focus:outline-none"
-      />
-      {options.map((disp) => (
+      <button
+        type="button"
+        onClick={onNextLead}
+        className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-[12px] font-semibold text-sky-100 hover:bg-sky-500/25"
+        title="Advance to the next lead (1)"
+      >
+        <span className="rounded-md bg-sky-400/25 px-1.5 py-[1px] text-[10px] font-bold tabular-nums text-sky-50">1</span>
+        Next Lead
+      </button>
+      <span className="mx-1 h-5 w-px bg-white/10" />
+      {PRE_CALL_DISPOSITIONS.map((disp) => (
         <button
           key={disp.id}
           type="button"
           onClick={() => onPick(disp)}
-          className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11.5px] font-medium ${dispositionButtonTone(disp.tone)}`}
-          title={`${disp.label} (${disp.shortcut})`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-medium ${preCallPillClass(disp.tone)}`}
+          title={disp.shortcut ? `${disp.label} (${disp.shortcut})` : disp.label}
         >
-          <span className="text-[9px] opacity-70">{disp.shortcut}</span>
+          {disp.shortcut && (
+            <span className="rounded-md bg-white/10 px-1.5 py-[1px] text-[10px] font-bold tabular-nums text-white/90">
+              {disp.shortcut}
+            </span>
+          )}
           {disp.label}
         </button>
       ))}
-      <span className="mx-1 h-5 w-px bg-white/10" />
-      <button
-        type="button"
-        onClick={onNurture}
-        className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-[11.5px] font-medium text-amber-100 hover:bg-amber-500/20"
-      >
-        Nurture / Callback / WhatsApp
-      </button>
     </div>
   );
 }
 
-function dispositionButtonTone(tone: DispositionConfig["tone"]): string {
-  switch (tone) {
-    case "good":
-      return "border-emerald-400/40 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25";
-    case "warn":
-      return "border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20";
-    case "bad":
-      return "border-rose-400/40 bg-rose-500/10 text-rose-100 hover:bg-rose-500/20";
-    default:
-      return "border-white/15 bg-white/[0.04] text-slate-100 hover:border-white/25";
-  }
-}
+// (Legacy `dispositionButtonTone` removed — WrapRow uses `preCallPillClass`
+// from `src/lib/dispositions.ts` as the single source of truth.)
 
 function CountdownRow({ seconds, onAdvanceNow, paused }: { seconds: number; onAdvanceNow: () => void; paused: boolean }) {
   return (
@@ -814,7 +796,9 @@ function phaseLabel(session: ActiveSession, inWindow: boolean, localTime: string
   const { phase, paused } = session;
   if (phase === "ringing") return paused ? "Paused" : "Ringing";
   if (phase === "connected") return "Connected";
-  if (phase === "wrap") return "Wrap-up";
+  // The wrap pill itself is hidden during the post-Pickup disposition phase
+  // (see row 1), so this label is a defensive fallback only.
+  if (phase === "wrap") return "Picked Up";
   if (phase === "countdown") return "Advancing";
   if (phase === "skipped") return session.skipReason ?? "Skipping";
   if (phase === "cooldown") return session.skipReason ?? "Cooldown";

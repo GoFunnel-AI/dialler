@@ -19,7 +19,12 @@ import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { CURRENT_USER } from "../data/seed";
 import { startSession } from "../lib/powerDialerStore";
-import { DEFAULT_DISPOSITION, DISPOSITIONS, type Disposition } from "../lib/dispositions";
+import {
+  dispositionLabel,
+  findPostCallDisposition,
+  POST_CALL_DISPOSITIONS,
+  postCallSelectTextClass,
+} from "../lib/dispositions";
 import { bookingPillTone, bookingType, sourceLabel } from "../lib/labels";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
@@ -38,7 +43,7 @@ function kindLabel(activity: Activity): string {
 export function LeadList({ listKey }: { listKey?: string }) {
   const { viewId } = useParams();
   const navigate = useLockAwareNavigate();
-  const { state, flash, confirmSet } = useCrm();
+  const { state, flash, confirmSet, applyPostCallDisposition } = useCrm();
   const me = state.session.signedInAs ?? CURRENT_USER;
   const view = viewId ? findView(viewId) : undefined;
   const key = listKey ?? (viewId ? `view:${viewId}` : "leads");
@@ -65,10 +70,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }, [isTzRelevant]);
   const hideOwner =
     viewId === "urgent-dials-3m" || viewId === "speed-to-lead-all" || viewId === "opt-in-leads";
-
-  // Per-row disposition for Today's Sets. Ephemeral in this build — swap to
-  // persisted state when the real disposition model lands.
-  const [dispositions, setDispositions] = useState<Record<string, Disposition>>({});
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [phoneMenu, setPhoneMenu] = useState(false);
@@ -354,9 +355,11 @@ export function LeadList({ listKey }: { listKey?: string }) {
                           : todaysSetOpp(lead.id, state.opportunities)) ??
                         primaryOpp(lead.id, state.opportunities)
                       }
-                      disposition={dispositions[lead.id] ?? DEFAULT_DISPOSITION}
-                      onDispositionChange={(value) =>
-                        setDispositions((prev) => ({ ...prev, [lead.id]: value }))
+                      onDispositionChange={(oppId, id) =>
+                        applyPostCallDisposition(
+                          { leadId: lead.id, oppId },
+                          id || null,
+                        )
                       }
                       onCall={() => startSingleLeadDialer(lead.id)}
                       onConfirm={confirmSet}
@@ -769,7 +772,6 @@ function resourceOptInTone(lead: Lead): "sky" | "emerald" | "violet" {
 function TodaysSetsRow({
   lead,
   opp,
-  disposition,
   onDispositionChange,
   onCall,
   onConfirm,
@@ -777,8 +779,7 @@ function TodaysSetsRow({
 }: {
   lead: Lead;
   opp: ReturnType<typeof primaryOpp>;
-  disposition: Disposition;
-  onDispositionChange: (value: Disposition) => void;
+  onDispositionChange: (oppId: string, dispositionId: string) => void;
   onCall: () => void;
   onConfirm: (oppId: string, status?: SetConfirmationStatus) => void;
   allowEditConfirmation: boolean;
@@ -786,6 +787,8 @@ function TodaysSetsRow({
   const status: SetConfirmationStatus = opp?.confirmationStatus ?? (opp?.confirmed === false ? "Unconfirmed" : "Confirmed");
   const confirmed = status === "Confirmed";
   const confirmationTone = confirmationPillTone(status);
+  const dispositionId = opp?.postCallDisposition ?? "";
+  const dispositionTone = findPostCallDisposition(dispositionId)?.tone;
   return (
     <>
       <td className="px-4 py-2.5 font-medium text-slate-900">
@@ -850,22 +853,28 @@ function TodaysSetsRow({
         )}
       </td>
       <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-        <select
-          value={disposition}
-          onChange={(e) => onDispositionChange(e.target.value as Disposition)}
-          aria-label={`Post-Call Disposition for ${lead.name}`}
-          className={`cursor-pointer rounded-md border px-2 py-1 text-[12px] font-medium outline-none focus:border-sky-400 ${
-            disposition === DEFAULT_DISPOSITION
-              ? "border-slate-300 bg-slate-50 text-slate-600"
-              : "border-slate-300 bg-white text-slate-900"
-          }`}
-        >
-          {DISPOSITIONS.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
+        {opp ? (
+          <select
+            value={dispositionId}
+            onChange={(e) => onDispositionChange(opp.id, e.target.value)}
+            aria-label={`Post-Call Disposition for ${lead.name}`}
+            className={`cursor-pointer rounded-md border px-2 py-1 text-[12px] font-medium outline-none focus:border-sky-400 ${
+              dispositionId && dispositionTone
+                ? postCallSelectTextClass(dispositionTone)
+                : "border-slate-300 bg-slate-50 text-slate-600"
+            }`}
+            title={dispositionId ? dispositionLabel(dispositionId) : "Not dispositioned"}
+          >
+            <option value="">Not dispositioned</option>
+            {POST_CALL_DISPOSITIONS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-slate-400">—</span>
+        )}
       </td>
     </>
   );
