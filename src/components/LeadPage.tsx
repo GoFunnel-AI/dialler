@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
   AlignLeft,
   BookmarkPlus,
-  Calendar,
   CalendarPlus,
   ChevronDown,
   ChevronUp,
@@ -215,9 +214,9 @@ export function LeadPage() {
           >
             <BookmarkPlus size={14} /> Nurture / Callback
           </button>
-          <button type="button" className={actionBtn} onClick={() => openComposer("meeting")}>
-            <Calendar size={14} /> Meeting
-          </button>
+          {/* 17 Dec correction: the stand-alone Meeting button is removed — the
+              walkthrough calls it Book Them In now, which already lives above.
+              Logging a past meeting still lives in the "Log a meeting" menu. */}
           <button type="button" className={actionBtn} onClick={() => openComposer("note")}>
             <StickyNote size={14} /> Note
           </button>
