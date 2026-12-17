@@ -490,6 +490,7 @@ function LeadHeaderBlock({
             <span className="inline-flex items-center gap-1.5 text-slate-200">
               <Phone size={13} className="text-sky-300" />
               {primaryContact?.phone || "No phone on file"}
+              {primaryContact?.phone && <WhatsAppLinkButton phone={primaryContact.phone} />}
             </span>
             <span className="inline-flex items-center gap-1.5 text-slate-200">
               <Mail size={13} className="text-emerald-300" />
@@ -925,6 +926,55 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <div className="min-w-0 py-1.5">{children}</div>
     </>
   );
+}
+
+/**
+ * Small WhatsApp speech-bubble icon button that sits next to the lead's
+ * phone number in the header. Clicking it opens wa.me with the number
+ * normalized to E.164 digits. Soft emerald glass pill on hover; the fill
+ * stays at WhatsApp's signature #25D366.
+ */
+function WhatsAppLinkButton({ phone }: { phone: string }) {
+  const digits = normalizePhoneForWhatsApp(phone);
+  if (!digits) return null;
+  return (
+    <a
+      href={`https://wa.me/${digits}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Send WhatsApp"
+      aria-label={`Send WhatsApp to ${phone}`}
+      className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-[#25D366] transition hover:bg-emerald-500/15 hover:text-[#2cf078]"
+    >
+      <WhatsAppIcon size={13} />
+    </a>
+  );
+}
+
+function WhatsAppIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 32 32"
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden
+    >
+      <path d="M16.004 3C9.38 3 4 8.38 4 15c0 2.28.63 4.42 1.73 6.26L4 29l7.93-1.69A12.88 12.88 0 0 0 16 27c6.62 0 12-5.38 12-12S22.63 3 16.004 3Zm0 21.8c-1.98 0-3.9-.53-5.58-1.54l-.4-.24-4.71 1 1-4.6-.26-.42A9.78 9.78 0 0 1 6.2 15c0-5.4 4.4-9.8 9.8-9.8s9.8 4.4 9.8 9.8-4.4 9.8-9.8 9.8Zm5.4-7.33c-.3-.15-1.77-.87-2.04-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.95 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.14-.14.3-.35.44-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.6-.92-2.2-.24-.58-.49-.5-.67-.51-.17-.01-.37-.01-.57-.01-.2 0-.52.07-.8.37-.27.3-1.05 1.03-1.05 2.5s1.08 2.9 1.23 3.1c.15.2 2.13 3.26 5.17 4.57.72.31 1.28.5 1.72.64.72.23 1.37.2 1.89.12.58-.09 1.77-.72 2.02-1.42.25-.7.25-1.3.17-1.42-.07-.12-.27-.2-.57-.35Z" />
+    </svg>
+  );
+}
+
+function normalizePhoneForWhatsApp(input: string): string {
+  // wa.me expects E.164 digits with no leading `+` (e.g. 13105551073 for
+  // "(310) 555-1073" or "+1 310 555 1073"). Strip every non-digit, then
+  // drop a single leading `1` -> keep as-is. Default to US (1) when the
+  // input has exactly 10 digits and no country code.
+  const digits = input.replace(/\D+/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `1${digits}`;
+  return digits;
 }
 
 function buildSummary(lead: NonNullable<ReturnType<typeof useCrm>["state"]["leads"][number]>, state: ReturnType<typeof useCrm>["state"]): string {
