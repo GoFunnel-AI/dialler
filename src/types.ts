@@ -145,6 +145,10 @@ export interface Lead {
   nurtureClaimedBy?: string;
   /** ISO timestamp when the nurture 24-hr exclusive window ends. */
   nurtureClaimedUntil?: string;
+  /** Yes/No tick: has the setter opened a WhatsApp group with this lead? Raff
+   *  asked for this on the lead page so it feeds the closer handoff; James:
+   *  can later correlate to the tracker (the tracker is not touched here). */
+  whatsappGroupCreated?: boolean;
 }
 
 export interface Contact {

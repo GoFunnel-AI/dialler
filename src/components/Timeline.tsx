@@ -8,25 +8,33 @@ import type { Activity, ActivityKind, Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { Avatar, Menu, MenuItem } from "./ui";
 
+// Tabs per Raff's 17 Dec walkthrough: just All | Calls | Emails | SMS. The
+// old "Important / Conversations / Notes & Summaries / Log" tabs are gone.
 const TABS = [
   { id: "all", label: "All" },
-  { id: "important", label: "Important" },
-  { id: "conversations", label: "Conversations" },
-  { id: "notes", label: "Notes & summaries" },
-  { id: "log", label: "Log" },
+  { id: "calls", label: "Calls" },
+  { id: "emails", label: "Emails" },
+  { id: "sms", label: "SMS" },
 ] as const;
 
 function tabOk(activity: Activity, tab: string): boolean {
-  if (tab === "important") {
-    if (activity.kind === "note" || activity.kind === "meeting" || activity.kind === "status" || activity.kind === "task") return true;
-    if (activity.kind === "call" && activity.outcome === "answered" && (activity.durationSec ?? 0) >= 120) return true;
-    if ((activity.kind === "sms" || activity.kind === "email") && activity.direction === "inbound") return true;
-    return false;
-  }
-  if (tab === "conversations") return activity.kind === "sms" || activity.kind === "email" || activity.kind === "call";
-  if (tab === "notes") return activity.kind === "note" || activity.kind === "meeting";
-  if (tab === "log") return activity.kind === "status" || activity.kind === "task";
+  if (tab === "calls") return activity.kind === "call";
+  if (tab === "emails") return activity.kind === "email";
+  if (tab === "sms") return activity.kind === "sms";
   return true;
+}
+
+/** Deterministic "opened" flag for the lead timeline. Outbound emails /
+ *  SMS appear opened ~60% of the time, based on a stable hash of the
+ *  activity id — so the same message always shows the same state across
+ *  re-renders. Inbound messages are always "opened" by definition. */
+export function isMessageOpened(activity: Activity): boolean {
+  if (activity.kind !== "email" && activity.kind !== "sms") return false;
+  if (activity.direction !== "outbound") return true;
+  if (activity.signal === "email-open") return true;
+  let h = 0;
+  for (let i = 0; i < activity.id.length; i++) h = (h * 31 + activity.id.charCodeAt(i)) | 0;
+  return (((h % 10) + 10) % 10) < 6;
 }
 
 function inWindow(iso: string, window: string, now: Date): boolean {
@@ -271,10 +279,18 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
   const who = teammate(items, lead);
   const latest = items[items.length - 1]!;
   const shown = items.length > 6 ? items.slice(-6) : items;
+  const latestOpened = isMessageOpened(latest);
   return (
     <article className={`rounded-xl border border-white/10 bg-[#1c1c1e] px-3 py-3 ${highlight ? "flash-in" : ""}`}>
       <div className="flex items-center gap-2">
-        <MessageSquare size={16} className="shrink-0 text-teal-600" />
+        <MessageSquare
+          size={16}
+          className={
+            latestOpened
+              ? "shrink-0 text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.6)]"
+              : "shrink-0 text-slate-500"
+          }
+        />
         <p className="min-w-0 flex-1 truncate font-medium text-slate-900">
           SMS with {who} and {lead.name}
         </p>
@@ -338,7 +354,15 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
   let title = activity.title || activity.body || activity.kind;
   let preview = "";
   if (activity.kind === "email") {
-    icon = <Mail size={16} className="text-slate-400" />;
+    // Grey icon when the email hasn't been opened yet; green with a soft
+    // green glow once it is. Per Raff's 'All' tab spec on 17 Dec.
+    const opened = isMessageOpened(activity);
+    icon = (
+      <Mail
+        size={16}
+        className={opened ? "text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.6)]" : "text-slate-500"}
+      />
+    );
     title = activity.subject || "Email";
     preview = activity.preview || activity.body || "";
   } else if (activity.kind === "call") {
@@ -346,7 +370,14 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
     title = callCopy(activity, leadName);
     preview = activity.durationSec != null ? formatDuration(activity.durationSec) : "";
   } else if (activity.kind === "sms") {
-    icon = <MessageSquare size={16} className="text-teal-600" />;
+    // Same treatment for SMS: grey if not opened/read, green + glow if it is.
+    const opened = isMessageOpened(activity);
+    icon = (
+      <MessageSquare
+        size={16}
+        className={opened ? "text-emerald-400 drop-shadow-[0_0_6px_rgba(52,211,153,0.6)]" : "text-slate-500"}
+      />
+    );
     title = activity.direction === "inbound" ? `SMS from ${leadName}` : `SMS to ${leadName}`;
     preview = activity.body || "";
   } else if (activity.kind === "task") {

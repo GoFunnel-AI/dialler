@@ -19,13 +19,16 @@ import {
   Plus,
   StickyNote,
   TrendingUp,
+  Video,
+  PhoneOff,
 } from "lucide-react";
-import { CLOSERS, SETTERS } from "../data/seed";
+// CLOSERS and SETTERS lists are no longer needed on the lead page — the
+// Setter and Closer field dropdowns were removed on 17 Dec per Raff.
 import { formatMoney, formatRowWhen, formatTime, firstName } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { sourceLabel } from "../lib/labels";
-import { LEAD_STATUSES, LOST_REASONS, SERVICES, SOURCES } from "../types";
+import { LEAD_STATUSES, SOURCES } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
@@ -342,23 +345,16 @@ export function LeadPage() {
                   <Field label="Ad Name">
                     <EditableText value={lead.adName} placeholder="Add ad name" onSave={(adName) => updateLead(lead.id, { adName })} />
                   </Field>
-                  <Field label="Service Interested">
-                    <EditableSelect value={lead.serviceInterested} options={SERVICES.map((item) => ({ value: item, label: item }))} onSave={(serviceInterested) => updateLead(lead.id, { serviceInterested })} />
-                  </Field>
-                  <Field label="Lost Reason">
-                    <EditableSelect
-                      value={lead.lostReason}
-                      placeholder="Add"
-                      options={LOST_REASONS.map((item) => ({ value: item, label: item || "—" }))}
-                      onSave={(lostReason) => updateLead(lead.id, { lostReason })}
+                  {/* Yes / No WhatsApp Group Created tick per Raff (17 Dec):
+                      part of the setter -> closer handoff signal. */}
+                  <Field label="WhatsApp Group Created">
+                    <WhatsAppGroupTick
+                      value={lead.whatsappGroupCreated ?? false}
+                      onSave={(whatsappGroupCreated) => updateLead(lead.id, { whatsappGroupCreated })}
                     />
                   </Field>
-                  <Field label="Setter">
-                    <EditableSelect value={lead.setter} options={SETTERS.map((item) => ({ value: item, label: item }))} onSave={(setter) => updateLead(lead.id, { setter })} />
-                  </Field>
-                  <Field label="Closer">
-                    <EditableSelect value={lead.closer} options={CLOSERS.map((item) => ({ value: item, label: item }))} onSave={(closer) => updateLead(lead.id, { closer })} />
-                  </Field>
+                  {/* Removed per the 17 Dec walkthrough: Service Interested,
+                      Lost Reason, Setter, Closer. */}
                 </div>
               </Section>
             </div>
@@ -372,6 +368,10 @@ export function LeadPage() {
             <span className="text-[12px] text-slate-400">Get a snapshot of key details and activities</span>
           </div>
           {summary && <p className="border-b border-white/10 bg-[#1c1c1e] px-4 py-3 text-[13px] leading-6 text-white/80">{summaryText}</p>}
+          {/* Pinned prior calls, meetings & triage results — Raff asked for these
+              to live above the timeline on 17 Dec so the closer can scan them
+              instantly. */}
+          <PriorCallsPinned leadId={lead.id} />
           <ActivityFeed leadId={lead.id} toolbar />
         </section>
       </div>
@@ -543,12 +543,128 @@ function AboutRow({ icon, children }: { icon: ReactNode; children: ReactNode }) 
   );
 }
 
+/** Pinned "Prior Calls & Meetings" strip above the timeline on the lead
+ *  page — Raff (17 Dec): closers should see previous calls, meetings and
+ *  triage results right at the top of the lead without scrolling. */
+function PriorCallsPinned({ leadId }: { leadId: string }) {
+  const { state } = useCrm();
+  const rows = state.activities
+    .filter((a) => a.leadId === leadId && (a.kind === "call" || a.kind === "meeting"))
+    .sort((a, b) => +new Date(b.at) - +new Date(a.at))
+    .slice(0, 4);
+  if (rows.length === 0) return null;
+  return (
+    <div className="border-b border-white/5 bg-white/[0.03] px-4 py-2.5">
+      <div className="mb-1.5 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/40">
+        Prior Calls &amp; Meetings
+      </div>
+      <ul className="flex flex-col gap-1">
+        {rows.map((act) => (
+          <PriorRow key={act.id} activity={act} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PriorRow({ activity }: { activity: ReturnType<typeof useCrm>["state"]["activities"][number] }) {
+  const isMeeting = activity.kind === "meeting";
+  const triage = activity.kind === "call" && activity.mode === "triage";
+  const answered = activity.kind === "call" && activity.outcome === "answered";
+  const noAnswer = activity.kind === "call" && (activity.outcome === "attempted" || activity.outcome === "voicemail");
+  const icon = isMeeting ? (
+    <Video size={13} className="text-sky-300" />
+  ) : noAnswer ? (
+    <PhoneOff size={13} className="text-rose-300" />
+  ) : (
+    <Phone size={13} className={answered ? "text-emerald-300" : "text-slate-300"} />
+  );
+  const label = isMeeting
+    ? activity.title || "Meeting"
+    : triage
+    ? "Triage call"
+    : activity.direction === "inbound"
+    ? "Inbound call"
+    : "Outbound call";
+  const outcome = isMeeting
+    ? ""
+    : answered
+    ? "Picked Up"
+    : activity.outcome === "voicemail"
+    ? "Voicemail"
+    : noAnswer
+    ? "No Pickup"
+    : "";
+  return (
+    <li className="flex items-center gap-2 rounded-md px-1.5 py-1 text-[12px] text-white/80">
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.05]">
+        {icon}
+      </span>
+      <span className="font-medium text-white/90">{label}</span>
+      {outcome && (
+        <span
+          className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+            outcome === "Picked Up"
+              ? "bg-emerald-500/15 text-emerald-200"
+              : outcome === "Voicemail"
+              ? "bg-amber-500/15 text-amber-200"
+              : "bg-rose-500/15 text-rose-200"
+          }`}
+        >
+          {outcome}
+        </span>
+      )}
+      {triage && (
+        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-sky-200">
+          Triage
+        </span>
+      )}
+      {activity.durationSec != null && activity.durationSec > 0 && (
+        <span className="text-white/50">· {Math.round(activity.durationSec / 60)}m</span>
+      )}
+      <span className="ml-auto whitespace-nowrap text-[11px] text-white/50">
+        {formatRowWhen(activity.at)}
+      </span>
+    </li>
+  );
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
       <div className="py-1.5 text-slate-500">{label}</div>
       <div className="min-w-0 py-1.5">{children}</div>
     </>
+  );
+}
+
+/** Tiny Yes / No tick for lead-page booleans (currently just the WhatsApp
+ *  group handoff flag). Shows a green check when on, a grey dot when off. */
+function WhatsAppGroupTick({ value, onSave }: { value: boolean; onSave: (next: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={value}
+        onClick={() => onSave(!value)}
+        className={`relative inline-flex h-5 w-9 items-center rounded-full border transition ${
+          value
+            ? "border-emerald-400/60 bg-emerald-500/30"
+            : "border-white/15 bg-white/[0.06]"
+        }`}
+        title={value ? "Yes — WhatsApp group created" : "No — no WhatsApp group yet"}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+            value ? "translate-x-5" : "translate-x-1"
+          }`}
+        />
+      </button>
+      <span className={`text-[12px] font-medium ${value ? "text-emerald-300" : "text-slate-400"}`}>
+        {value ? "Yes" : "No"}
+      </span>
+    </div>
   );
 }
 
