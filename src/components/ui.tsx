@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { colorFor, initials } from "../lib/people";
+import { useProfilePhoto } from "../lib/profilePhotos";
 import type { DotKind } from "../lib/views";
 import type { LeadStatus, OppStatus, PillTone } from "../types";
 
@@ -12,9 +13,26 @@ export function Avatar({
   size?: number;
   rounded?: "full" | "lg";
 }) {
+  // Subscribes to the profile photo store — any upload in Settings flips every
+  // Avatar for that name across the app from initials to the photo instantly.
+  const photo = useProfilePhoto(name);
+  const roundedClass = rounded === "full" ? "rounded-full" : "rounded-lg";
+  if (photo) {
+    return (
+      <img
+        src={photo}
+        alt={name}
+        width={size}
+        height={size}
+        className={`inline-block shrink-0 object-cover ${roundedClass}`}
+        style={{ width: size, height: size }}
+        draggable={false}
+      />
+    );
+  }
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center font-semibold text-white ${rounded === "full" ? "rounded-full" : "rounded-lg"}`}
+      className={`inline-flex shrink-0 items-center justify-center font-semibold text-white ${roundedClass}`}
       style={{ width: size, height: size, background: colorFor(name), fontSize: size < 32 ? 10 : 12 }}
       aria-hidden
     >

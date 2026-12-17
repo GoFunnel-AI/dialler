@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CURRENT_USER } from "../data/seed";
+import { Camera, Trash2 } from "lucide-react";
+import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
-import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
-import { PageHeader, StatusDot } from "./ui";
+import {
+  removeProfilePhoto,
+  setProfilePhoto,
+  useProfilePhoto,
+} from "../lib/profilePhotos";
+import { Avatar, PageHeader, PILL_BASE, pillToneClass, StatusDot } from "./ui";
 
 export function ContactsPage() {
   const { state } = useCrm();
@@ -77,9 +82,8 @@ export function AllViewsPage() {
 const ROTATION_NUMBERS = ["+1 (215) 555-0180", "+1 (310) 555-0142", "+1 (646) 555-0101"];
 
 export function SettingsPage() {
-  const { state, reset, settings, updateSettings } = useCrm();
+  const { state, reset } = useCrm();
   const [confirm, setConfirm] = useState(false);
-  const [templateDraft, setTemplateDraft] = useState(settings.firstDialTemplate);
   const me = state.session.signedInAs ?? CURRENT_USER;
   const email = state.session.email ?? `${me.split(" ")[0]?.toLowerCase()}@licenseandscale.com`;
   const sessionStart = state.session.sessionStart ? new Date(state.session.sessionStart) : null;
@@ -89,7 +93,7 @@ export function SettingsPage() {
   return (
     <div className="h-full overflow-auto">
       <PageHeader title="Settings" />
-      <div className="mx-auto max-w-xl space-y-4 px-6 py-6">
+      <div className="mx-auto max-w-2xl space-y-4 px-6 py-6">
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Signed In As</h2>
           <p className="mt-1 text-slate-700">{me} · {email}</p>
@@ -139,35 +143,7 @@ export function SettingsPage() {
             Mock
           </span>
         </section>
-        <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-          <h2 className="font-semibold">First-dial auto SMS</h2>
-          <p className="mt-1 text-slate-400">
-            Sent automatically when the first dial on a brand-new lead gets no pickup. Supports <code className="rounded bg-black/30 px-1">{"{FirstName}"}</code>, <code className="rounded bg-black/30 px-1">{"{Resource}"}</code>, and <code className="rounded bg-black/30 px-1">{"{User}"}</code>. The lead is then locked to that setter for 30 min.
-          </p>
-          <textarea
-            value={templateDraft}
-            onChange={(e) => setTemplateDraft(e.target.value)}
-            rows={3}
-            className="mt-2 w-full resize-none rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[13px] text-slate-100 outline-none focus:border-white/20"
-          />
-          <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => updateSettings({ firstDialTemplate: templateDraft })}
-              disabled={templateDraft === settings.firstDialTemplate}
-              className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white disabled:opacity-40"
-            >
-              Save template
-            </button>
-            <button
-              type="button"
-              onClick={() => setTemplateDraft(DEFAULT_FIRST_DIAL_TEMPLATE)}
-              className="rounded-lg border border-white/15 px-3 py-1.5 text-[13px] text-slate-200"
-            >
-              Reset to default
-            </button>
-          </div>
-        </section>
+        <TeamProfilePhotosSection />
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Notifications</h2>
           <p className="mt-1 text-slate-400">
@@ -200,6 +176,116 @@ export function SettingsPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** Team profile photos — one row per rep with Add Profile Photo / Change /
+ *  Remove. Uploads are center-cropped and compressed to 256² JPEG in the
+ *  browser, stored in localStorage, and picked up by every <Avatar name=…>
+ *  across the app instantly via the useProfilePhoto hook. */
+function TeamProfilePhotosSection() {
+  const groups: { role: string; tone: "amber" | "sky" | "violet"; members: readonly string[] }[] = [
+    { role: "Sales Director", tone: "amber", members: [CURRENT_USER] },
+    { role: "Setter", tone: "sky", members: SETTERS },
+    { role: "Closer", tone: "violet", members: CLOSERS },
+  ];
+  return (
+    <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
+      <h2 className="font-semibold">Team Profile Photos</h2>
+      <p className="mt-1 text-[12.5px] text-slate-400">
+        Upload a photo for anyone on the team — it replaces their initials in every avatar across the app (sidebar, Prior Calls, Activity, Smart Lists, Reports, Calendar, Book Them In). Images are center-cropped to 256×256 and stored in this browser.
+      </p>
+      <div className="mt-3 space-y-4">
+        {groups.map((group) => (
+          <div key={group.role}>
+            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+              {group.role}
+              {group.members.length > 1 && "s"}
+            </h3>
+            <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-black/20">
+              {group.members.map((name) => (
+                <ProfilePhotoRow key={name} name={name} role={group.role} tone={group.tone} />
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ProfilePhotoRow({
+  name,
+  role,
+  tone,
+}: {
+  name: string;
+  role: string;
+  tone: "amber" | "sky" | "violet";
+}) {
+  const photo = useProfilePhoto(name);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onFileChosen(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // reset so re-picking the same file works
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("Pick an image file (PNG, JPEG, HEIC, WebP).");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await setProfilePhoto(name, file);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load that image.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <Avatar name={name} size={36} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="truncate text-[13.5px] font-semibold text-white">{name}</span>
+          <span className={`${PILL_BASE} ${pillToneClass(tone)}`}>{role}</span>
+        </div>
+        {error && (
+          <p className="mt-0.5 text-[11.5px] text-rose-300">{error}</p>
+        )}
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={onFileChosen}
+      />
+      <button
+        type="button"
+        onClick={() => fileRef.current?.click()}
+        disabled={busy}
+        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[12px] font-medium text-slate-100 hover:bg-white/[0.12] disabled:opacity-50"
+      >
+        <Camera size={13} />
+        {busy ? "Uploading…" : photo ? "Change Photo" : "Add Profile Photo"}
+      </button>
+      {photo && (
+        <button
+          type="button"
+          onClick={() => removeProfilePhoto(name)}
+          className="inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-[11.5px] text-slate-400 hover:bg-white/[0.06] hover:text-rose-200"
+          title="Remove photo"
+        >
+          <Trash2 size={12} /> Remove
+        </button>
+      )}
+    </li>
   );
 }
 
