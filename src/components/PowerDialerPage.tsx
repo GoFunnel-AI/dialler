@@ -39,7 +39,7 @@ function PickerView() {
     const byGroup: Record<string, { label: string; items: { view: SmartView; count: number }[] }> = {
       setter: { label: "Setter Views", items: [] },
       speed: { label: "Speed To Lead", items: [] },
-      nurture: { label: "My Callback / Nurture", items: [] },
+      nurture: { label: "Nurture / Callback / WhatsApp", items: [] },
       working: { label: "Working Lists", items: [] },
     };
     SMART_VIEWS.forEach((v) => {

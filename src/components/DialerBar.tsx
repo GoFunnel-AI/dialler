@@ -522,7 +522,7 @@ function RingingRow({
         onClick={onNurture}
         className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-[12px] font-medium text-amber-100 hover:bg-amber-500/20"
       >
-        Nurture / Callback
+        Nurture / Callback / WhatsApp
       </button>
       <span className="ml-auto text-[11px] font-medium text-amber-200">Mark Pickup Or No Pickup</span>
     </div>
@@ -572,7 +572,7 @@ function WrapRow({
         onClick={onNurture}
         className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-[11.5px] font-medium text-amber-100 hover:bg-amber-500/20"
       >
-        Nurture / Callback
+        Nurture / Callback / WhatsApp
       </button>
     </div>
   );

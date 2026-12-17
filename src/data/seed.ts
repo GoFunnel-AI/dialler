@@ -1404,6 +1404,104 @@ export function createSeed(now = new Date()): CrmState {
     }
   });
 
+  // 17 Dec Push 1: guarantee the first two Raff-owned leads (Priya Shah is
+  // one of them) each carry a live mix of opened + unopened email AND SMS,
+  // plus Close-style notes on an answered triage call and a recent meeting
+  // so the Prior Calls expand/collapse has something to show.
+  freshRaff.slice(0, 2).forEach((lead, k) => {
+    const contact = primaryContact(lead.id);
+    // Push the enrichment back a couple of days so Priya & friends can still
+    // be dialled today without hitting the 3-per-day cap.
+    const base = nowMs - (2 + k) * 24 * 3600_000;
+    const setters = ["Natalie Borovska", "James Boon", "Junior Samuels", "David Pedzai"];
+    const realCaller = setters[k] ?? CURRENT_USER;
+    const first = firstName(lead.name);
+    activities.push(
+      {
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "email",
+        at: new Date(base - 4 * 3600_000).toISOString(),
+        user: CURRENT_USER,
+        direction: "outbound",
+        subject: "Operator scorecard · what to prep",
+        preview: `Hey ${first}, three things to glance at before the triage call so we can cut to the real numbers.`,
+        body: `Hey ${first}, three things to glance at before the triage call so we can cut to the real numbers.`,
+        signal: "email-open",
+        syncedFrom: "gmail",
+      },
+      {
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "email",
+        at: new Date(base - 90 * 60_000).toISOString(),
+        user: CURRENT_USER,
+        direction: "outbound",
+        subject: "Follow-up · pricing walkthrough",
+        preview: `Hey ${first}, sent over the pricing breakdown we talked about — let me know if the bands look right.`,
+        body: `Hey ${first}, sent over the pricing breakdown we talked about — let me know if the bands look right.`,
+        syncedFrom: "gmail",
+      },
+      {
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "sms",
+        at: new Date(base - 55 * 60_000).toISOString(),
+        user: CURRENT_USER,
+        direction: "outbound",
+        body: `Hey ${first}, confirming our triage call. Text back 1 if that still works.`,
+        signal: "email-open",
+      },
+      {
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "sms",
+        at: new Date(base - 45 * 60_000).toISOString(),
+        user: CURRENT_USER,
+        direction: "outbound",
+        body: `Also: looping ${realCaller} in — he'll walk the operator scorecard with you.`,
+      },
+      {
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "sms",
+        at: new Date(base - 32 * 60_000).toISOString(),
+        user: lead.name,
+        direction: "inbound",
+        body: "Yes 11am works. Already pulled last month's numbers.",
+      },
+      {
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "call",
+        at: new Date(base - 25 * 60_000).toISOString(),
+        user: realCaller,
+        direction: "outbound",
+        outcome: "answered",
+        durationSec: 540,
+        mode: "triage",
+        body: `Walked ${first} through the operator scorecard end to end. Pain: two VAs juggling pipeline manually, no single source of truth, revenue stuck at $45k/mo for four months. Agreed to send pricing + schedule the demo with the closer on Thursday. Next step: ${realCaller} to drop pricing in-thread, Raff to open the Book Them In panel.`,
+      },
+      {
+        id: id(++nAct, "act"),
+        leadId: lead.id,
+        contactId: contact.id,
+        kind: "meeting",
+        at: new Date(base + 2 * 24 * 3600_000).toISOString(),
+        user: realCaller,
+        title: "Operator scorecard · live",
+        durationSec: 2700,
+        body: `${first} confirmed the Thursday demo. Bringing their ops lead. Focus on how the install removes the VA juggling + pricing commitment.`,
+      },
+    );
+  });
+
   // 7FRT Lifetime program leads (working list + RGA cross-ref).
   const sevenFrtLeads = leads
     .filter((l) => !freshRaff.includes(l) && !sharedOld.includes(l) && !webinarPool.slice(0, 12).includes(l))

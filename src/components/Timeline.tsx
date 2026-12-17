@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, CircleCheck, Mail, MessageSquare, PhoneIncoming, PhoneMissed, PhoneOutgoing, StickyNote, Video, Voicemail } from "lucide-react";
 import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
@@ -58,10 +58,41 @@ function teammate(items: Activity[], lead: Lead): string {
 }
 
 function callCopy(activity: Activity, leadName: string): string {
-  if (activity.outcome === "voicemail") return `Left voicemail for ${leadName}`;
-  if (activity.outcome === "answered" && activity.direction === "inbound") return `Inbound call from ${leadName}`;
+  // Raff (17 Dec Push 1): never label a no-pickup as "Triage call". The rep's
+  // full name lives in the adjacent avatar pill; the title stays the outcome.
+  if (activity.outcome === "voicemail") return `Attempted Call · Voicemail · ${leadName}`;
+  if (activity.outcome === "attempted") return `Attempted Call · No Pickup · ${leadName}`;
+  if (activity.outcome === "answered" && activity.direction === "inbound") return `Inbound Call from ${leadName}`;
+  if (activity.outcome === "answered" && activity.mode === "triage") return `Triage Call with ${leadName}`;
   if (activity.outcome === "answered") return `Called ${leadName}`;
-  return `Attempted to call ${leadName}`;
+  return `Attempted Call · ${leadName}`;
+}
+
+/** Explicit Opened / Unopened pill for outbound emails + SMS. Glowing
+ *  emerald when the recipient has opened / read the message, muted slate
+ *  otherwise. Per Raff's 17 Dec Push 1 — the colour alone wasn't loud
+ *  enough on the icon, so we add a plain-English pill too. */
+export function OpenedPill({ opened, kind }: { opened: boolean; kind: "email" | "sms" }) {
+  if (opened) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-[1px] text-[10px] font-semibold uppercase tracking-wide text-emerald-200 shadow-[0_0_8px_-2px_rgba(52,211,153,0.6)]"
+        title={kind === "email" ? "Recipient opened this email" : "Recipient read this SMS"}
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+        Opened
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-[1px] text-[10px] font-semibold uppercase tracking-wide text-slate-400"
+      title={kind === "email" ? "Email sent, no open yet" : "SMS sent, no read receipt yet"}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+      Unopened
+    </span>
+  );
 }
 
 function CallIcon({ activity }: { activity: Activity }) {
@@ -294,6 +325,7 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
         <p className="min-w-0 flex-1 truncate font-medium text-slate-900">
           SMS with {who} and {lead.name}
         </p>
+        {latest.direction === "outbound" && <OpenedPill opened={latestOpened} kind="sms" />}
         <Avatar name={who} size={22} />
         <time className="w-[4.8rem] shrink-0 whitespace-nowrap text-right text-[11px] text-slate-500" dateTime={latest.at} title={`${formatDayYear(latest.at)} ${formatTime(latest.at)}`}>
           {formatRowWhen(latest.at)}
@@ -304,10 +336,12 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
         {shown.map((item) => {
           const inbound = item.direction === "inbound" || item.user === lead.name;
           const speaker = inbound ? lead.name : item.user;
+          const opened = isMessageOpened(item);
           return (
             <div key={item.id} className="rounded-lg bg-slate-50 px-3 py-2">
-              <div className="text-[12px] text-slate-500">
-                {speaker} · {formatTime(item.at)}
+              <div className="flex items-center gap-2 text-[12px] text-slate-500">
+                <span>{speaker} · {formatTime(item.at)}</span>
+                {!inbound && <OpenedPill opened={opened} kind="sms" />}
               </div>
               <p className="mt-1 whitespace-pre-wrap text-[13px] leading-5 text-slate-800">{item.body}</p>
             </div>
@@ -328,9 +362,13 @@ function CallAttemptsRow({ items, who, highlight }: { items: Activity[]; who: st
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <p className="truncate font-medium text-slate-900">
-            <span className="tabular-nums">{count}x</span> attempted to call {who}
+            <span className="tabular-nums">{count}x</span> Attempted Call · No Pickup · {who}
           </p>
-          <span className="shrink-0 text-slate-500">· latest by {user}</span>
+          {user && (
+            <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 text-[11px] font-medium text-white/80">
+              {user}
+            </span>
+          )}
         </div>
         <p className="truncate text-[12px] text-slate-400">
           First attempt {formatRowWhen(items[count - 1]!.at)} · {count} total attempts
@@ -353,9 +391,11 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
   let icon = <StickyNote size={16} className="text-slate-400" />;
   let title = activity.title || activity.body || activity.kind;
   let preview = "";
+  let openedPill: ReactNode = null;
   if (activity.kind === "email") {
     // Grey icon when the email hasn't been opened yet; green with a soft
-    // green glow once it is. Per Raff's 'All' tab spec on 17 Dec.
+    // green glow once it is. Per Raff's 'All' tab spec on 17 Dec, plus a
+    // Push 1 (17 Dec) explicit Opened / Unopened pill for unmistakable state.
     const opened = isMessageOpened(activity);
     icon = (
       <Mail
@@ -365,6 +405,7 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
     );
     title = activity.subject || "Email";
     preview = activity.preview || activity.body || "";
+    openedPill = activity.direction === "outbound" ? <OpenedPill opened={opened} kind="email" /> : null;
   } else if (activity.kind === "call") {
     icon = <CallIcon activity={activity} />;
     title = callCopy(activity, leadName);
@@ -380,6 +421,7 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
     );
     title = activity.direction === "inbound" ? `SMS from ${leadName}` : `SMS to ${leadName}`;
     preview = activity.body || "";
+    openedPill = activity.direction === "outbound" ? <OpenedPill opened={opened} kind="sms" /> : null;
   } else if (activity.kind === "task") {
     icon = <CircleCheck size={16} className="text-orange-500" />;
     title = `Task completed: ${activity.title || "Follow up"}`;
@@ -412,7 +454,15 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <p className="truncate font-medium text-slate-900">{title}</p>
-          {activity.kind === "call" && activity.mode && (
+          {/* Caller's full name next to the row title so a no-pickup never
+              hides behind initials. 17 Dec Push 1. */}
+          {activity.kind === "call" && activity.user && (
+            <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 text-[11px] font-medium text-white/80">
+              {activity.user}
+            </span>
+          )}
+          {openedPill}
+          {activity.kind === "call" && activity.mode && activity.outcome === "answered" && (
             <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 text-[10px] uppercase tracking-wide text-slate-400">
               {activity.mode}
             </span>

@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
+  AlertTriangle,
   AlignLeft,
   BookmarkPlus,
   CalendarPlus,
@@ -27,23 +28,40 @@ import { formatMoney, formatRowWhen, formatTime, firstName } from "../lib/format
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { sourceLabel } from "../lib/labels";
-import { LEAD_STATUSES, SOURCES } from "../types";
+import { LEAD_STATUSES, SOURCES, type Activity } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
 import { AddReferralModal } from "./AddReferralModal";
 import { DialerBar } from "./DialerBar";
-import { isInSession, startSession } from "../lib/powerDialerStore";
+import { useActiveSession } from "../hooks/useActiveSession";
+import {
+  isInSession,
+  markPickupLocal,
+  setAutoSmsNotice,
+  setPhase,
+  startSession,
+} from "../lib/powerDialerStore";
 import { callCadence } from "../lib/callCadence";
+import {
+  setNavigationLock,
+  useLockAwareNavigate,
+  useNavigationLock,
+} from "../lib/navigationLock";
 import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
 
 export function LeadPage() {
   const { leadId = "" } = useParams();
   const [params] = useSearchParams();
-  const navigate = useNavigate();
+  const navigate = useLockAwareNavigate();
   const listKey = params.get("list") || "leads";
   const { state, setStatus, updateLead, completeTask, addFile, flash, markNurture } = useCrm();
+  // Prior Calls & Meetings and the Activity Feed each collapse independently
+  // per Raff's 17 Dec request — "Close-style" controls at the top of each
+  // block. Default both expanded, like Close CRM does.
+  const [priorOpen, setPriorOpen] = useState(true);
+  const [feedOpen, setFeedOpen] = useState(true);
   const lead = state.leads.find((item) => item.id === leadId);
   const [panel, setPanel] = useState<"details" | "files">("details");
   const [composer, setComposer] = useState<ComposerMode | null>(null);
@@ -61,6 +79,22 @@ export function LeadPage() {
     const t = window.setInterval(() => setTick((v) => (v + 1) % 1000), 15_000);
     return () => window.clearInterval(t);
   }, []);
+
+  // Navigation lock: keep the setter on this lead while a call is live and
+  // Pickup / No Pickup hasn't been logged yet. Any sidebar item, smart list,
+  // breadcrumb or search result that fires a lock-aware navigate call will
+  // be refused until one of the two buttons is pressed.
+  const session = useActiveSession();
+  useEffect(() => {
+    const onThisLead = !!session && session.leadIds[session.index] === leadId;
+    const inCallPhase = session?.phase === "ringing" || session?.phase === "connected";
+    const shouldLock = !!(onThisLead && inCallPhase && !session?.pickupMarked);
+    setNavigationLock(
+      shouldLock,
+      shouldLock ? "Log Pickup or No Pickup before leaving this lead." : "",
+    );
+    return () => setNavigationLock(false, "");
+  }, [session?.id, session?.index, session?.phase, session?.pickupMarked, leadId, session?.leadIds]);
 
   if (!lead) {
     return (
@@ -96,11 +130,10 @@ export function LeadPage() {
   return (
     <div className="flex h-full flex-col">
       <DialerBar leadIdInView={lead.id} />
+      <NavigationLockBanner />
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2 text-slate-500">
-          <Link to={listHref} className="truncate hover:text-slate-800">
-            {list.title}
-          </Link>
+          <BreadcrumbLink to={listHref} label={list.title} />
           <span>/</span>
           <Avatar name={lead.name} size={16} rounded="lg" />
           <span className="truncate font-medium text-slate-800">{lead.name}</span>
@@ -170,13 +203,13 @@ export function LeadPage() {
               <ClipboardList size={14} /> Disposition <ChevronDown size={14} />
             </button>
           </Menu>
-          {/* Big primary Dial button — "more in your face", starts a
-              single-lead dial session. Once it starts the DialerBar at the
-              top of the page takes over and will block the setter from
-              leaving until Pickup or No Pickup is marked. Cadence rules
-              (17 Dec) grey the button out when the daily cap is hit or the
-              30-min second-dial gap hasn't elapsed. */}
-          <DialButton lead={lead} listKey={listKey} />
+          {/* Big primary Dial control — "more in your face". When the setter
+              clicks Dial it transforms IN PLACE into side-by-side Pickup /
+              No Pickup buttons until they log one, and navigation is locked
+              to this lead meanwhile. Cadence rules (17 Dec) grey the Dial
+              button out when the daily cap is hit or the 30-min second-dial
+              gap hasn't elapsed. */}
+          <InlineDialControls lead={lead} listKey={listKey} />
           {(() => {
             const cad = callCadence(lead.id, state.activities);
             if (cad.allowed) return null;
@@ -210,9 +243,9 @@ export function LeadPage() {
             type="button"
             className={actionBtn}
             onClick={() => markNurture(lead.id)}
-            title="Tag as callback / nurture (24-hr lock to you)"
+            title="Tag as nurture / callback / WhatsApp (24-hr lock to you)"
           >
-            <BookmarkPlus size={14} /> Nurture / Callback
+            <BookmarkPlus size={14} /> Nurture / Callback / WhatsApp
           </button>
           {/* 17 Dec correction: the stand-alone Meeting button is removed — the
               walkthrough calls it Book Them In now, which already lives above.
@@ -376,11 +409,16 @@ export function LeadPage() {
             <span className="text-[12px] text-slate-400">Get a snapshot of key details and activities</span>
           </div>
           {summary && <p className="border-b border-white/10 bg-[#1c1c1e] px-4 py-3 text-[13px] leading-6 text-white/80">{summaryText}</p>}
-          {/* Pinned prior calls, meetings & triage results — Raff asked for these
-              to live above the timeline on 17 Dec so the closer can scan them
-              instantly. */}
-          <PriorCallsPinned leadId={lead.id} />
-          <ActivityFeed leadId={lead.id} toolbar />
+          {/* Pinned prior calls, meetings & triage results — Raff asked for
+              these to live above the timeline on 17 Dec so the closer can
+              scan them instantly. Full caller names + Close-style click-to-
+              expand notes land inline per the 17 Dec Push 1 brief. */}
+          <PriorCallsPinned leadId={lead.id} open={priorOpen} onToggle={() => setPriorOpen((v) => !v)} />
+          <ActivityFeedSection
+            leadId={lead.id}
+            open={feedOpen}
+            onToggle={() => setFeedOpen((v) => !v)}
+          />
         </section>
       </div>
       {composer && <Composer lead={lead} mode={composer} noteOppId={noteOppId} onClose={() => setComposer(null)} />}
@@ -559,15 +597,86 @@ function AboutRow({ icon, children }: { icon: ReactNode; children: ReactNode }) 
   );
 }
 
-/** Big primary Dial button on the lead page. Reads call-cadence state so
- *  the button is disabled (with the reason) when the daily cap is hit or
- *  the 30-min second-dial gap hasn't elapsed. */
-function DialButton({ lead, listKey }: { lead: { id: string }; listKey: string }) {
-  const { state } = useCrm();
-  const inSession = isInSession(lead.id);
+/**
+ * Inline Dial control on the lead page's action row.
+ *
+ * - Not in a session: shows a single big green `Dial` button.
+ * - In this lead's session with phase `ringing`/`connected` and Pickup not
+ *   yet marked: transforms IN PLACE into `Pickup` (emerald) and `No Pickup`
+ *   (rose) side by side. Clicking either logs the outcome and releases the
+ *   navigation lock. No Pickup starts the 3-second auto-advance in power
+ *   dialer mode and applies the first-dial SMS + 30-min lock on brand-new
+ *   leads with no prior outbound.
+ *
+ * Cadence rules (17 Dec) grey the Dial button out when the daily cap is hit
+ * or the 30-min second-dial gap hasn't elapsed.
+ */
+function InlineDialControls({ lead, listKey }: { lead: { id: string; name: string; optInResource?: string }; listKey: string }) {
+  const { state, logDial, markPickup, sendFirstDialSms, touchDial } = useCrm();
+  const session = useActiveSession();
   const cad = callCadence(lead.id, state.activities);
-  const blocked = inSession || !cad.allowed;
-  const title = inSession
+  const isActiveHere =
+    !!session &&
+    session.leadIds[session.index] === lead.id &&
+    !session.pickupMarked &&
+    (session.phase === "ringing" || session.phase === "connected");
+
+  function onDial() {
+    if (!cad.allowed) return;
+    startSession({
+      listTitle: "Single Dial",
+      listKey: `single:${listKey}`,
+      leadIds: [lead.id],
+    });
+  }
+
+  function onPickup() {
+    markPickup(lead.id);
+    markPickupLocal();
+    touchDial();
+  }
+
+  function onNoPickup() {
+    logDial({ leadId: lead.id, outcome: "attempted", durationSec: 0, mode: "outbound" });
+    // First-dial auto SMS + 30-min lock on brand-new leads with no prior outbound.
+    const priorOutbound = state.activities.some(
+      (a) => a.leadId === lead.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
+    );
+    if (!priorOutbound) {
+      sendFirstDialSms(lead.id);
+      const first = lead.name.split(/\s+/)[0] ?? lead.name;
+      const resource = lead.optInResource || "the resource";
+      setAutoSmsNotice(`Hey ${first}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
+    }
+    setPhase("countdown");
+    touchDial();
+  }
+
+  if (isActiveHere) {
+    return (
+      <div className="inline-flex items-center gap-1.5" role="group" aria-label="Log call outcome">
+        <button
+          type="button"
+          onClick={onPickup}
+          className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-2 text-[13.5px] font-semibold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.65)] hover:bg-emerald-400"
+          title="Caller picked up — log a Pickup"
+        >
+          <Phone size={14} strokeWidth={2.5} /> Pickup
+        </button>
+        <button
+          type="button"
+          onClick={onNoPickup}
+          className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/20 px-4 py-2 text-[13.5px] font-semibold text-rose-100 shadow-[0_8px_18px_-6px_rgba(244,63,94,0.55)] hover:bg-rose-500/30"
+          title="No pickup — logs Attempted Call · No Pickup and auto-advances in 3s"
+        >
+          <PhoneOff size={14} strokeWidth={2.5} /> No Pickup
+        </button>
+      </div>
+    );
+  }
+
+  const inOtherSession = isInSession(lead.id) && !isActiveHere;
+  const title = inOtherSession
     ? "Dial in progress — see the bar at the top"
     : !cad.allowed
     ? `${cad.reason} — override from the dialer bar`
@@ -575,15 +684,8 @@ function DialButton({ lead, listKey }: { lead: { id: string }; listKey: string }
   return (
     <button
       type="button"
-      onClick={() => {
-        if (blocked) return;
-        startSession({
-          listTitle: "Single Dial",
-          listKey: `single:${listKey}`,
-          leadIds: [lead.id],
-        });
-      }}
-      disabled={blocked}
+      onClick={onDial}
+      disabled={!cad.allowed || inOtherSession}
       title={title}
       className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-[14px] font-semibold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
     >
@@ -592,33 +694,112 @@ function DialButton({ lead, listKey }: { lead: { id: string }; listKey: string }
   );
 }
 
-/** Pinned "Prior Calls & Meetings" strip above the timeline on the lead
- *  page — Raff (17 Dec): closers should see previous calls, meetings and
- *  triage results right at the top of the lead without scrolling. */
-function PriorCallsPinned({ leadId }: { leadId: string }) {
-  const { state } = useCrm();
-  const rows = state.activities
-    .filter((a) => a.leadId === leadId && (a.kind === "call" || a.kind === "meeting"))
-    .sort((a, b) => +new Date(b.at) - +new Date(a.at))
-    .slice(0, 4);
-  if (rows.length === 0) return null;
+/**
+ * Sticky amber warning banner that appears ABOVE the breadcrumbs whenever
+ * the dialer navigation lock is active. Shakes each time the user attempts
+ * a blocked navigation so the attention cue is unmistakable.
+ */
+function NavigationLockBanner() {
+  const { locked, reason, blockedAt } = useNavigationLock();
+  const [shake, setShake] = useState(0);
+  useEffect(() => {
+    if (!locked) return;
+    setShake((s) => s + 1);
+    const t = window.setTimeout(() => setShake(0), 520);
+    return () => window.clearTimeout(t);
+  }, [blockedAt, locked]);
+  if (!locked) return null;
   return (
-    <div className="border-b border-white/5 bg-white/[0.03] px-4 py-2.5">
-      <div className="mb-1.5 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/40">
-        Prior Calls &amp; Meetings
-      </div>
-      <ul className="flex flex-col gap-1">
-        {rows.map((act) => (
-          <PriorRow key={act.id} activity={act} />
-        ))}
-      </ul>
+    <div
+      className={`sticky top-0 z-20 flex items-center gap-2 border-b border-amber-400/40 bg-amber-500/15 px-4 py-2 text-[12.5px] font-medium text-amber-100 backdrop-blur-md ${
+        shake ? "lock-shake" : ""
+      }`}
+      role="status"
+    >
+      <AlertTriangle size={14} className="text-amber-200" />
+      <span>{reason || "Log Pickup or No Pickup before leaving this lead."}</span>
     </div>
   );
 }
 
-function PriorRow({ activity }: { activity: ReturnType<typeof useCrm>["state"]["activities"][number] }) {
+/** Lock-aware breadcrumb link — refuses navigation while the dialer lock is
+ *  active and lets `useLockAwareNavigate` shake the banner instead. */
+function BreadcrumbLink({ to, label }: { to: string; label: string }) {
+  const navigate = useLockAwareNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(to)}
+      className="truncate text-left hover:text-slate-800"
+    >
+      {label}
+    </button>
+  );
+}
+
+/** Pinned "Prior Calls & Meetings" strip above the timeline on the lead
+ *  page — closers should see previous calls, meetings and triage results
+ *  right at the top of the lead without scrolling. Each row is click-to-
+ *  expand (Close-style) so the caller's notes inline below the header. */
+function PriorCallsPinned({
+  leadId,
+  open,
+  onToggle,
+}: {
+  leadId: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { state } = useCrm();
+  const rows = useMemo(
+    () =>
+      state.activities
+        .filter((a) => a.leadId === leadId && (a.kind === "call" || a.kind === "meeting"))
+        .sort((a, b) => +new Date(b.at) - +new Date(a.at))
+        .slice(0, 6),
+    [leadId, state.activities],
+  );
+  if (rows.length === 0) return null;
+  return (
+    <div className="border-b border-white/5 bg-white/[0.03] px-4 py-2">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="mb-1 flex w-full items-center gap-1.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-white/50 hover:text-white"
+      >
+        {open ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+        Prior Calls &amp; Meetings
+        <span className="ml-1 rounded-full bg-white/[0.08] px-1.5 py-[1px] text-[10px] font-semibold text-white/70">
+          {rows.length}
+        </span>
+      </button>
+      {open && (
+        <ul className="flex flex-col gap-1">
+          {rows.map((act) => (
+            <PriorRow key={act.id} activity={act} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Build the display label for a prior-calls row. Crucially: a no-pickup is
+ *  NEVER labelled "Triage call" — it is always "Attempted Call · No Pickup",
+ *  because a no-pickup didn't connect and there was no triage. */
+function priorRowLabel(activity: Activity): string {
+  if (activity.kind === "meeting") return activity.title || "Meeting";
+  if (activity.outcome === "voicemail") return "Attempted Call · Voicemail";
+  if (activity.outcome === "attempted") return "Attempted Call · No Pickup";
+  if (activity.mode === "triage") return "Triage Call";
+  if (activity.direction === "inbound") return "Inbound Call";
+  return "Outbound Call";
+}
+
+function PriorRow({ activity }: { activity: Activity }) {
+  const [open, setOpen] = useState(false);
   const isMeeting = activity.kind === "meeting";
-  const triage = activity.kind === "call" && activity.mode === "triage";
   const answered = activity.kind === "call" && activity.outcome === "answered";
   const noAnswer = activity.kind === "call" && (activity.outcome === "attempted" || activity.outcome === "voicemail");
   const icon = isMeeting ? (
@@ -628,53 +809,116 @@ function PriorRow({ activity }: { activity: ReturnType<typeof useCrm>["state"]["
   ) : (
     <Phone size={13} className={answered ? "text-emerald-300" : "text-slate-300"} />
   );
-  const label = isMeeting
-    ? activity.title || "Meeting"
-    : triage
-    ? "Triage call"
-    : activity.direction === "inbound"
-    ? "Inbound call"
-    : "Outbound call";
+  const label = priorRowLabel(activity);
   const outcome = isMeeting
     ? ""
     : answered
-    ? "Picked Up"
-    : activity.outcome === "voicemail"
-    ? "Voicemail"
-    : noAnswer
-    ? "No Pickup"
-    : "";
+      ? "Picked Up"
+      : activity.outcome === "voicemail"
+        ? "Voicemail"
+        : noAnswer
+          ? "No Pickup"
+          : "";
+  const caller = activity.user ?? "";
+  const notes = (activity.body || activity.preview || "").trim();
+  const hasNotes = notes.length > 0 || (activity.kind === "call" && (answered || isMeeting));
   return (
-    <li className="flex items-center gap-2 rounded-md px-1.5 py-1 text-[12px] text-white/80">
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.05]">
-        {icon}
-      </span>
-      <span className="font-medium text-white/90">{label}</span>
-      {outcome && (
-        <span
-          className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-            outcome === "Picked Up"
-              ? "bg-emerald-500/15 text-emerald-200"
-              : outcome === "Voicemail"
-              ? "bg-amber-500/15 text-amber-200"
-              : "bg-rose-500/15 text-rose-200"
-          }`}
-        >
-          {outcome}
+    <li className="rounded-md bg-white/[0.02] px-1.5 py-1.5 text-[12px] text-white/85">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 text-left"
+        aria-expanded={open}
+        title={hasNotes ? "Click to expand call notes" : "No additional notes"}
+      >
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.05]">
+          {icon}
         </span>
-      )}
-      {triage && (
-        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-sky-200">
-          Triage
+        <span className="font-semibold text-white">{label}</span>
+        {caller && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-[2px] text-[11px] font-medium text-white/90">
+            <Avatar name={caller} size={14} rounded="lg" />
+            {caller}
+          </span>
+        )}
+        {outcome && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+              outcome === "Picked Up"
+                ? "bg-emerald-500/20 text-emerald-200"
+                : outcome === "Voicemail"
+                  ? "bg-amber-500/20 text-amber-200"
+                  : "bg-rose-500/20 text-rose-200"
+            }`}
+          >
+            {outcome}
+          </span>
+        )}
+        {activity.kind === "call" && activity.mode === "triage" && answered && (
+          <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-sky-200">
+            Triage
+          </span>
+        )}
+        {activity.durationSec != null && activity.durationSec > 0 && (
+          <span className="text-white/50">· {Math.round(activity.durationSec / 60)}m</span>
+        )}
+        <span className="ml-auto whitespace-nowrap text-[11px] text-white/50">
+          {formatRowWhen(activity.at)}
         </span>
+        {hasNotes && (
+          <ChevronDown
+            size={12}
+            className={`shrink-0 text-white/50 transition ${open ? "rotate-180" : ""}`}
+          />
+        )}
+      </button>
+      {open && (
+        <div className="mt-1.5 ml-7 rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-[12.5px] leading-5 text-white/85">
+          {notes ? (
+            <p className="whitespace-pre-wrap">{notes}</p>
+          ) : noAnswer ? (
+            <p className="text-white/55">
+              No notes logged. {caller || "The rep"} dialled and marked {outcome.toLowerCase()}.
+            </p>
+          ) : (
+            <p className="text-white/55">
+              No written notes yet{caller ? ` — ${caller} didn't leave a summary.` : "."}
+            </p>
+          )}
+        </div>
       )}
-      {activity.durationSec != null && activity.durationSec > 0 && (
-        <span className="text-white/50">· {Math.round(activity.durationSec / 60)}m</span>
-      )}
-      <span className="ml-auto whitespace-nowrap text-[11px] text-white/50">
-        {formatRowWhen(activity.at)}
-      </span>
     </li>
+  );
+}
+
+/** Collapsible shell around the full ActivityFeed, so the user can hide the
+ *  whole All / Calls / Emails / SMS block the same way they can hide Prior
+ *  Calls above. */
+function ActivityFeedSection({
+  leadId,
+  open,
+  onToggle,
+}: {
+  leadId: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between border-b border-white/5 bg-white/[0.02] px-4 py-1.5">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/50 hover:text-white"
+        >
+          {open ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+          Activity
+        </button>
+        <span className="text-[11px] text-white/40">All · Calls · Emails · SMS</span>
+      </div>
+      {open && <ActivityFeed leadId={leadId} toolbar />}
+    </div>
   );
 }
 

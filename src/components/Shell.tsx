@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, type NavLinkProps } from "react-router-dom";
+import {
+  isNavigationLocked,
+  reportBlockedNavigation,
+  useLockAwareNavigate,
+} from "../lib/navigationLock";
 import {
   BarChart3,
   BookUser,
@@ -36,6 +41,21 @@ function navClass(active: boolean) {
   return `flex items-center gap-2.5 rounded-md px-2 py-1.5 ${
     active ? "bg-[#3a3a3c] text-white" : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
   }`;
+}
+
+/** Click handler that blocks navigation while the dialer nav-lock is active
+ *  and nudges the attention banner on the lead page. Use this on every
+ *  sidebar Link / NavLink / search result inside the Shell. */
+function guardNav(event: React.MouseEvent<HTMLAnchorElement>) {
+  if (!isNavigationLocked()) return;
+  event.preventDefault();
+  event.stopPropagation();
+  reportBlockedNavigation();
+}
+
+type GuardedNavLinkProps = Omit<NavLinkProps, "onClick">;
+function GuardedNavLink(props: GuardedNavLinkProps) {
+  return <NavLink {...props} onClick={guardNav} />;
 }
 
 export function Shell() {
@@ -167,6 +187,7 @@ export function Shell() {
                         key={view.id}
                         to={`/views/${view.id}`}
                         title={view.name}
+                        onClick={guardNav}
                         className={navClass(active === `view:${view.id}`)}
                       >
                         <StatusDot kind={view.dot as DotKind} />
@@ -193,7 +214,7 @@ export function Shell() {
           )}
         </div>
         <div className="px-2 pb-1">
-          <Link to="/views" className={navClass(active === "views")}>
+          <Link to="/views" onClick={guardNav} className={navClass(active === "views")}>
             Show all
           </Link>
         </div>
@@ -239,13 +260,13 @@ function SideLink({
   badge?: number;
 }) {
   return (
-    <NavLink to={to} className={navClass(active)}>
+    <GuardedNavLink to={to} className={navClass(active)}>
       <span className="opacity-90">{icon}</span>
       <span className="truncate">{label}</span>
       {badge ? (
         <span className="ml-auto rounded-full bg-blue-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">{badge}</span>
       ) : null}
-    </NavLink>
+    </GuardedNavLink>
   );
 }
 
@@ -264,7 +285,7 @@ function DialerSideLink({ active }: { active: boolean }) {
   const activeStyle = active || inSession;
   const indexLabel = session ? `${session.index + 1} / ${session.leadIds.length}` : null;
   return (
-    <NavLink to={to} className={navClass(activeStyle)} title={inSession ? `Open current call · ${session?.listTitle}` : "Pick a list to dial"}>
+    <GuardedNavLink to={to} className={navClass(activeStyle)} title={inSession ? `Open current call · ${session?.listTitle}` : "Pick a list to dial"}>
       <span className="opacity-90"><PhoneCall size={16} /></span>
       <span className="truncate">Power Dialer</span>
       {inSession && (
@@ -273,7 +294,7 @@ function DialerSideLink({ active }: { active: boolean }) {
           {indexLabel}
         </span>
       )}
-    </NavLink>
+    </GuardedNavLink>
   );
 }
 
@@ -306,7 +327,7 @@ function OrgSwitcher() {
 function UserMenu({ onReset }: { onReset: () => void }) {
   const { state, signOut } = useCrm();
   const [open, setOpen] = useState(false);
-  const navigate = useNavigate();
+  const navigate = useLockAwareNavigate();
   const name = state.session.signedInAs ?? CURRENT_USER;
   const email = state.session.email ?? `${name.split(" ")[0]?.toLowerCase()}@licenseandscale.com`;
   return (
@@ -359,7 +380,7 @@ function UserMenu({ onReset }: { onReset: () => void }) {
 
 function TopBar() {
   const { state } = useCrm();
-  const navigate = useNavigate();
+  const navigate = useLockAwareNavigate();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);

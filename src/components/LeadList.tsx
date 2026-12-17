@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone, UserPlus } from "lucide-react";
 import { AddReferralModal } from "./AddReferralModal";
+import { useLockAwareNavigate } from "../lib/navigationLock";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { SET_CONFIRMATION_STATUSES, type SetConfirmationStatus } from "../types";
 import {
@@ -36,7 +37,7 @@ function kindLabel(activity: Activity): string {
 
 export function LeadList({ listKey }: { listKey?: string }) {
   const { viewId } = useParams();
-  const navigate = useNavigate();
+  const navigate = useLockAwareNavigate();
   const { state, flash, confirmSet } = useCrm();
   const me = state.session.signedInAs ?? CURRENT_USER;
   const view = viewId ? findView(viewId) : undefined;
