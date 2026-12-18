@@ -1002,8 +1002,8 @@ function PriorRow({ activity }: { activity: Activity }) {
 }
 
 /** Collapsible shell around the full ActivityFeed, so the user can hide the
- *  whole All / Calls / Emails / SMS block the same way they can hide Prior
- *  Calls above. */
+ *  whole All / Calls / Emails / SMS / Lead Journey block the same way they
+ *  can hide Prior Calls above. */
 function ActivityFeedSection({
   leadId,
   open,
@@ -1025,7 +1025,7 @@ function ActivityFeedSection({
           {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
           Activity
         </button>
-        <span className="text-[11px] text-white/40">All · Calls · Emails · SMS</span>
+        <span className="text-[11px] text-white/40">All · Calls · Emails · SMS · Lead Journey</span>
       </div>
       {open && <ActivityFeed leadId={leadId} toolbar />}
     </div>

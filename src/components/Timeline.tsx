@@ -7,14 +7,18 @@ import { rangeBounds } from "../lib/metrics";
 import type { Activity, ActivityKind, Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { Avatar, Menu, MenuItem } from "./ui";
+import { LeadJourneyTab } from "./LeadJourneyTab";
 
-// Tabs per Raff's 17 Dec walkthrough: just All | Calls | Emails | SMS. The
-// old "Important / Conversations / Notes & Summaries / Log" tabs are gone.
+// Tabs per Raff's 18 Dec walkthrough: All | Calls | Emails | SMS |
+// Lead Journey. The Lead Journey tab renders the formatted Buyer Journey
+// auto-note (Close + Hyros + Trakyo + Slack) and hides the activity
+// keyword search + filter dropdowns since it's not an activity list.
 const TABS = [
   { id: "all", label: "All" },
   { id: "calls", label: "Calls" },
   { id: "emails", label: "Emails" },
   { id: "sms", label: "SMS" },
+  { id: "lead-journey", label: "Lead Journey" },
 ] as const;
 
 function tabOk(activity: Activity, tab: string): boolean {
@@ -154,6 +158,8 @@ export function ActivityFeed({
   const rows = toolbar && lead ? groupSms(filtered, lead) : collapseAttempts(filtered.map((activity) => ({ type: "item" as const, at: activity.at, activity })), lead);
   const visible = leadId ? rows : rows.slice(0, 250);
 
+  const isJourneyTab = toolbar && tab === "lead-journey";
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {toolbar && (
@@ -171,78 +177,88 @@ export function ActivityFeed({
                 </button>
               ))}
             </div>
-            <div className="relative w-full max-w-xs">
-              <input
-                value={q}
-                onChange={(event) => setQ(event.target.value)}
-                placeholder="Search keywords, people, and activities"
-                className="w-full rounded-lg border border-white/10 bg-[#2c2c2e] px-3 py-1.5 text-[13px] outline-none focus:border-[#0a84ff]"
+            {!isJourneyTab && (
+              <div className="relative w-full max-w-xs">
+                <input
+                  value={q}
+                  onChange={(event) => setQ(event.target.value)}
+                  placeholder="Search keywords, people, and activities"
+                  className="w-full rounded-lg border border-white/10 bg-[#2c2c2e] px-3 py-1.5 text-[13px] outline-none focus:border-[#0a84ff]"
+                />
+              </div>
+            )}
+          </div>
+          {!isJourneyTab && (
+            <div className="mt-3 flex flex-wrap items-center gap-4 text-slate-600">
+              <FilterMenu
+                label="All activities"
+                value={kind}
+                onChange={setKind}
+                options={[
+                  { id: "all", label: "All activities" },
+                  { id: "call", label: "Calls" },
+                  { id: "email", label: "Emails" },
+                  { id: "sms", label: "SMS" },
+                  { id: "note", label: "Notes" },
+                  { id: "meeting", label: "Meetings" },
+                  { id: "task", label: "Tasks" },
+                  { id: "status", label: "Status changes" },
+                ]}
+              />
+              <FilterMenu
+                label="All users"
+                value={user}
+                onChange={setUser}
+                options={[{ id: "all", label: "All users" }, ...users.map((name) => ({ id: name, label: name }))]}
+              />
+              <FilterMenu
+                label="All contacts"
+                value={contact}
+                onChange={setContact}
+                options={[{ id: "all", label: "All contacts" }, ...contacts.map((item) => ({ id: item.id, label: item.name }))]}
+              />
+              <FilterMenu
+                label="All time"
+                value={window}
+                onChange={setWindow}
+                options={[
+                  { id: "all", label: "All time" },
+                  { id: "today", label: "Today" },
+                  { id: "7", label: "Last 7 days" },
+                  { id: "30", label: "Last 30 days" },
+                  { id: "month", label: "This month" },
+                ]}
               />
             </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-4 text-slate-600">
-            <FilterMenu
-              label="All activities"
-              value={kind}
-              onChange={setKind}
-              options={[
-                { id: "all", label: "All activities" },
-                { id: "call", label: "Calls" },
-                { id: "email", label: "Emails" },
-                { id: "sms", label: "SMS" },
-                { id: "note", label: "Notes" },
-                { id: "meeting", label: "Meetings" },
-                { id: "task", label: "Tasks" },
-                { id: "status", label: "Status changes" },
-              ]}
-            />
-            <FilterMenu
-              label="All users"
-              value={user}
-              onChange={setUser}
-              options={[{ id: "all", label: "All users" }, ...users.map((name) => ({ id: name, label: name }))]}
-            />
-            <FilterMenu
-              label="All contacts"
-              value={contact}
-              onChange={setContact}
-              options={[{ id: "all", label: "All contacts" }, ...contacts.map((item) => ({ id: item.id, label: item.name }))]}
-            />
-            <FilterMenu
-              label="All time"
-              value={window}
-              onChange={setWindow}
-              options={[
-                { id: "all", label: "All time" },
-                { id: "today", label: "Today" },
-                { id: "7", label: "Last 7 days" },
-                { id: "30", label: "Last 30 days" },
-                { id: "month", label: "This month" },
-              ]}
-            />
-          </div>
+          )}
         </div>
       )}
       <div className="thin-scroll min-h-0 flex-1 overflow-auto px-4 py-3">
-        {visible.length === 0 && <p className="py-8 text-center text-slate-500">No activity matches.</p>}
-        <ul className="space-y-2">
-          {visible.map((row) =>
-            row.type === "sms" && lead ? (
-              <li key={`sms-${row.at}`}>
-                <SmsCard lead={lead} items={row.items} highlight={row.items.some((item) => item.id === highlightId)} />
-              </li>
-            ) : row.type === "attempts" ? (
-              <li key={`attempts-${row.items[0]!.id}`}>
-                <CallAttemptsRow items={row.items} who={row.who} highlight={row.items.some((item) => item.id === highlightId)} />
-              </li>
-            ) : row.type === "item" ? (
-              <li key={row.activity.id}>
-                <ActivityRow activity={row.activity} showLead={showLead} highlight={row.activity.id === highlightId} />
-              </li>
-            ) : null,
-          )}
-        </ul>
-        {!leadId && rows.length > 250 && <p className="py-3 text-center text-[12px] text-slate-400">Showing the latest 250.</p>}
+        {isJourneyTab && lead ? (
+          <LeadJourneyTab lead={lead} />
+        ) : (
+          <>
+            {visible.length === 0 && <p className="py-8 text-center text-slate-500">No activity matches.</p>}
+            <ul className="space-y-2">
+              {visible.map((row) =>
+                row.type === "sms" && lead ? (
+                  <li key={`sms-${row.at}`}>
+                    <SmsCard lead={lead} items={row.items} highlight={row.items.some((item) => item.id === highlightId)} />
+                  </li>
+                ) : row.type === "attempts" ? (
+                  <li key={`attempts-${row.items[0]!.id}`}>
+                    <CallAttemptsRow items={row.items} who={row.who} highlight={row.items.some((item) => item.id === highlightId)} />
+                  </li>
+                ) : row.type === "item" ? (
+                  <li key={row.activity.id}>
+                    <ActivityRow activity={row.activity} showLead={showLead} highlight={row.activity.id === highlightId} />
+                  </li>
+                ) : null,
+              )}
+            </ul>
+            {!leadId && rows.length > 250 && <p className="py-3 text-center text-[12px] text-slate-400">Showing the latest 250.</p>}
+          </>
+        )}
       </div>
     </div>
   );
