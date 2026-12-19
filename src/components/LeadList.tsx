@@ -276,7 +276,13 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Closer</th>
                   <Th label="Source" onClick={() => toggle("source")} />
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Confirmed / Unconfirmed</th>
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Post-Call Disposition</th>
+                  {/* Post-Call Disposition is not shown on the Unconfirmed
+                      list (Raff, Dec 2026) — an unconfirmed upcoming call
+                      has no post-call outcome yet. It's still on Today's
+                      Sets and My Future Sets where closers log the result. */}
+                  {viewId !== "unconfirmed-sets" && (
+                    <th className="px-4 py-2 font-semibold uppercase tracking-wide">Post-Call Disposition</th>
+                  )}
                 </>
               ) : (
                 <>
@@ -364,6 +370,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       onCall={() => startSingleLeadDialer(lead.id)}
                       onConfirm={confirmSet}
                       allowEditConfirmation={isTodaysSets}
+                      showDispositionCell={viewId !== "unconfirmed-sets"}
                     />
                   ) : (
                     <>
@@ -776,6 +783,7 @@ function TodaysSetsRow({
   onCall,
   onConfirm,
   allowEditConfirmation,
+  showDispositionCell,
 }: {
   lead: Lead;
   opp: ReturnType<typeof primaryOpp>;
@@ -783,6 +791,7 @@ function TodaysSetsRow({
   onCall: () => void;
   onConfirm: (oppId: string, status?: SetConfirmationStatus) => void;
   allowEditConfirmation: boolean;
+  showDispositionCell: boolean;
 }) {
   const status: SetConfirmationStatus = opp?.confirmationStatus ?? (opp?.confirmed === false ? "Unconfirmed" : "Confirmed");
   const confirmed = status === "Confirmed";
@@ -852,42 +861,42 @@ function TodaysSetsRow({
           <span className="text-slate-400">—</span>
         )}
       </td>
-      <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-        {opp ? (
-          <select
-            value={dispositionId}
-            onChange={(e) => onDispositionChange(opp.id, e.target.value)}
-            aria-label={`Post-Call Disposition for ${lead.name}`}
-            className={`cursor-pointer rounded-md border px-2 py-1 text-[12px] font-medium outline-none focus:border-sky-400 ${
-              dispositionId && dispositionTone
-                ? postCallSelectTextClass(dispositionTone)
-                : "border-slate-300 bg-slate-50 text-slate-600"
-            }`}
-            title={dispositionId ? dispositionLabel(dispositionId) : "Not dispositioned"}
-          >
-            <option value="">Not dispositioned</option>
-            {POST_CALL_DISPOSITIONS.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="text-slate-400">—</span>
-        )}
-      </td>
+      {showDispositionCell && (
+        <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+          {opp ? (
+            <select
+              value={dispositionId}
+              onChange={(e) => onDispositionChange(opp.id, e.target.value)}
+              aria-label={`Post-Call Disposition for ${lead.name}`}
+              className={`cursor-pointer rounded-md border px-2 py-1 text-[12px] font-medium outline-none focus:border-sky-400 ${
+                dispositionId && dispositionTone
+                  ? postCallSelectTextClass(dispositionTone)
+                  : "border-slate-300 bg-slate-50 text-slate-600"
+              }`}
+              title={dispositionId ? dispositionLabel(dispositionId) : "Not dispositioned"}
+            >
+              <option value="">Not dispositioned</option>
+              {POST_CALL_DISPOSITIONS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-slate-400">—</span>
+          )}
+        </td>
+      )}
     </>
   );
 }
 
-function confirmationPillTone(status: SetConfirmationStatus): "emerald" | "rose" | "sky" | "amber" {
+function confirmationPillTone(status: SetConfirmationStatus): "emerald" | "rose" | "amber" {
   switch (status) {
     case "Confirmed":
       return "emerald";
     case "Unconfirmed":
       return "rose";
-    case "WhatsApp":
-      return "sky";
     case "Reschedule Requested":
       return "amber";
   }

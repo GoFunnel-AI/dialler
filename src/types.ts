@@ -24,7 +24,6 @@ export type BookingType = (typeof BOOKING_TYPES)[number];
 export const SET_CONFIRMATION_STATUSES = [
   "Confirmed",
   "Unconfirmed",
-  "WhatsApp",
   "Reschedule Requested",
 ] as const;
 export type SetConfirmationStatus = (typeof SET_CONFIRMATION_STATUSES)[number];

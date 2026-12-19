@@ -1716,11 +1716,14 @@ export function createSeed(now = new Date()): CrmState {
   }
 
   // Seed a richer confirmation-status mix on a handful of today's Demo Booked
-  // opps so the new Unconfirmed list has Confirmed / Unconfirmed / WhatsApp /
-  // Reschedule Requested rows visible on first load.
+  // opps so the Unconfirmed list has Confirmed / Unconfirmed / Reschedule
+  // Requested rows visible on first load. (WhatsApp was removed from the
+  // allowed confirmation statuses in the Dec 2026 cleanup — the emerald
+  // wa.me icon and the WhatsApp Group Created toggle in Book Them In still
+  // live on the lead page; they're a separate concern.)
   const confirmationMix: Array<{ status: Opportunity["confirmationStatus"]; via: Opportunity["bookedVia"] }> = [
     { status: "Unconfirmed", via: "direct" },
-    { status: "WhatsApp", via: "setter" },
+    { status: "Confirmed", via: "setter" },
     { status: "Reschedule Requested", via: "setter" },
     { status: "Unconfirmed", via: "outbound" },
     { status: "Unconfirmed", via: "dmSetter" },

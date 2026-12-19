@@ -155,8 +155,8 @@ export const SMART_VIEWS: SmartView[] = [
       return state.opportunities.some((opp) => {
         if (opp.leadId !== lead.id) return false;
         if (opp.status !== "Demo Booked") return false;
-        // Any opp that isn't explicitly Confirmed counts — covers Unconfirmed,
-        // WhatsApp and Reschedule Requested in the new richer status model.
+        // Any opp that isn't explicitly Confirmed counts — covers Unconfirmed
+        // and Reschedule Requested in the richer status model.
         if (opp.confirmationStatus) return opp.confirmationStatus !== "Confirmed";
         return opp.confirmed === false;
       });
