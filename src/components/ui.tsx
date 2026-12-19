@@ -301,3 +301,9 @@ export function EditableSelect({
 
 export const actionBtn =
   "pill-button inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-[#f5f5f7]";
+
+/** Compact variant of actionBtn for the single-line Lead Page action bar.
+ *  Dec 2026 (Raff): all controls collapsed onto one horizontal line, so
+ *  padding, text and gaps shrink without losing the dark-glass pill look. */
+export const actionBtnCompact =
+  "pill-button inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-[#f5f5f7] whitespace-nowrap";

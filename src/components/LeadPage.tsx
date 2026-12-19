@@ -43,13 +43,12 @@ import {
   setPhase,
   startSession,
 } from "../lib/powerDialerStore";
-import { callCadence } from "../lib/callCadence";
 import {
   setNavigationLock,
   useLockAwareNavigate,
   useNavigationLock,
 } from "../lib/navigationLock";
-import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtn, leadStatusClass, pillToneClass } from "./ui";
+import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, actionBtnCompact, leadStatusClass, pillToneClass } from "./ui";
 import {
   PRE_CALL_DISPOSITIONS,
   POST_CALL_DISPOSITIONS,
@@ -164,9 +163,7 @@ export function LeadPage() {
         primaryContact={contacts[0]}
         extraContacts={contacts.slice(1)}
         sourceBlock={lead.optInResource}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
+        statusMenu={
           <Menu
             open={statusOpen}
             onClose={() => setStatusOpen(false)}
@@ -179,13 +176,20 @@ export function LeadPage() {
             <button
               type="button"
               onClick={() => setStatusOpen((v) => !v)}
-              className={`${PILL_BASE} ${leadStatusClass(lead.status)} inline-flex items-center gap-1.5 px-3 py-1`}
+              className={`${PILL_BASE} ${leadStatusClass(lead.status)} inline-flex w-full items-center justify-center gap-1 px-2 py-0.5 text-[11px] leading-none`}
               title="Change lead status"
             >
-              <span className="text-[12px] font-medium leading-none">{lead.status}</span>
-              <ChevronDown size={13} strokeWidth={2.5} className="opacity-80" aria-hidden />
+              <span className="font-medium leading-none">{lead.status}</span>
+              <ChevronDown size={11} strokeWidth={2.5} className="opacity-80" aria-hidden />
             </button>
           </Menu>
+        }
+      />
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto border-b border-slate-200 px-4 py-2 thin-scroll">
+        {/* Dec 2026 (Raff): everything on ONE compact horizontal line, no
+            wrap. The Qualified status dropdown moved into the header block
+            under the avatar. gap-1.5, text-xs, px-2.5 py-1.5, nowrap, with
+            overflow-x-auto as the narrow-screen fallback. */}
           {/*
             Disposition dropdown — Push 7 (17 Dec): the menu is now a
             centralized Pre-Call + Post-Call picker backed by
@@ -263,16 +267,16 @@ export function LeadPage() {
               >
                 <button
                   type="button"
-                  className={actionBtn}
+                  className={actionBtnCompact}
                   onClick={() => setActivityOpen((v) => !v)}
                   title="Pre-Call / Post-Call Disposition"
                   aria-label="Disposition"
                 >
-                  <ClipboardList size={14} />
+                  <ClipboardList size={13} />
                   {currentPre || currentPost ? (
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1">
                       <span
-                        className={`h-2 w-2 rounded-full ${
+                        className={`h-1.5 w-1.5 rounded-full ${
                           currentPre
                             ? preCallDotClass(currentPre.tone)
                             : currentPost
@@ -280,73 +284,57 @@ export function LeadPage() {
                               : "bg-slate-400"
                         }`}
                       />
-                      <span className="max-w-[200px] truncate text-[12px]">
+                      <span className="max-w-[160px] truncate">
                         {(currentPre ?? currentPost)?.label}
                       </span>
                     </span>
                   ) : (
                     <span>Disposition</span>
                   )}
-                  <ChevronDown size={14} />
+                  <ChevronDown size={12} />
                 </button>
               </Menu>
             );
           })()}
-          {/* Big primary Dial control — "more in your face". When the setter
-              clicks Dial it transforms IN PLACE into side-by-side Pickup /
-              No Pickup buttons until they log one, and navigation is locked
-              to this lead meanwhile. Cadence rules (17 Dec) grey the Dial
-              button out when the daily cap is hit or the 30-min second-dial
-              gap hasn't elapsed. */}
+          {/* Big primary Dial control. Dec 2026 (Raff): the 30-min
+              second-dial gap was lifted — someone else manages that cadence
+              externally, so Dial is always clickable here. Daily cap and
+              the mandatory-pickup lock still live inside InlineDialControls. */}
           <InlineDialControls lead={lead} listKey={listKey} />
-          {(() => {
-            const cad = callCadence(lead.id, state.activities);
-            if (cad.allowed) return null;
-            return (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-200">
-                <Clock size={11} /> {cad.reason}
-              </span>
-            );
-          })()}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className={actionBtn}
+            className={actionBtnCompact}
             onClick={() => setShowBook(true)}
             title="Book Them In — Calendly-style closer scheduler"
           >
-            <CalendarPlus size={14} /> Book Them In
+            <CalendarPlus size={13} /> Book Them In
           </button>
           {state.opportunities.some((o) => o.leadId === lead.id && o.status === "Won") && (
             <button
               type="button"
               onClick={() => setShowReferral(true)}
               title="Ask for a referral — $2,000 offer"
-              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-[12.5px] font-medium text-emerald-100 hover:bg-emerald-500/25"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-100 hover:bg-emerald-500/25"
             >
-              <Plus size={13} /> Add Referral
+              <Plus size={12} /> Add Referral
             </button>
           )}
           <button
             type="button"
-            className={actionBtn}
+            className={actionBtnCompact}
             onClick={() => markNurture(lead.id)}
             title="Tag as nurture / callback / WhatsApp (24-hr lock to you)"
           >
-            <BookmarkPlus size={14} /> Nurture / Callback / WhatsApp
+            <BookmarkPlus size={13} /> Nurture / Callback / WhatsApp
           </button>
-          {/* 17 Dec correction: the stand-alone Meeting button is removed — the
-              walkthrough calls it Book Them In now, which already lives above.
-              Logging a past meeting still lives in the "Log a meeting" menu. */}
-          <button type="button" className={actionBtn} onClick={() => openComposer("note")}>
-            <StickyNote size={14} /> Note
+          <button type="button" className={actionBtnCompact} onClick={() => openComposer("note")}>
+            <StickyNote size={13} /> Note
           </button>
-          <button type="button" className={actionBtn} onClick={() => openComposer("email")}>
-            <Mail size={14} /> Email
+          <button type="button" className={actionBtnCompact} onClick={() => openComposer("email")}>
+            <Mail size={13} /> Email
           </button>
-          <button type="button" className={actionBtn} onClick={() => openComposer("sms")}>
-            <MessageSquare size={14} /> SMS
+          <button type="button" className={actionBtnCompact} onClick={() => openComposer("sms")}>
+            <MessageSquare size={13} /> SMS
           </button>
           <Menu
             open={moreOpen}
@@ -366,11 +354,10 @@ export function LeadPage() {
               </MenuItem>
             }
           >
-            <button type="button" aria-label="More" className="rounded-lg border border-white/10 bg-[#2c2c2e] p-1.5 text-white/70 hover:bg-[#3a3a3c]" onClick={() => setMoreOpen((v) => !v)}>
-              <Ellipsis size={16} />
+            <button type="button" aria-label="More" className="shrink-0 rounded-full border border-white/10 bg-[#2c2c2e] p-1.5 text-white/70 hover:bg-[#3a3a3c]" onClick={() => setMoreOpen((v) => !v)}>
+              <Ellipsis size={14} />
             </button>
           </Menu>
-        </div>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[360px_1fr]">
         <section className="thin-scroll overflow-auto border-r border-slate-200">
@@ -486,11 +473,16 @@ function LeadHeaderBlock({
   lead,
   primaryContact,
   extraContacts,
+  statusMenu,
 }: {
   lead: NonNullable<ReturnType<typeof useCrm>["state"]["leads"][number]>;
   primaryContact?: NonNullable<ReturnType<typeof useCrm>["state"]["contacts"][number]>;
   extraContacts: ReturnType<typeof useCrm>["state"]["contacts"];
   sourceBlock?: string;
+  /** Lead status pill + dropdown. Dec 2026 (Raff): lives here under the
+   *  avatar so the three right-column lines (name / source / contact) sit
+   *  cleanly next to the full left stack. */
+  statusMenu?: ReactNode;
 }) {
   const label = sourceLabel(lead);
   const tz = tzForPhone(primaryContact?.phone);
@@ -507,7 +499,10 @@ function LeadHeaderBlock({
   return (
     <div className="border-b border-white/10 bg-[#141416] px-4 pt-4 pb-3">
       <div className="flex items-start gap-3">
-        <Avatar name={lead.name} size={48} rounded="lg" />
+        <div className="flex w-12 shrink-0 flex-col items-stretch gap-1.5">
+          <Avatar name={lead.name} size={48} rounded="lg" />
+          {statusMenu}
+        </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="truncate text-[20px] font-semibold tracking-tight text-white">{lead.name}</h1>
@@ -664,7 +659,6 @@ function AboutRow({ icon, children }: { icon: ReactNode; children: ReactNode }) 
 function InlineDialControls({ lead, listKey }: { lead: { id: string; name: string; optInResource?: string }; listKey: string }) {
   const { state, logDial, markPickup, sendFirstDialSms, touchDial } = useCrm();
   const session = useActiveSession();
-  const cad = callCadence(lead.id, state.activities);
   const isActiveHere =
     !!session &&
     session.leadIds[session.index] === lead.id &&
@@ -672,7 +666,6 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
     (session.phase === "ringing" || session.phase === "connected");
 
   function onDial() {
-    if (!cad.allowed) return;
     startSession({
       listTitle: "Single Dial",
       listKey: `single:${listKey}`,
@@ -704,22 +697,22 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
 
   if (isActiveHere) {
     return (
-      <div className="inline-flex items-center gap-1.5" role="group" aria-label="Log call outcome">
+      <div className="inline-flex shrink-0 items-center gap-1.5" role="group" aria-label="Log call outcome">
         <button
           type="button"
           onClick={onPickup}
-          className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-2 text-[13.5px] font-semibold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.65)] hover:bg-emerald-400"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-emerald-500 px-2.5 py-1.5 text-xs font-semibold text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:bg-emerald-400"
           title="Caller picked up — log a Pickup"
         >
-          <Phone size={14} strokeWidth={2.5} /> Pickup
+          <Phone size={13} strokeWidth={2.5} /> Pickup
         </button>
         <button
           type="button"
           onClick={onNoPickup}
-          className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-rose-500/20 px-4 py-2 text-[13.5px] font-semibold text-rose-100 shadow-[0_8px_18px_-6px_rgba(244,63,94,0.55)] hover:bg-rose-500/30"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-rose-400/60 bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-100 shadow-[0_6px_14px_-6px_rgba(244,63,94,0.55)] hover:bg-rose-500/30"
           title="No pickup — logs Attempted Call · No Pickup and auto-advances in 3s"
         >
-          <PhoneOff size={14} strokeWidth={2.5} /> No Pickup
+          <PhoneOff size={13} strokeWidth={2.5} /> No Pickup
         </button>
       </div>
     );
@@ -728,18 +721,16 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
   const inOtherSession = isInSession(lead.id) && !isActiveHere;
   const title = inOtherSession
     ? "Dial in progress — see the bar at the top"
-    : !cad.allowed
-    ? `${cad.reason} — override from the dialer bar`
     : "Dial — mandatory Pickup or No Pickup";
   return (
     <button
       type="button"
       onClick={onDial}
-      disabled={!cad.allowed || inOtherSession}
+      disabled={inOtherSession}
       title={title}
-      className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-[14px] font-semibold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <Phone size={16} strokeWidth={2.5} /> Dial
+      <Phone size={13} strokeWidth={2.5} /> Dial
     </button>
   );
 }

@@ -1,19 +1,20 @@
 /**
- * Call cadence rules Raff walked through on 17 Dec:
+ * Call cadence rules.
  *
- *   • A fresh lead gets ONE dial. If no pickup, the auto SMS fires and the
- *     setter waits.
- *   • The SECOND dial can only happen 30 minutes after the first — no
- *     back-to-back triple-ringing.
+ * Dec 2026 (Raff): the 30-minute second-dial gap was lifted — someone else
+ * is managing the second-dial cadence externally, so Dial is always
+ * clickable on the lead page. The daily cap stays as a cheap safety for
+ * the auto-dialer's skip rules.
+ *
  *   • Max 3 dials per lead per calendar day.
  *
- * `evaluate` tells callers (DialerBar's auto-skip logic, the lead-page Dial
- * button) whether a dial is allowed right now, and gives a short reason.
+ * `callCadence` tells callers (DialerBar's auto-skip logic, the lead-page
+ * Dial button) whether a dial is allowed right now, and gives a short
+ * reason.
  */
 
 import type { Activity } from "../types";
 
-export const SECOND_DIAL_GAP_MIN = 30;
 export const DAILY_DIAL_CAP = 3;
 
 export interface CadenceState {
@@ -41,25 +42,6 @@ export function callCadence(leadId: string, activities: Activity[], now = new Da
       reason: `Daily cap reached · ${DAILY_DIAL_CAP} dials today`,
       todayCount: todayDials.length,
     };
-  }
-
-  // Second-dial lock: once there is at least one outbound dial today, the
-  // next one has to be 30 min after the most recent dial.
-  if (todayDials.length >= 1) {
-    const mostRecent = todayDials
-      .map((a) => +new Date(a.at))
-      .reduce((max, t) => (t > max ? t : max), 0);
-    const gapMs = now.getTime() - mostRecent;
-    const need = SECOND_DIAL_GAP_MIN * 60_000;
-    if (gapMs < need) {
-      const waitMin = Math.ceil((need - gapMs) / 60_000);
-      return {
-        allowed: false,
-        reason: `Second dial in ${waitMin} min · 30-min gap`,
-        waitMin,
-        todayCount: todayDials.length,
-      };
-    }
   }
 
   return { allowed: true, todayCount: todayDials.length };
