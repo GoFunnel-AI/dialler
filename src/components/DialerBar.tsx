@@ -219,9 +219,10 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
 
   // Keyboard shortcuts while a session is live and the viewer is on its lead.
   // Raff (17 Dec Push 7 walkthrough): "1" jumps to the next lead when the
-  // nav lock is clear, "2" through "9" + "0" fire the matching Pre-Call
+  // nav lock is clear, "2" through "9" fire the matching Pre-Call
   // Disposition after Pickup (wrap phase), space pauses, arrows navigate,
-  // escape ends.
+  // escape ends. (Direct Booking's old "8" shortcut was dropped Dec 2026;
+  // Triage Completed is now 8 and Outbound Booked is now 9.)
   useEffect(() => {
     if (!isCurrent || !session) return;
     const onKey = (event: KeyboardEvent) => {

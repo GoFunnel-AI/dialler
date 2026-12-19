@@ -60,9 +60,11 @@ export const PRE_CALL_DISPOSITIONS: readonly PreCallDisposition[] = [
   { id: "funnelhack",                label: "Funnelhack",                     tone: "slate",  shortcut: "5" },
   { id: "invalid-number",            label: "Invalid Number",                 tone: "slate",  shortcut: "6" },
   { id: "dnc",                       label: "DNC (Do Not Contact)",           tone: "rose",   shortcut: "7", isDnc: true },
-  { id: "direct-booking",            label: "Direct Booking",                 tone: "yellow", shortcut: "8", isSet: true },
-  { id: "triage-completed",          label: "Triage Completed",               tone: "yellow", shortcut: "9" },
-  { id: "outbound-booked",           label: "Outbound Booked",                tone: "yellow", shortcut: "0", isSet: true },
+  // Dec 2026 (Raff): Direct Booking (shortcut 8) was dropped from the
+  // Pre-Call set. Triage Completed and Outbound Booked slide up to
+  // shortcuts 8 and 9 so the DialerBar strip renumbers cleanly, no gap.
+  { id: "triage-completed",          label: "Triage Completed",               tone: "yellow", shortcut: "8" },
+  { id: "outbound-booked",           label: "Outbound Booked",                tone: "yellow", shortcut: "9", isSet: true },
 ];
 
 /**
