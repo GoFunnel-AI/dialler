@@ -247,14 +247,25 @@ export function BookPanel({
   const tz = tzLabel(tzForPhone(contact?.phone));
   const closerForConflictLabel = closer === ROUND_ROBIN ? "the selected closer" : closer;
 
-  // Portal to <body> so the drawer escapes the glass-pane backdrop-filter
+  // Portal to <body> so the modal escapes the glass-pane backdrop-filter
   // stacking context of the main region — otherwise the TopBar notifications
   // overlay the right side of the calendar.
+  //
+  // Dec 2026 (Raff): render as a dead-center modal against the whole
+  // viewport, NOT a right-aligned drawer. `fixed inset-0 flex items-center
+  // justify-center p-6` on the outer wrapper gives symmetric breathing room
+  // on all four sides; the inner card caps at 1140×88vh so it never kisses
+  // the viewport edges, regardless of what sidebar or transformed ancestor
+  // the opener sits under.
   const drawer = (
-    <div className="fixed inset-0 z-[200] flex items-stretch justify-end bg-black/55 backdrop-blur-sm">
-      <div className="pointer-events-none absolute inset-0" onClick={onClose} aria-hidden />
+    <div
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/55 p-6 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
-        className="relative flex h-full w-full max-w-[min(1240px,100vw)] flex-col overflow-hidden border-l border-white/10 bg-[rgba(16,16,20,0.96)] text-[13px] text-slate-100 shadow-[0_40px_80px_-20px_rgba(0,0,0,0.6)] sm:rounded-l-3xl"
+        className="relative flex max-h-[88vh] w-full max-w-[1140px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[rgba(16,16,20,0.96)] text-[13px] text-slate-100 shadow-[0_40px_80px_-20px_rgba(0,0,0,0.6)]"
         style={{
           backdropFilter: "blur(28px) saturate(170%)",
           WebkitBackdropFilter: "blur(28px) saturate(170%)",
