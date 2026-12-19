@@ -420,7 +420,7 @@ function QueuePanel({
         </label>
       </div>
       <div className="flex items-center justify-between px-4 pb-2 pt-1">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Dialing Queue</span>
+        <span className="text-[11.5px] font-semibold text-slate-300">Dialing Queue</span>
         <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2 py-[2px] text-[10.5px] font-medium text-slate-300">
           In Order
         </span>
@@ -460,8 +460,10 @@ function QueueRow({
   isActive: boolean;
   onSelect: () => void;
 }) {
-  // Next-up (first row) gets a bright emerald badge; active lines keep an
-  // emerald ring; the rest fall back to subtle glass.
+  // Next-up (first row) gets a bright emerald badge; the rest fall back to
+  // subtle glass. Every queue row shares the exact same (transparent) row
+  // background now — no two-tone highlight for the active lines — only the
+  // hover state tints the row.
   const badgeClass = index === 1
     ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-100 shadow-[0_0_10px_-4px_rgba(52,211,153,0.6)]"
     : isActive
@@ -472,7 +474,7 @@ function QueueRow({
       <button
         type="button"
         onClick={onSelect}
-        className={`flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.04] ${isActive ? "bg-white/[0.03]" : ""}`}
+        className="flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.04]"
       >
         <span className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold tabular-nums ${badgeClass}`}>
           {index}
@@ -481,10 +483,10 @@ function QueueRow({
           <span className="block truncate text-[12.5px] font-semibold text-white">{item.lead.name}</span>
           <span className="block truncate font-mono text-[11px] tabular-nums text-slate-400">{item.phoneDisplay}</span>
           <span className="mt-1 flex flex-wrap items-center gap-1">
-            <span className={`inline-flex items-center rounded-full border px-1.5 py-[1px] text-[9.5px] font-semibold uppercase tracking-[0.06em] ${PILL_CLASS[item.listTone]}`}>
+            <span className={`inline-flex items-center rounded-full border px-1.5 py-[1px] text-[10px] font-medium ${PILL_CLASS[item.listTone]}`}>
               {item.listLabel}
             </span>
-            <span className={`inline-flex items-center rounded-full border px-1.5 py-[1px] text-[9.5px] font-semibold uppercase tracking-[0.06em] ${PILL_CLASS[item.sourceTone]}`}>
+            <span className={`inline-flex items-center rounded-full border px-1.5 py-[1px] text-[10px] font-medium ${PILL_CLASS[item.sourceTone]}`}>
               {item.sourceLabel}
             </span>
           </span>
@@ -659,20 +661,13 @@ function DialingLineRow({
   const progress = Math.min(1, elapsedMs / (LINE_DURATION_SEC * 1000));
   const cycling = line.phase === "cycling";
 
-  // Soft emerald/teal gradient fill, grows left-to-right.
+  // Subtle, flat, low-opacity green fill that grows left-to-right. No
+  // leading-edge bar or glow — just a barely-there tint so the motion
+  // reads without ever dominating the row.
   const fillStyle: React.CSSProperties = {
     width: `${(cycling ? 1 : progress) * 100}%`,
-    background:
-      "linear-gradient(to right, rgba(52, 211, 153, 0.18) 0%, rgba(45, 212, 191, 0.10) 100%)",
+    background: "rgba(52, 211, 153, 0.06)",
     transition: cycling ? "none" : "width 120ms linear",
-  };
-
-  // Glowing leading edge.
-  const edgeStyle: React.CSSProperties = {
-    left: `calc(${(cycling ? 1 : progress) * 100}% - 1px)`,
-    boxShadow: "0 0 10px rgba(52, 211, 153, 0.55)",
-    background: "rgba(167, 243, 208, 0.6)",
-    transition: cycling ? "none" : "left 120ms linear",
   };
 
   const statusLabel = cycling
@@ -681,13 +676,19 @@ function DialingLineRow({
       ? "Paused"
       : elapsedSec >= LINE_DURATION_SEC - 4
         ? "Dialing · Ringing Out"
-        : "Dialing…";
+        : "Dialing...";
 
   const statusCls = cycling
     ? "text-rose-200"
     : paused
       ? "text-amber-200"
       : "text-emerald-200";
+
+  // Hover swap happens inside the fixed-width right column so Pick Up can
+  // never touch or overlap the centre chips. The right column keeps a
+  // constant 96 px width whether it shows timer+status or the Pick Up
+  // button, so the rest of the row never jumps.
+  const showPickUp = hovered && !cycling && !paused;
 
   return (
     <div
@@ -697,7 +698,6 @@ function DialingLineRow({
     >
       {/* Animated progress fill (behind content) */}
       <div className="pointer-events-none absolute inset-y-0 left-0" style={fillStyle} aria-hidden />
-      <div className="pointer-events-none absolute inset-y-0 w-0.5" style={edgeStyle} aria-hidden />
 
       <button
         type="button"
@@ -721,26 +721,29 @@ function DialingLineRow({
           </span>
         </span>
         <span className="hidden min-w-0 flex-shrink items-center gap-1 md:inline-flex">
-          <span className={`inline-flex items-center rounded-full border px-2 py-[2px] text-[10px] font-semibold uppercase tracking-[0.06em] ${PILL_CLASS[item.sourceTone]}`}>
+          <span className={`inline-flex items-center rounded-full border px-2 py-[2px] text-[10.5px] font-medium ${PILL_CLASS[item.sourceTone]}`}>
             {item.sourceLabel}
           </span>
-          <span className={`hidden lg:inline-flex items-center rounded-full border px-2 py-[2px] text-[10px] font-semibold uppercase tracking-[0.06em] ${PILL_CLASS[item.listTone]}`}>
+          <span className={`hidden lg:inline-flex items-center rounded-full border px-2 py-[2px] text-[10.5px] font-medium ${PILL_CLASS[item.listTone]}`}>
             {item.listLabel}
           </span>
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-0.5 pl-2 text-right">
-          <span className="font-mono text-[13.5px] font-semibold tabular-nums text-white">
-            {formatMinSec(elapsedSec)}
-          </span>
-          <span className={`text-[10.5px] font-semibold uppercase tracking-[0.08em] ${statusCls}`}>
-            {statusLabel}
-          </span>
+        <span className="flex w-[108px] shrink-0 items-center justify-end pl-2 text-right">
+          {showPickUp ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500 px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-[0_0_14px_-4px_rgba(16,185,129,0.8)]">
+              <ActivityIcon size={11} /> Pick Up
+            </span>
+          ) : (
+            <span className="flex flex-col items-end gap-0.5">
+              <span className="font-mono text-[13.5px] font-semibold tabular-nums text-white">
+                {formatMinSec(elapsedSec)}
+              </span>
+              <span className={`text-[10.5px] font-medium ${statusCls}`}>
+                {statusLabel}
+              </span>
+            </span>
+          )}
         </span>
-        {hovered && !cycling && !paused && (
-          <span className="pointer-events-none absolute right-24 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-[3px] text-[11px] font-semibold text-emerald-50 shadow-[0_0_14px_-4px_rgba(52,211,153,0.6)]">
-            <ActivityIcon size={11} /> Pick Up
-          </span>
-        )}
       </button>
     </div>
   );

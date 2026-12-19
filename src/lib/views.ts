@@ -351,9 +351,13 @@ export const SMART_VIEWS: SmartView[] = [
       ) && leadLocallyCallable(lead.id, state, now);
     },
   },
+  // Dec 2026 consolidation (Raff): the two separate Text / Email Response
+  // and Text / Email Opened views were merged into a single Positive EM/TXT
+  // list. One smart list for anything positive on text or email so the
+  // setter doesn't miss warm signals split across two lists.
   {
-    id: "text-email-response",
-    name: "Text / Email Response",
+    id: "positive-em-txt",
+    name: "Positive EM/TXT",
     dot: "green",
     group: "textEmail",
     sortBy: "last",
@@ -362,21 +366,11 @@ export const SMART_VIEWS: SmartView[] = [
       state.activities.some(
         (a) =>
           a.leadId === lead.id &&
-          (a.kind === "sms" || a.kind === "email") &&
-          a.direction === "inbound" &&
-          hoursSince(a.at, now) <= 48,
+          (
+            (a.direction === "inbound" && (a.kind === "sms" || a.kind === "email") && hoursSince(a.at, now) <= 7 * 24) ||
+            a.signal === "email-open"
+          ),
       ) && leadLocallyCallable(lead.id, state, now),
-  },
-  {
-    id: "text-email-opened",
-    name: "Text / Email Opened",
-    dot: "neutral",
-    group: "textEmail",
-    sortBy: "last",
-    sortDir: "desc",
-    match: (lead, state, now) =>
-      state.activities.some((a) => a.leadId === lead.id && a.signal === "email-open") &&
-      leadLocallyCallable(lead.id, state, now),
   },
 
   {
@@ -458,8 +452,7 @@ const NURTURE_SHARED_VIEWS = new Set<string>([
   "seven-frt-lifetime",
   "ns-ca-rs",
   "show-no-close-14",
-  "text-email-response",
-  "text-email-opened",
+  "positive-em-txt",
   "webinar-direct-bookings",
   "webinar-nb",
   "webinar-optin-ns",
