@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 // CLOSERS and SETTERS lists are no longer needed on the lead page — the
 // Setter and Closer field dropdowns were removed on 17 Dec per Raff.
-import { formatRowWhen, formatTime } from "../lib/format";
+import { formatRowWhen } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { sourceLabel } from "../lib/labels";
@@ -70,7 +70,6 @@ export function LeadPage() {
     setStatus,
     updateLead,
     completeTask,
-    addFile,
     flash,
     markNurture,
     applyPreCallDisposition,
@@ -80,7 +79,6 @@ export function LeadPage() {
   // button and the Activity wrapper header are all gone. The right pane
   // now renders the ActivityFeed directly with its own tab bar on top.
   const lead = state.leads.find((item) => item.id === leadId);
-  const [panel, setPanel] = useState<"details" | "files">("details");
   const [composer, setComposer] = useState<ComposerMode | null>(null);
   const [showBook, setShowBook] = useState(false);
   const [showReferral, setShowReferral] = useState(false);
@@ -88,7 +86,6 @@ export function LeadPage() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [fileName, setFileName] = useState("");
   // Refresh every 15s so the local-time line ticks forward.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -377,43 +374,11 @@ export function LeadPage() {
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[360px_1fr]">
         <section className="thin-scroll overflow-auto border-r border-slate-200">
-          <div className="flex gap-4 border-b border-slate-200 px-4">
-            <button type="button" onClick={() => setPanel("details")} className={`border-b-2 py-2 text-[13px] font-medium ${panel === "details" ? "border-white text-white" : "border-transparent text-slate-500"}`}>
-              Details
-            </button>
-            <button type="button" onClick={() => setPanel("files")} className={`border-b-2 py-2 text-[13px] font-medium ${panel === "files" ? "border-white text-white" : "border-transparent text-slate-500"}`}>
-              Files
-            </button>
-          </div>
-          {panel === "files" ? (
-            <div className="space-y-3 p-3">
-              {lead.files.length === 0 && <p className="px-1 text-slate-500">No files yet.</p>}
-              <ul className="space-y-1">
-                {lead.files.map((file) => (
-                  <li key={file.id} className="rounded-lg border border-slate-200 px-3 py-2">
-                    <div className="font-medium">{file.name}</div>
-                    <div className="text-[12px] text-slate-500">{formatRowWhen(file.addedAt)} · {formatTime(file.addedAt)}</div>
-                  </li>
-                ))}
-              </ul>
-              <form
-                className="flex gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  addFile(lead.id, fileName);
-                  setFileName("");
-                  flash("File name saved");
-                }}
-              >
-                <input value={fileName} onChange={(event) => setFileName(event.target.value)} placeholder="File name" className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[13px]" />
-                <button type="submit" className="rounded-lg border border-slate-200 px-2 py-1.5 text-[13px] font-medium">
-                  Add
-                </button>
-              </form>
-              <p className="text-[12px] text-slate-400">Names only. Example data doesn't upload files.</p>
-            </div>
-          ) : (
-            <div className="space-y-3 p-3">
+          {/* Dec 2026 (Raff): the Details / Files tab bar is gone — Files was
+              never used, and with only one panel left the bar just stole
+              vertical space. The left rail now opens straight to About /
+              Opt-in Answers / Tasks / Fields. */}
+          <div className="space-y-3 p-3">
               <Section title="ABOUT" icon={<span className="inline-block h-3.5 w-3.5 rounded-sm border border-slate-400" />}>
                 <div className="space-y-2 px-3 pb-3">
                   <AboutRow icon={<MapPin size={14} />}>
@@ -491,7 +456,6 @@ export function LeadPage() {
                 </div>
               </Section>
             </div>
-          )}
         </section>
         <section className="flex min-h-0 flex-col">
           {/* Dec 2026 cleanup: Summarize lead, Prior Calls & Meetings and the
