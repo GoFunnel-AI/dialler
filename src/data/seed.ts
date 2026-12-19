@@ -1432,7 +1432,7 @@ export function createSeed(now = new Date()): CrmState {
   // 17 Dec Push 1: guarantee the first two Raff-owned leads (Priya Shah is
   // one of them) each carry a live mix of opened + unopened email AND SMS,
   // plus Close-style notes on an answered triage call and a recent meeting
-  // so the Prior Calls expand/collapse has something to show.
+  // so the Activity rollup has something real to show.
   freshRaff.slice(0, 2).forEach((lead, k) => {
     const contact = primaryContact(lead.id);
     // Push the enrichment back a couple of days so Priya & friends can still

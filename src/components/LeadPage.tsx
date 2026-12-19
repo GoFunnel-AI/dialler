@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -20,16 +20,15 @@ import {
   Plus,
   StickyNote,
   TrendingUp,
-  Video,
   PhoneOff,
 } from "lucide-react";
 // CLOSERS and SETTERS lists are no longer needed on the lead page — the
 // Setter and Closer field dropdowns were removed on 17 Dec per Raff.
-import { formatMoney, formatRowWhen, formatTime, firstName } from "../lib/format";
+import { formatRowWhen, formatTime } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import { sourceLabel } from "../lib/labels";
-import { LEAD_STATUSES, SOURCES, type Activity } from "../types";
+import { LEAD_STATUSES, SOURCES } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
@@ -54,7 +53,6 @@ import { Avatar, EditableSelect, EditableText, Menu, MenuItem, PILL_BASE, action
 import {
   PRE_CALL_DISPOSITIONS,
   POST_CALL_DISPOSITIONS,
-  findAnyDisposition,
   findPostCallDisposition,
   findPreCallDisposition,
   postCallDotClass,
@@ -78,18 +76,15 @@ export function LeadPage() {
     applyPreCallDisposition,
     applyPostCallDisposition,
   } = useCrm();
-  // Prior Calls & Meetings and the Activity Feed each collapse independently
-  // per Raff's 17 Dec request — "Close-style" controls at the top of each
-  // block. Default both expanded, like Close CRM does.
-  const [priorOpen, setPriorOpen] = useState(true);
-  const [feedOpen, setFeedOpen] = useState(true);
+  // Dec 2026 cleanup (Raff): Prior Calls & Meetings strip, Summarize-lead
+  // button and the Activity wrapper header are all gone. The right pane
+  // now renders the ActivityFeed directly with its own tab bar on top.
   const lead = state.leads.find((item) => item.id === leadId);
   const [panel, setPanel] = useState<"details" | "files">("details");
   const [composer, setComposer] = useState<ComposerMode | null>(null);
   const [showBook, setShowBook] = useState(false);
   const [showReferral, setShowReferral] = useState(false);
   const [noteOppId, setNoteOppId] = useState<string | null>(null);
-  const [summary, setSummary] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -145,8 +140,6 @@ export function LeadPage() {
     setNoteOppId(oppId ?? null);
     setComposer(mode);
   }
-
-  const summaryText = buildSummary(lead, state);
 
   return (
     <div className="flex h-full flex-col">
@@ -501,23 +494,11 @@ export function LeadPage() {
           )}
         </section>
         <section className="flex min-h-0 flex-col">
-          <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-2">
-            <button type="button" onClick={() => setSummary((v) => !v)} className="rounded-full bg-blue-50 px-3 py-1 text-[13px] font-medium text-blue-700 hover:bg-blue-100">
-              Summarize lead
-            </button>
-            <span className="text-[12px] text-slate-400">Get a snapshot of key details and activities</span>
-          </div>
-          {summary && <p className="border-b border-white/10 bg-[#1c1c1e] px-4 py-3 text-[13px] leading-6 text-white/80">{summaryText}</p>}
-          {/* Pinned prior calls, meetings & triage results — Raff asked for
-              these to live above the timeline on 17 Dec so the closer can
-              scan them instantly. Full caller names + Close-style click-to-
-              expand notes land inline per the 17 Dec Push 1 brief. */}
-          <PriorCallsPinned leadId={lead.id} open={priorOpen} onToggle={() => setPriorOpen((v) => !v)} />
-          <ActivityFeedSection
-            leadId={lead.id}
-            open={feedOpen}
-            onToggle={() => setFeedOpen((v) => !v)}
-          />
+          {/* Dec 2026 cleanup: Summarize lead, Prior Calls & Meetings and the
+              Activity wrapper header are gone. ActivityFeed renders its own
+              All | Calls | Emails | SMS | Lead Journey tab strip directly
+              at the top of this right pane. */}
+          <ActivityFeed leadId={lead.id} toolbar />
         </section>
       </div>
       {composer && <Composer lead={lead} mode={composer} noteOppId={noteOppId} onClose={() => setComposer(null)} />}
@@ -842,196 +823,6 @@ function BreadcrumbLink({ to, label }: { to: string; label: string }) {
   );
 }
 
-/** Pinned "Prior Calls & Meetings" strip above the timeline on the lead
- *  page — closers should see previous calls, meetings and triage results
- *  right at the top of the lead without scrolling. Each row is click-to-
- *  expand (Close-style) so the caller's notes inline below the header. */
-function PriorCallsPinned({
-  leadId,
-  open,
-  onToggle,
-}: {
-  leadId: string;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const { state } = useCrm();
-  const rows = useMemo(
-    () =>
-      state.activities
-        .filter((a) => a.leadId === leadId && (a.kind === "call" || a.kind === "meeting"))
-        .sort((a, b) => +new Date(b.at) - +new Date(a.at))
-        .slice(0, 6),
-    [leadId, state.activities],
-  );
-  if (rows.length === 0) return null;
-  return (
-    <div className="border-b border-white/5 bg-white/[0.03] px-4 py-3">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="mb-2 flex w-full items-center gap-2 text-left text-[12.5px] font-semibold text-white/80 hover:text-white"
-      >
-        {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-        Prior Calls &amp; Meetings
-        <span className="ml-1 rounded-full bg-white/[0.08] px-1.5 py-[1px] text-[10px] font-semibold text-white/70">
-          {rows.length}
-        </span>
-      </button>
-      {open && (
-        <ul className="flex flex-col gap-1.5">
-          {rows.map((act) => (
-            <PriorRow key={act.id} activity={act} />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/** Build the display label for a prior-calls row. Crucially: a no-pickup is
- *  NEVER labelled "Triage call" — the outcome pill next to the title carries
- *  the "No Pickup" / "Voicemail" wording, so the title itself stays as just
- *  "Attempted Call" (no duplication). */
-function priorRowLabel(activity: Activity): string {
-  if (activity.kind === "meeting") return activity.title || "Meeting";
-  if (activity.outcome === "voicemail") return "Attempted Call";
-  if (activity.outcome === "attempted") return "Attempted Call";
-  if (activity.mode === "triage") return "Triage Call";
-  if (activity.direction === "inbound") return "Inbound Call";
-  return "Outbound Call";
-}
-
-function PriorRow({ activity }: { activity: Activity }) {
-  const [open, setOpen] = useState(false);
-  const isMeeting = activity.kind === "meeting";
-  const answered = activity.kind === "call" && activity.outcome === "answered";
-  const noAnswer = activity.kind === "call" && (activity.outcome === "attempted" || activity.outcome === "voicemail");
-  const icon = isMeeting ? (
-    <Video size={13} className="text-sky-300" />
-  ) : noAnswer ? (
-    <PhoneOff size={13} className="text-rose-300" />
-  ) : (
-    <Phone size={13} className={answered ? "text-emerald-300" : "text-slate-300"} />
-  );
-  const label = priorRowLabel(activity);
-  const outcome = isMeeting
-    ? ""
-    : answered
-      ? "Picked Up"
-      : activity.voicemailDrop
-        ? "No Pickup (Voicemail Drop)"
-        : activity.outcome === "voicemail"
-          ? "Voicemail"
-          : noAnswer
-            ? "No Pickup"
-            : "";
-  const caller = activity.user ?? "";
-  const notes = (activity.body || activity.preview || "").trim();
-  const hasNotes = notes.length > 0 || (activity.kind === "call" && (answered || isMeeting));
-  return (
-    <li className="rounded-lg bg-white/[0.02] px-3 py-2.5 text-[12.5px] text-white/85">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-3 text-left"
-        aria-expanded={open}
-        title={hasNotes ? "Click to expand call notes" : "No additional notes"}
-      >
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.05]">
-          {icon}
-        </span>
-        <span className="font-semibold text-white">{label}</span>
-        {outcome && (
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-              outcome === "Picked Up"
-                ? "bg-emerald-500/20 text-emerald-200"
-                : outcome === "Voicemail"
-                  ? "bg-amber-500/20 text-amber-200"
-                  : outcome === "No Pickup (Voicemail Drop)"
-                    ? "bg-indigo-500/20 text-indigo-200"
-                    : "bg-rose-500/20 text-rose-200"
-            }`}
-          >
-            {outcome}
-          </span>
-        )}
-        {caller && (
-          <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11.5px] font-medium text-white/90">
-            <Avatar name={caller} size={16} rounded="lg" />
-            {caller}
-          </span>
-        )}
-        {activity.kind === "call" && activity.mode === "triage" && answered && (
-          <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200">
-            Triage
-          </span>
-        )}
-        {activity.durationSec != null && activity.durationSec > 0 && (
-          <span className="text-white/50">· {Math.round(activity.durationSec / 60)}m</span>
-        )}
-        <span className="ml-auto whitespace-nowrap text-[11.5px] text-white/50">
-          {formatRowWhen(activity.at)}
-        </span>
-        {hasNotes && (
-          <ChevronDown
-            size={13}
-            className={`shrink-0 text-white/50 transition ${open ? "rotate-180" : ""}`}
-          />
-        )}
-      </button>
-      {open && (
-        <div className="mt-1.5 ml-7 rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-[12.5px] leading-5 text-white/85">
-          {notes ? (
-            <p className="whitespace-pre-wrap">{notes}</p>
-          ) : noAnswer ? (
-            <p className="text-white/55">
-              No notes logged. {caller || "The rep"} dialled and marked {outcome.toLowerCase()}.
-            </p>
-          ) : (
-            <p className="text-white/55">
-              No written notes yet{caller ? ` — ${caller} didn't leave a summary.` : "."}
-            </p>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-/** Collapsible shell around the full ActivityFeed, so the user can hide the
- *  whole All / Calls / Emails / SMS / Lead Journey block the same way they
- *  can hide Prior Calls above. */
-function ActivityFeedSection({
-  leadId,
-  open,
-  onToggle,
-}: {
-  leadId: string;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="mt-1.5 flex items-center justify-between border-b border-white/5 bg-white/[0.02] px-4 py-2.5">
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={open}
-          className="flex items-center gap-2 text-[12.5px] font-semibold text-white/80 hover:text-white"
-        >
-          {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-          Activity
-        </button>
-        <span className="text-[11px] text-white/40">All · Calls · Emails · SMS · Lead Journey</span>
-      </div>
-      {open && <ActivityFeed leadId={leadId} toolbar />}
-    </div>
-  );
-}
-
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
@@ -1088,29 +879,6 @@ function normalizePhoneForWhatsApp(input: string): string {
   if (!digits) return "";
   if (digits.length === 10) return `1${digits}`;
   return digits;
-}
-
-function buildSummary(lead: NonNullable<ReturnType<typeof useCrm>["state"]["leads"][number]>, state: ReturnType<typeof useCrm>["state"]): string {
-  const opps = state.opportunities.filter((opp) => opp.leadId === lead.id);
-  const acts = state.activities.filter((activity) => activity.leadId === lead.id);
-  const calls = acts.filter((activity) => activity.kind === "call");
-  const connects = calls.filter((activity) => activity.outcome === "answered");
-  const last = [...acts].sort((a, b) => +new Date(b.at) - +new Date(a.at)).find((activity) => new Date(activity.at).getTime() <= Date.now());
-  const opp = opps[0];
-  const dispositionId = lead.preCallDisposition ?? opp?.postCallDisposition ?? lead.postCallDisposition;
-  const dispLabel = findAnyDisposition(dispositionId)?.label;
-  return [
-    `${lead.name} is ${lead.status}.`,
-    `${lead.source} lead${lead.serviceInterested ? `, interested in ${lead.serviceInterested}` : ""}.`,
-    opp ? `Opportunity is ${opp.status} at ${opp.confidence}% confidence (${formatMoney(opp.value)}).` : "No opportunity yet.",
-    `Setter ${lead.setter}, closer ${lead.closer}, owner ${lead.owner}.`,
-    `${calls.length} calls (${connects.length} answered), ${acts.filter((a) => a.kind === "email").length} emails, ${acts.filter((a) => a.kind === "sms").length} SMS.`,
-    last ? `Last activity: ${last.kind} ${formatRowWhen(last.at)} by ${last.user === lead.name ? firstName(lead.name) : last.user}.` : "",
-    dispLabel ? `Latest disposition: ${dispLabel}.` : "",
-    lead.description,
-  ]
-    .filter(Boolean)
-    .join(" ");
 }
 
 /* Header row inside the Disposition menu — reads as "Pre-Call Dispositions"

@@ -207,7 +207,7 @@ function TeamProfilePhotosSection() {
     <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
       <h2 className="font-semibold">Team Profile Photos</h2>
       <p className="mt-1 text-[12.5px] text-slate-400">
-        Upload a photo for anyone on the team — it replaces their initials in every avatar across the app (sidebar, Prior Calls, Activity, Smart Lists, Reports, Calendar, Book Them In). Images are center-cropped to 256×256 and stored in this browser.
+        Upload a photo for anyone on the team — it replaces their initials in every avatar across the app (sidebar, Activity, Smart Lists, Reports, Calendar, Book Them In). Images are center-cropped to 256×256 and stored in this browser.
       </p>
       <div className="mt-3 space-y-4">
         {groups.map((group) => (

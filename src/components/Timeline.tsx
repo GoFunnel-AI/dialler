@@ -126,6 +126,10 @@ export function ActivityFeed({
   const [user, setUser] = useState("all");
   const [contact, setContact] = useState("all");
   const [window, setWindow] = useState("all");
+  // Dec 2026 (Raff): roll attempted calls up into a single two-line summary
+  // at the top of the All and Calls tabs. Collapsed by default so the feed
+  // stays clean; click to expand and see every attempt below.
+  const [attemptsOpen, setAttemptsOpen] = useState(false);
   const now = new Date();
   const lead = leadId ? state.leads.find((item) => item.id === leadId) : undefined;
 
@@ -155,8 +159,20 @@ export function ActivityFeed({
     return blob.includes(q.trim().toLowerCase());
   });
 
-  const rows = toolbar && lead ? groupSms(filtered, lead) : collapseAttempts(filtered.map((activity) => ({ type: "item" as const, at: activity.at, activity })), lead);
-  const visible = leadId ? rows : rows.slice(0, 250);
+  // Build the call rollup summary for the All and Calls tabs.
+  const showCallSummary = Boolean(toolbar && lead && (tab === "all" || tab === "calls"));
+  const callActs = showCallSummary ? filtered.filter((a) => a.kind === "call") : [];
+  const attemptedActs = callActs.filter((a) => a.outcome === "attempted" || a.outcome === "voicemail");
+  const hasCallSummary = showCallSummary && callActs.length > 0;
+  // When the summary is collapsed, hide attempted / voicemail calls from the
+  // main feed below so the list stays "connected calls + meetings + demos +
+  // notes + emails + SMS" (Raff, Dec 2026). Expanding brings them back.
+  const feedSource = hasCallSummary && !attemptsOpen
+    ? filtered.filter((a) => !(a.kind === "call" && (a.outcome === "attempted" || a.outcome === "voicemail")))
+    : filtered;
+
+  const rows = toolbar && lead ? groupSms(feedSource, lead) : collapseAttempts(feedSource.map((activity) => ({ type: "item" as const, at: activity.at, activity })), lead);
+  const visibleRows = leadId ? rows : rows.slice(0, 250);
 
   const isJourneyTab = toolbar && tab === "lead-journey";
 
@@ -238,9 +254,18 @@ export function ActivityFeed({
           <LeadJourneyTab lead={lead} />
         ) : (
           <>
-            {visible.length === 0 && <p className="py-8 text-center text-slate-500">No activity matches.</p>}
+            {hasCallSummary && (
+              <CallRollupSummary
+                mostRecent={callActs[0]!}
+                attemptedCount={attemptedActs.length}
+                totalCount={callActs.length}
+                open={attemptsOpen}
+                onToggle={() => setAttemptsOpen((v) => !v)}
+              />
+            )}
+            {visibleRows.length === 0 && !hasCallSummary && <p className="py-8 text-center text-slate-500">No activity matches.</p>}
             <ul className="space-y-2">
-              {visible.map((row) =>
+              {visibleRows.map((row) =>
                 row.type === "sms" && lead ? (
                   <li key={`sms-${row.at}`}>
                     <SmsCard lead={lead} items={row.items} highlight={row.items.some((item) => item.id === highlightId)} />
@@ -368,6 +393,106 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
       </div>
     </article>
   );
+}
+
+/**
+ * Call rollup summary card (Raff, Dec 2026). Sits above the activity feed
+ * on the All and Calls tabs of a lead page. Top line names the most recent
+ * call (any outcome); second line counts attempted-vs-total calls and
+ * doubles as an expand toggle that reveals every attempted call below in
+ * the feed. Dark glass visionOS styling to match the rest of the page.
+ */
+function CallRollupSummary({
+  mostRecent,
+  attemptedCount,
+  totalCount,
+  open,
+  onToggle,
+}: {
+  mostRecent: Activity;
+  attemptedCount: number;
+  totalCount: number;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const connectedCount = totalCount - attemptedCount;
+  const outcomeLabel = callOutcomeShortLabel(mostRecent);
+  const outcomeTone = callOutcomeToneClass(mostRecent);
+  return (
+    <section className="mb-3 overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
+      <div className="flex items-center gap-3 px-3 py-2.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.04]">
+          <CallIcon activity={mostRecent} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2 text-[13px]">
+            <span className="shrink-0 font-semibold text-white/85">Most Recent Call</span>
+            <span className="shrink-0 text-white/40">·</span>
+            <span className="truncate font-medium text-white/80">{mostRecent.user}</span>
+            <span className="shrink-0 text-white/40">·</span>
+            <span className={`shrink-0 rounded-full px-2 py-[1px] text-[11px] font-medium ${outcomeTone}`}>
+              {outcomeLabel}
+            </span>
+          </div>
+        </div>
+        <Avatar name={mostRecent.user} size={22} />
+        <time
+          className="w-[4.8rem] shrink-0 whitespace-nowrap text-right text-[11px] tabular-nums text-white/60"
+          dateTime={mostRecent.at}
+          title={`${formatDayYear(mostRecent.at)} ${formatTime(mostRecent.at)}`}
+        >
+          {formatRowWhen(mostRecent.at)}
+        </time>
+      </div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls="attempted-calls-expanded"
+        className="flex w-full items-center gap-3 border-t border-white/10 bg-white/[0.02] px-3 py-2 text-left transition hover:bg-white/[0.05]"
+      >
+        <ChevronDown
+          size={13}
+          className={`shrink-0 text-white/60 transition-transform ${open ? "" : "-rotate-90"}`}
+          aria-hidden
+        />
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-white/75">
+          <span className="font-semibold text-white/85">Attempted Calls</span>
+          <span className="text-white/40"> · </span>
+          <span className="tabular-nums">{attemptedCount} attempted</span>
+          <span className="text-white/40"> · </span>
+          <span className="tabular-nums">{totalCount} total calls</span>
+          {connectedCount > 0 && (
+            <>
+              <span className="text-white/40"> · </span>
+              <span className="tabular-nums text-emerald-300/90">{connectedCount} connected</span>
+            </>
+          )}
+        </span>
+        <span className="shrink-0 text-[11px] font-medium text-white/50">
+          {open ? "Hide" : "Show"}
+        </span>
+      </button>
+    </section>
+  );
+}
+
+function callOutcomeShortLabel(a: Activity): string {
+  if (a.kind !== "call") return a.kind;
+  if (a.voicemailDrop) return "Voicemail Drop";
+  if (a.outcome === "voicemail") return "Voicemail";
+  if (a.outcome === "attempted") return "No Pickup";
+  if (a.outcome === "answered" && a.direction === "inbound") return "Inbound · Connected";
+  if (a.outcome === "answered") return "Connected";
+  return "No Pickup";
+}
+
+function callOutcomeToneClass(a: Activity): string {
+  if (a.kind !== "call") return "bg-white/[0.08] text-white/80";
+  if (a.outcome === "answered") return "bg-emerald-500/15 text-emerald-200 border border-emerald-400/30";
+  if (a.outcome === "voicemail") return "bg-indigo-500/15 text-indigo-200 border border-indigo-400/30";
+  if (a.outcome === "attempted") return "bg-rose-500/15 text-rose-200 border border-rose-400/30";
+  return "bg-white/[0.08] text-white/80";
 }
 
 function CallAttemptsRow({ items, who, highlight }: { items: Activity[]; who: string; highlight: boolean }) {
