@@ -19,7 +19,6 @@ import {
   Phone,
   Plus,
   StickyNote,
-  TrendingUp,
   PhoneOff,
 } from "lucide-react";
 // CLOSERS and SETTERS lists are no longer needed on the lead page — the
@@ -546,15 +545,9 @@ function LeadHeaderBlock({
               <Clock size={13} className="text-amber-300" />
               Time Zone {tzFullLabel(tz)} · <span className="font-semibold tabular-nums">{localTime}</span>
             </span>
-            {typeof lead.monthlyRevenue === "number" && lead.monthlyRevenue > 0 && (
-              <span
-                className="inline-flex items-center gap-1.5 text-slate-200"
-                title="Reported monthly revenue"
-              >
-                <TrendingUp size={13} className="text-emerald-300" />
-                Monthly Revenue <span className="font-semibold tabular-nums">{formatMoneyShort(lead.monthlyRevenue)}</span>
-              </span>
-            )}
+            {/* Dec 2026 (Raff): Monthly Revenue removed from the header
+                contact strip. The same value still lives in the Opt-in
+                Answers card on the left rail. */}
             {extraContacts.length > 0 && (
               <span className="text-[12px] text-slate-400">
                 +{extraContacts.length} contact{extraContacts.length === 1 ? "" : "s"}
@@ -565,12 +558,6 @@ function LeadHeaderBlock({
       </div>
     </div>
   );
-}
-
-function formatMoneyShort(n: number): string {
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (n >= 1000) return `$${Math.round(n / 1000)}k`;
-  return `$${Math.round(n)}`;
 }
 
 function formatCountdown(ms: number): string {
