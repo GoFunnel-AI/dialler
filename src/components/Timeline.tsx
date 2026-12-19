@@ -1,12 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, CircleCheck, Mail, MessageSquare, PhoneIncoming, PhoneMissed, PhoneOutgoing, StickyNote, Video, Voicemail } from "lucide-react";
-import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { formatDayYear, formatDuration, formatRowWhen, formatTime, sameETDay } from "../lib/format";
-import { rangeBounds } from "../lib/metrics";
 import type { Activity, ActivityKind, Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
-import { Avatar, Menu, MenuItem } from "./ui";
+import { Avatar } from "./ui";
 import { LeadJourneyTab } from "./LeadJourneyTab";
 
 // Tabs per Raff's 18 Dec walkthrough: All | Calls | Emails | SMS |
@@ -39,21 +37,6 @@ export function isMessageOpened(activity: Activity): boolean {
   let h = 0;
   for (let i = 0; i < activity.id.length; i++) h = (h * 31 + activity.id.charCodeAt(i)) | 0;
   return (((h % 10) + 10) % 10) < 6;
-}
-
-function inWindow(iso: string, window: string, now: Date): boolean {
-  const t = new Date(iso).getTime();
-  if (window === "today") {
-    const range = rangeBounds("today", now);
-    return t >= range.start.getTime() && t < range.end.getTime();
-  }
-  if (window === "7") return t >= now.getTime() - 7 * 86400000;
-  if (window === "30") return t >= now.getTime() - 30 * 86400000;
-  if (window === "month") {
-    const range = rangeBounds("mtd", now);
-    return t >= range.start.getTime() && t < range.end.getTime();
-  }
-  return true;
 }
 
 function teammate(items: Activity[], lead: Lead): string {
@@ -122,15 +105,10 @@ export function ActivityFeed({
   const { state, highlightId } = useCrm();
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
-  const [kind, setKind] = useState("all");
-  const [user, setUser] = useState("all");
-  const [contact, setContact] = useState("all");
-  const [window, setWindow] = useState("all");
   // Dec 2026 (Raff): roll attempted calls up into a single two-line summary
   // at the top of the All and Calls tabs. Collapsed by default so the feed
   // stays clean; click to expand and see every attempt below.
   const [attemptsOpen, setAttemptsOpen] = useState(false);
-  const now = new Date();
   const lead = leadId ? state.leads.find((item) => item.id === leadId) : undefined;
 
   const source = useMemo(() => {
@@ -140,20 +118,8 @@ export function ActivityFeed({
       .sort((a, b) => +new Date(b.at) - +new Date(a.at));
   }, [kinds, leadId, state.activities]);
 
-  const users = useMemo(() => {
-    const names = new Set<string>([CURRENT_USER, ...SETTERS, ...CLOSERS]);
-    for (const activity of source) if (activity.user && activity.user !== lead?.name) names.add(activity.user);
-    return [...names];
-  }, [lead?.name, source]);
-
-  const contacts = leadId ? state.contacts.filter((item) => item.leadId === leadId) : [];
-
   const filtered = source.filter((activity) => {
     if (toolbar && !tabOk(activity, tab)) return false;
-    if (kind !== "all" && activity.kind !== kind) return false;
-    if (user !== "all" && activity.user !== user) return false;
-    if (contact !== "all" && activity.contactId !== contact) return false;
-    if (!inWindow(activity.at, window, now)) return false;
     if (!q.trim()) return true;
     const blob = `${activity.user} ${activity.body ?? ""} ${activity.subject ?? ""} ${activity.preview ?? ""} ${activity.title ?? ""}`.toLowerCase();
     return blob.includes(q.trim().toLowerCase());
@@ -204,49 +170,9 @@ export function ActivityFeed({
               </div>
             )}
           </div>
-          {!isJourneyTab && (
-            <div className="mt-3 flex flex-wrap items-center gap-4 text-slate-600">
-              <FilterMenu
-                label="All activities"
-                value={kind}
-                onChange={setKind}
-                options={[
-                  { id: "all", label: "All activities" },
-                  { id: "call", label: "Calls" },
-                  { id: "email", label: "Emails" },
-                  { id: "sms", label: "SMS" },
-                  { id: "note", label: "Notes" },
-                  { id: "meeting", label: "Meetings" },
-                  { id: "task", label: "Tasks" },
-                  { id: "status", label: "Status changes" },
-                ]}
-              />
-              <FilterMenu
-                label="All users"
-                value={user}
-                onChange={setUser}
-                options={[{ id: "all", label: "All users" }, ...users.map((name) => ({ id: name, label: name }))]}
-              />
-              <FilterMenu
-                label="All contacts"
-                value={contact}
-                onChange={setContact}
-                options={[{ id: "all", label: "All contacts" }, ...contacts.map((item) => ({ id: item.id, label: item.name }))]}
-              />
-              <FilterMenu
-                label="All time"
-                value={window}
-                onChange={setWindow}
-                options={[
-                  { id: "all", label: "All time" },
-                  { id: "today", label: "Today" },
-                  { id: "7", label: "Last 7 days" },
-                  { id: "30", label: "Last 30 days" },
-                  { id: "month", label: "This month" },
-                ]}
-              />
-            </div>
-          )}
+          {/* Dec 2026 (Raff): the All activities / All users / All contacts
+              / All time dropdown row is gone. The tabs go straight into the
+              rollup + feed; search still sits inline with the tabs above. */}
         </div>
       )}
       <div className="thin-scroll min-h-0 flex-1 overflow-auto px-4 py-3">
@@ -633,40 +559,3 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
   );
 }
 
-function FilterMenu({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { id: string; label: string }[];
-  onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const current = options.find((option) => option.id === value)?.label ?? label;
-  return (
-    <Menu
-      open={open}
-      onClose={() => setOpen(false)}
-      menuClassName="left-0 top-full mt-1 max-h-64 w-56 overflow-auto"
-      menu={options.map((option) => (
-        <MenuItem
-          key={option.id}
-          onClick={() => {
-            onChange(option.id);
-            setOpen(false);
-          }}
-        >
-          {option.label}
-        </MenuItem>
-      ))}
-    >
-      <button type="button" className="inline-flex items-center gap-1 text-[13px] text-slate-600 hover:text-slate-900" onClick={() => setOpen((v) => !v)}>
-        {current}
-        <ChevronDown size={14} />
-      </button>
-    </Menu>
-  );
-}
