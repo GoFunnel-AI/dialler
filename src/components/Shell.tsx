@@ -271,21 +271,22 @@ function SideLink({
 }
 
 /**
- * Power Dialer side link. When a session is live, points directly at the
- * session's current lead (so middle-click opens it in a new tab); otherwise
- * routes to /dialer which shows a picker.
+ * Power Dialer side link. ALWAYS routes to /dialer, which opens directly
+ * onto the Parallel Multi-Line Power Dialer (Dec 2026 rebuild) — even when
+ * a single-line DialerBar session is live on some lead page. A live
+ * single-line session still shows a small emerald badge with the current
+ * position so the setter can see the DialerBar is running, but the click
+ * target stays the parallel dialer so the Queue + 3-4 live lines are one
+ * click away.
  */
 function DialerSideLink({ active }: { active: boolean }) {
   const session = useActiveSession();
   const activeLead = session?.leadIds[session.index];
-  const to = session && activeLead
-    ? `/leads/${activeLead}?list=${session.listKey}&session=${session.id}`
-    : "/dialer";
   const inSession = Boolean(session && activeLead);
   const activeStyle = active || inSession;
   const indexLabel = session ? `${session.index + 1} / ${session.leadIds.length}` : null;
   return (
-    <GuardedNavLink to={to} className={navClass(activeStyle)} title={inSession ? `Open current call · ${session?.listTitle}` : "Pick a list to dial"}>
+    <GuardedNavLink to="/dialer" className={navClass(activeStyle)} title="Open the Parallel Power Dialer">
       <span className="opacity-90"><PhoneCall size={16} /></span>
       <span className="truncate">Power Dialer</span>
       {inSession && (
