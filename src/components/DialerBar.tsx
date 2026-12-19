@@ -511,7 +511,7 @@ function CallerIdPill({ leadId, leadPhone }: { leadId: string; leadPhone: string
   const trailingLabel = resolved.isManual
     ? "Manual"
     : settings.autoMatch
-      ? `Auto ${autoCountry}`
+      ? "Auto Change Number"
       : "Default";
   const toneClass = resolved.isManual
     ? "border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20"

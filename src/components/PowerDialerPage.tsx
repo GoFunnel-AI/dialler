@@ -16,7 +16,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Activity as ActivityIcon,
   AudioLines,
   Pause,
   Phone,
@@ -335,6 +334,30 @@ function ParallelPowerDialer() {
     },
     [navigate, queue],
   );
+  const handlePickupRef = useRef(handlePickup);
+  handlePickupRef.current = handlePickup;
+
+  // Auto-pickup: 10–12 s after the stage first starts (or after resume),
+  // one of the ringing lines "answers" and we jump straight to that lead's
+  // page. Pausing cancels the countdown so the setter can stay on the
+  // Power Dialer screen uninterrupted; resuming starts a fresh beat.
+  const autoPickupFiredRef = useRef(false);
+  useEffect(() => {
+    if (autoPickupFiredRef.current) return;
+    if (paused) return;
+    const delay = 10_000 + Math.random() * 2_000;
+    const timer = window.setTimeout(() => {
+      if (autoPickupFiredRef.current) return;
+      const currentLines = linesRef.current;
+      if (currentLines.length === 0) return;
+      const live = currentLines.filter((l) => l.phase === "dialing");
+      const pool = live.length > 0 ? live : currentLines;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      autoPickupFiredRef.current = true;
+      handlePickupRef.current(pick);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [paused]);
 
   const totalLeads = queue.length;
   const sets = 0;
@@ -559,7 +582,7 @@ function ParallelStage({
           })}
         </div>
         <p className="mx-auto mt-4 max-w-3xl text-center text-[11px] text-slate-500">
-          Lines auto-cycle to the next lead in the queue after {LINE_DURATION_SEC} s with no answer. Click any line to pick up.
+          Lines auto-cycle to the next queue lead after {LINE_DURATION_SEC} s with no answer. The first line to connect drops the others and opens their lead page automatically.
         </p>
       </div>
     </section>
@@ -583,7 +606,7 @@ function TopControlStrip({
 }) {
   const country = callerId.number?.country ?? callerId.autoCountry;
   const flag = country === "UK" ? "🇬🇧" : "🇺🇸";
-  const autoLabel = callerId.isManual ? "Manual" : country === "UK" ? "Auto UK" : "Auto US";
+  const autoLabel = callerId.isManual ? "Manual" : "Auto Change Number";
   const autoToneClass = callerId.isManual
     ? "border-amber-400/40 bg-amber-500/10 text-amber-100"
     : "border-emerald-400/40 bg-emerald-500/10 text-emerald-100";
@@ -653,7 +676,6 @@ function DialingLineRow({
   divider: boolean;
   onPickup: () => void;
 }) {
-  const [hovered, setHovered] = useState(false);
   if (!item) return null;
 
   const elapsedMs = paused && line.phase !== "cycling" ? LINE_DURATION_SEC * 1000 * 0 : nowMs - line.startAtMs;
@@ -684,25 +706,19 @@ function DialingLineRow({
       ? "text-amber-200"
       : "text-emerald-200";
 
-  // Hover swap happens inside the fixed-width right column so Pick Up can
-  // never touch or overlap the centre chips. The right column keeps a
-  // constant 96 px width whether it shows timer+status or the Pick Up
-  // button, so the rest of the row never jumps.
-  const showPickUp = hovered && !cycling && !paused;
-
+  // Clicking the row is a simulated instant pickup — no explicit Pick Up
+  // button anywhere. Cursor hints the row is clickable; a parent timer
+  // also auto-answers one line after a realistic ringing beat.
   return (
     <div
       className={`relative overflow-hidden ${divider ? "border-b border-white/5" : ""} ${cycling ? "bg-rose-500/[0.03]" : ""}`}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
     >
-      {/* Animated progress fill (behind content) */}
       <div className="pointer-events-none absolute inset-y-0 left-0" style={fillStyle} aria-hidden />
 
       <button
         type="button"
         onClick={onPickup}
-        className="relative z-10 flex w-full items-center gap-3 px-4 py-3 text-left"
+        className="relative z-10 flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition hover:bg-white/[0.02]"
         aria-label={`Pick up call to ${item.lead.name}`}
       >
         <span className="relative shrink-0">
@@ -728,21 +744,13 @@ function DialingLineRow({
             {item.listLabel}
           </span>
         </span>
-        <span className="flex w-[108px] shrink-0 items-center justify-end pl-2 text-right">
-          {showPickUp ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500 px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-[0_0_14px_-4px_rgba(16,185,129,0.8)]">
-              <ActivityIcon size={11} /> Pick Up
-            </span>
-          ) : (
-            <span className="flex flex-col items-end gap-0.5">
-              <span className="font-mono text-[13.5px] font-semibold tabular-nums text-white">
-                {formatMinSec(elapsedSec)}
-              </span>
-              <span className={`text-[10.5px] font-medium ${statusCls}`}>
-                {statusLabel}
-              </span>
-            </span>
-          )}
+        <span className="flex shrink-0 flex-col items-end gap-0.5 pl-3 text-right">
+          <span className="font-mono text-[13.5px] font-semibold tabular-nums text-white">
+            {formatMinSec(elapsedSec)}
+          </span>
+          <span className={`text-[10.5px] font-medium ${statusCls}`}>
+            {statusLabel}
+          </span>
         </span>
       </button>
     </div>

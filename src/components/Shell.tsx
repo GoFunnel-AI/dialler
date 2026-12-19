@@ -238,7 +238,7 @@ export function Shell() {
       </div>
       <Notifications />
       {toast && (
-        <div className="glass-pane fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[13px] text-white">
+        <div className="glass-pane fixed right-3 top-3 z-[60] rounded-full px-3 py-1.5 text-[12px] text-white shadow-lg">
           {toast}
         </div>
       )}

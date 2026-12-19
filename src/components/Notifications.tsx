@@ -211,7 +211,7 @@ export function Notifications() {
   if (!visible.length) return null;
 
   return (
-    <div className="pointer-events-none fixed right-4 top-[72px] z-40 flex w-[320px] flex-col gap-2">
+    <div className="pointer-events-none fixed right-3 top-14 z-50 flex w-[280px] flex-col gap-1.5">
       {visible.map((notification) => (
         <Card
           key={notification.id}
@@ -337,43 +337,43 @@ function Card({
 
   return (
     <article
-      className={`notification-in glass-pane pointer-events-auto rounded-2xl p-3 pl-3.5 text-[13px] text-white ${accent.ring} ${accent.edge}`}
+      className={`notification-in glass-pane pointer-events-auto rounded-xl px-2.5 py-2 pl-3 text-[12px] text-white ${accent.ring} ${accent.edge}`}
       style={paneStyle}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2">
         <KindBadge notification={notification} accentGradient={accent.badgeGradient} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="min-w-0 flex-1 truncate font-semibold">{title}</p>
+          <div className="flex items-center justify-between gap-1.5">
+            <p className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-tight">{title}</p>
             <button
               type="button"
               onClick={() => onDismiss(notification.id)}
-              className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
               aria-label="Dismiss"
             >
-              <X size={14} />
+              <X size={12} />
             </button>
           </div>
 
-          <div className="mt-0.5 flex items-center gap-1.5">
+          <div className="mt-0.5 flex items-center gap-1">
             <ChannelPill paid={isPaid} />
             <FunnelPill funnel={funnel} />
           </div>
 
-          <p className="mt-1 truncate text-[12px] text-slate-400">{subline}</p>
+          <p className="mt-0.5 truncate text-[10.5px] leading-snug text-slate-400">{subline}</p>
 
           {newLead && notification.leadId && (
-            <div className="mt-2 flex gap-2">
+            <div className="mt-1.5 flex gap-1.5">
               <button
                 type="button"
-                className="pill-button flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] text-white"
+                className="pill-button flex items-center gap-1 rounded-full px-2 py-[3px] text-[10.5px] text-white"
                 onClick={() => onClaim(notification)}
               >
-                <Phone size={12} /> Claim & dial
+                <Phone size={10} /> Claim & Dial
               </button>
               <button
                 type="button"
-                className="rounded-full px-3 py-1 text-[12px] text-slate-400 hover:text-white"
+                className="rounded-full px-2 py-[3px] text-[10.5px] text-slate-400 hover:text-white"
                 onClick={() => onDismiss(notification.id)}
               >
                 Later
@@ -382,18 +382,18 @@ function Card({
           )}
 
           {(optIn || direct) && notification.leadId && (
-            <div className="mt-2 flex gap-2">
+            <div className="mt-1.5 flex gap-1.5">
               <button
                 type="button"
-                className="flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold text-white"
+                className="flex items-center gap-1 rounded-full px-2 py-[3px] text-[10.5px] font-semibold text-white"
                 style={{ background: accent.badgeGradient }}
                 onClick={() => onCallNow(notification)}
               >
-                <Phone size={12} /> Call now
+                <Phone size={10} /> Call Now
               </button>
               <button
                 type="button"
-                className="rounded-full px-3 py-1 text-[12px] text-slate-400 hover:text-white"
+                className="rounded-full px-2 py-[3px] text-[10.5px] text-slate-400 hover:text-white"
                 onClick={() => onDismiss(notification.id)}
               >
                 Later
@@ -466,18 +466,18 @@ function KindBadge({
 }) {
   const icon =
     notification.kind === "new-lead" ? (
-      <Flame size={18} />
+      <Flame size={13} />
     ) : notification.kind === "new-opt-in" ? (
-      <Download size={18} />
+      <Download size={13} />
     ) : (
-      <CalendarClock size={18} />
+      <CalendarClock size={13} />
     );
   return (
     <span
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl text-white"
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-white"
       style={{
         background: accentGradient,
-        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.25), 0 6px 14px -6px rgba(0,0,0,0.6)",
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.25), 0 4px 10px -4px rgba(0,0,0,0.6)",
       }}
     >
       {icon}
