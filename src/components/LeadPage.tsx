@@ -175,10 +175,10 @@ export function LeadPage() {
             <button
               type="button"
               onClick={() => setStatusOpen((v) => !v)}
-              className={`${PILL_BASE} ${leadStatusClass(lead.status)} inline-flex w-full items-center justify-center gap-1 px-2 py-0.5 text-[11px] leading-none`}
+              className={`${PILL_BASE} ${leadStatusClass(lead.status)} inline-flex items-center gap-1`}
               title="Change lead status"
             >
-              <span className="font-medium leading-none">{lead.status}</span>
+              <span className="leading-none">{lead.status}</span>
               <ChevronDown size={11} strokeWidth={2.5} className="opacity-80" aria-hidden />
             </button>
           </Menu>
@@ -497,17 +497,19 @@ function LeadHeaderBlock({
         : null;
   return (
     <div className="border-b border-white/10 bg-[#141416] px-4 pt-4 pb-3">
-      <div className="flex items-start gap-3">
-        <div className="flex w-12 shrink-0 flex-col items-stretch gap-1.5">
-          <Avatar name={lead.name} size={48} rounded="lg" />
-          {statusMenu}
-        </div>
+      <div className="flex items-start gap-3.5">
+        {/* Dec 2026 (Raff v2): keep the square initials avatar on its own
+            on the left, flush with the single action row below. The lead
+            status pill moved OUT from under the avatar and sits inline on
+            the top name row next to the source pill. */}
+        <Avatar name={lead.name} size={44} rounded="xl" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="truncate text-[20px] font-semibold tracking-tight text-white">{lead.name}</h1>
             <span className={`${PILL_BASE} ${pillToneClass(label === "Resource Opt-In" || label === "DM Setter Lead" ? "emerald" : label === "Webinar Opt-In" || label === "Organic (Instagram)" ? "violet" : label === "Referral" ? "slateStrong" : label === "Organic (YouTube)" ? "rose" : "sky")}`}>
               {label}
             </span>
+            {statusMenu}
             {activeLock && (
               <span
                 className={`${PILL_BASE} ${pillToneClass(activeLock.kind === "first-dial" ? "amber" : "emerald")} inline-flex items-center gap-1`}

@@ -11,12 +11,13 @@ export function Avatar({
 }: {
   name: string;
   size?: number;
-  rounded?: "full" | "lg";
+  rounded?: "full" | "lg" | "xl";
 }) {
   // Subscribes to the profile photo store — any upload in Settings flips every
   // Avatar for that name across the app from initials to the photo instantly.
   const photo = useProfilePhoto(name);
-  const roundedClass = rounded === "full" ? "rounded-full" : "rounded-lg";
+  const roundedClass =
+    rounded === "full" ? "rounded-full" : rounded === "xl" ? "rounded-xl" : "rounded-lg";
   if (photo) {
     return (
       <img
