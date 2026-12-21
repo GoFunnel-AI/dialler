@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
 import { CalendarClock, Download, Flame, Phone, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
+import { getSnapshot, hasLiveCall, startSession } from "../lib/powerDialerStore";
+import { isNavigationLocked, useLockAwareNavigate } from "../lib/navigationLock";
 import { formatRowWhen, formatTime } from "../lib/format";
 import { play as playSound, unlockOnFirstInteraction } from "../lib/notificationSounds";
 import type { FunnelType, Lead, Notification as Ntf, Opportunity } from "../types";
@@ -34,13 +35,14 @@ export function Notifications() {
   const {
     state,
     claimLead,
-    logDial,
     dismissNotification,
     pushNotification,
     touchDial,
     updateLead,
+    flash,
   } = useCrm();
-  const navigate = useNavigate();
+  // Lock-aware: a live call or a running Power Dialer shift keeps the person where they are.
+  const navigate = useLockAwareNavigate();
   const generatedRef = useRef(false);
   const tickRef = useRef(0);
   const playedRef = useRef<Set<string>>(new Set());
@@ -226,12 +228,35 @@ export function Notifications() {
 
   function claimAndDial(notification: Ntf) {
     if (!notification.leadId) return;
+    if (hasLiveCall()) {
+      flash("Finish the call in the dialer first");
+      return;
+    }
+    // Don't drop a list the setter is working through: they end it first.
+    const running = getSnapshot();
+    if (running && running.phase !== "complete" && running.leadIds.length > 1) {
+      flash("End the current dial session first");
+      return;
+    }
+    const to = `/leads/${notification.leadId}`;
+    // Refused while locked (the lock's own banner says why): claim nothing, dial nothing.
+    if (isNavigationLocked()) {
+      navigate(to);
+      return;
+    }
     const lead = claimLead(notification.leadId);
     if (!lead) return;
-    logDial({ leadId: notification.leadId, outcome: "attempted", durationSec: 0, mode: "triage" });
-    touchDial();
+    // A one-lead dial session: the lead page places the real call through
+    // the dialer and logs it (Triage) when it ends.
     const list = routeForLead(lead, notification.kind);
-    navigate(`/leads/${notification.leadId}?list=${encodeURIComponent(list)}`);
+    const sessionId = startSession({
+      listTitle: "Single Dial",
+      listKey: `single:${list}`,
+      leadIds: [lead.id],
+      mode: "triage",
+    });
+    touchDial();
+    navigate(`${to}?list=${encodeURIComponent(list)}${sessionId ? `&session=${sessionId}` : ""}`);
   }
 }
 

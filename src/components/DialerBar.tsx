@@ -24,15 +24,26 @@ import {
   back,
   completeWrap,
   endSession,
+  isCallLive,
   isInSession,
-  markPickupLocal,
+  retryCall,
   setAutoSmsNotice,
   setCountdownSec,
   setPaused,
   setPhase,
   setSkipReason,
   type ActiveSession,
+  type LiveCall,
 } from "../lib/powerDialerStore";
+import {
+  callLabel,
+  canMark,
+  markCall,
+  placeCall,
+  skipLead,
+  useDialerFrame,
+  type DialerFrameState,
+} from "../lib/clickToCall";
 import { setCallActive } from "../lib/notificationSounds";
 import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
 import { callCadence } from "../lib/callCadence";
@@ -60,23 +71,31 @@ const SKIP_MS = 1500;
  * button, the disposition buttons, a quick note field and Pause / Back /
  * Skip / End controls. Drives the session state in `powerDialerStore`.
  *
+ * Each lead that passes the auto-skip rules gets a REAL call through the
+ * GoFunnel dialer frame (`placeCall`); the call state shown here comes only
+ * from what the frame says (ringing → connected → call_ended). The setter's
+ * Pickup / No Pickup is logged in the CRM once the call has ended.
+ *
  * Only renders when the current lead is the session's current lead —
  * navigating away from the session temporarily hides the bar, and the
  * sidebar Power Dialer link brings the user back.
  */
 export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
   const session = useActiveSession();
+  const frame = useDialerFrame();
   const navigate = useNavigate();
   const {
     state,
-    logDial,
     touchDial,
     setOnCall,
-    markPickup,
-    sendFirstDialSms,
     canClaimNow,
     applyPreCallDisposition,
   } = useCrm();
+  const call = session?.call ?? null;
+  const live = isCallLive(call);
+  // The setter stays on this lead while the call is live, and after it ends
+  // until Pickup / No Pickup is marked.
+  const mustStay = live || (session?.phase === "ringing" && !!call && canMark(call) && (call.untracked || call.status === "ended"));
 
   const me = state.session.signedInAs ?? "Raff Talbot";
   const currentLeadId = session?.leadIds[session.index];
@@ -122,26 +141,24 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     return () => window.clearInterval(t);
   }, [session?.id, session?.phase]);
 
-  // Keep the chime-mute + idle-pause active while on a call.
+  // Keep the chime-mute + idle-pause active while a real call is live.
   useEffect(() => {
-    const active = session?.phase === "ringing" || session?.phase === "connected";
-    setCallActive(Boolean(active));
-    setOnCall(Boolean(active));
+    setCallActive(live);
+    setOnCall(live);
     return () => {
       setCallActive(false);
       setOnCall(false);
     };
-  }, [session?.phase, setOnCall]);
+  }, [live, setOnCall]);
 
   // Refresh the dial stamp on each tick while on a call, matching the old
   // Power Dialer page's defence-in-depth against idle logout.
   useEffect(() => {
-    if (!session) return;
-    if (session.phase !== "ringing" && session.phase !== "connected") return;
+    if (!session || !live) return;
     touchDial();
     const t = window.setInterval(() => touchDial(), 60_000);
     return () => window.clearInterval(t);
-  }, [session?.phase, session?.id, touchDial]);
+  }, [live, session?.id, touchDial]);
 
   // When the session's current lead changes, navigate the URL to it and run
   // the auto-skip rules (DNC / out-of-hours / cooldown / exclusive lock).
@@ -156,26 +173,36 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       return;
     }
     // Only evaluate auto-skip rules when the phase enters 'ringing' on this
-    // lead and we haven't overridden it.
+    // lead, before its call is placed, and we haven't overridden it.
     if (session.phase !== "ringing") return;
+    if (session.call) return;
     const targetLead = state.leads.find((l) => l.id === targetId);
     if (!targetLead) return;
-    if (session.overrides.includes(targetId)) return;
+    // Do Not Call is a hard block: no "Dial anyway" can place a real call to
+    // it (skipLead marks it refused, which hides that button).
     if (targetLead.dnc) {
-      setPhase("skipped");
-      setSkipReason("Do Not Call");
+      skipLead("Do Not Call");
+      return;
+    }
+    // Cooldown is hard too, even for a lead overridden earlier: the CRM refuses
+    // to log a dial to a lead on cooldown, so a real call would go unrecorded.
+    if (cooldownLeft > 0) {
+      setPhase("cooldown");
+      setSkipReason(`Whisperflow cooldown · ${cooldownLeft}s left`);
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
+      return;
+    }
+    // "Dial anyway" skips the CRM's own soft rules below (calling window,
+    // exclusive lock, cadence), as it did before calls were real.
+    // The dialer still enforces its own Do Not Call list and calling hours
+    // (a 409 about the number skips the lead).
+    if (session.overrides.includes(targetId)) {
+      dialNow(targetLead);
       return;
     }
     if (!inWindow) {
       setPhase("skipped");
       setSkipReason(`Outside calling window (local ${localTime})`);
-      if (!session.paused) window.setTimeout(advance, SKIP_MS);
-      return;
-    }
-    if (cooldownLeft > 0) {
-      setPhase("cooldown");
-      setSkipReason(`Whisperflow cooldown · ${cooldownLeft}s left`);
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
       return;
     }
@@ -198,12 +225,27 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
       return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.index, session?.phase, session?.id, inWindow, cooldownLeft]);
+    dialNow(targetLead);
 
-  // Countdown → advance.
+    // Every rule passed (or the setter pressed Dial anyway): place the real
+    // call, unless the session is paused (Resume places it).
+    function dialNow(target: { id: string; name: string }) {
+      if (!session || session.paused) return;
+      if (!contact?.phone) {
+        skipLead("No phone on file");
+        return;
+      }
+      void placeCall({ leadId: target.id, phone: contact.phone, name: target.name, email: contact.email });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // leadIdInView: after advance() the first run only moves the URL to the
+    // next lead; the rules (and the call) run once the page is on it.
+  }, [session?.index, session?.phase, session?.id, session?.paused, session?.call, leadIdInView, inWindow, cooldownLeft]);
+
+  // Countdown → advance. Waits for a live call to end (a disposition can be
+  // picked while still talking).
   useEffect(() => {
-    if (!session || session.phase !== "countdown" || session.paused) return;
+    if (!session || session.phase !== "countdown" || session.paused || live) return;
     setCountdownSec(COUNTDOWN_MS / 1000);
     const start = Date.now();
     const i = window.setInterval(() => {
@@ -215,7 +257,7 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       window.clearInterval(i);
       window.clearTimeout(t);
     };
-  }, [session?.phase, session?.paused, session?.id]);
+  }, [session?.phase, session?.paused, session?.id, live]);
 
   // Keyboard shortcuts while a session is live and the viewer is on its lead.
   // Raff (17 Dec Push 7 walkthrough): "1" jumps to the next lead when the
@@ -237,11 +279,10 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
           return;
         }
       }
-      // "1" = Next Lead. Only when nav isn't locked to this lead — the
-      // ringing phase holds the lock until Pickup / No Pickup / Voicemail
-      // Drop is logged.
+      // "1" = Next Lead. Only when nav isn't locked to this lead — a live
+      // call (and, after it, a missing Pickup / No Pickup) holds the lock.
       if (event.key === "1") {
-        if (session.phase === "ringing" || session.phase === "connected") return;
+        if (mustStay) return;
         event.preventDefault();
         advance();
         return;
@@ -250,10 +291,11 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
         event.preventDefault();
         setPaused(!session.paused);
       } else if (event.key === "ArrowRight" || event.key === "s") {
-        if (session.phase === "ringing" || session.phase === "connected") return;
+        if (mustStay) return;
         event.preventDefault();
         advance();
       } else if (event.key === "ArrowLeft" || event.key === "b") {
+        if (mustStay) return;
         event.preventDefault();
         back();
       } else if (event.key === "Escape") {
@@ -264,44 +306,32 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCurrent, session?.phase, session?.paused, session?.id]);
+  }, [isCurrent, session?.phase, session?.paused, session?.id, mustStay, live]);
 
   // Don't render if no session or not on the session's current lead.
   if (!session || !lead || !isCurrent) return null;
 
   const total = session.leadIds.length;
-  const callSeconds = session.callStartMs ? Math.floor((nowTs - session.callStartMs) / 1000) : 0;
+  // The timer runs from the moment the dialer said the call started (or connected).
+  const timerFrom = call?.connectedAtMs ?? call?.startedAtMs ?? null;
+  const callSeconds = timerFrom ? Math.floor(((call?.endedAtMs ?? nowTs) - timerFrom) / 1000) : 0;
 
+  // Pickup / No Pickup / Voicemail Drop mark the call; it is logged in the
+  // CRM when the call ends (ClickToCallPanel), with the dialer's real duration.
   function onPickedUp() {
-    if (!lead) return;
-    markPickup(lead.id);
-    markPickupLocal();
+    markCall("answered");
     touchDial();
   }
 
-  function onNoAnswer(outcome: "attempted" | "voicemail") {
-    if (!lead) return;
-    logDial({ leadId: lead.id, outcome, durationSec: 0, mode: "outbound" });
-
-    // First-dial auto SMS + 30-min lock on brand-new leads with no prior outbound.
-    const priorOutbound = state.activities.some(
-      (a) => a.leadId === lead.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
-    );
-    if (!priorOutbound) {
-      sendFirstDialSms(lead.id);
-      const first = lead.name.split(/\s+/)[0] ?? lead.name;
-      const resource = lead.optInResource || "the resource";
-      setAutoSmsNotice(`Hey ${first}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
-    }
-    setPhase("countdown");
+  function onNoAnswer() {
+    markCall("attempted");
     touchDial();
   }
 
   function onPreCallDisposition(disp: PreCallDisposition) {
     if (!lead || !session) return;
-    // The Picked Up call activity is already on the feed (markPickup logged
-    // it when the setter pressed Pickup). Here we just tag the lead with
-    // the disposition + advance.
+    // Tag the lead with the disposition; the next lead comes up once the
+    // call has ended and been logged.
     applyPreCallDisposition(lead.id, disp.id);
     completeWrap({ isSet: !!disp.isSet });
     touchDial();
@@ -327,30 +357,22 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     } catch {
       /* ignore */
     }
-    logDial({
-      leadId: lead.id,
-      outcome: "attempted",
-      durationSec: 0,
-      mode: "outbound",
-      voicemailDrop: true,
-    });
+    // Logged as No Pickup (Voicemail Drop) when the call ends, with the
+    // first-dial auto SMS on brand-new leads, same as No Pickup.
+    markCall("voicemail");
     setVmDropPrompt("dropped");
-    // Mirror the first-dial auto-SMS behaviour from onNoAnswer so a dropped
-    // voicemail on a brand-new lead still fires the 30-min lock + SMS.
-    const priorOutbound = state.activities.some(
-      (a) => a.leadId === lead.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
-    );
-    if (!priorOutbound) {
-      sendFirstDialSms(lead.id);
-      const first = lead.name.split(/\s+/)[0] ?? lead.name;
-      const resource = lead.optInResource || "the resource";
-      setAutoSmsNotice(`Hey ${first}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
-    }
-    setPhase("countdown");
     touchDial();
   }
 
   function onEnd() {
+    if (live) {
+      const ok = window.confirm("A call is still live in the dialer. End the session anyway? This drops the call and it isn't logged in the CRM.");
+      if (!ok) return;
+    } else if (call && canMark(call)) {
+      const ok = window.confirm("This call isn't logged yet. End the session anyway? Press Cancel, then Pickup or No Pickup, to log it.");
+      if (!ok) return;
+    }
+    // Ending the session closes the dialer frame (ClickToCallPanel).
     const key = session?.listKey ?? "";
     endSession();
     // "single:..." sessions are started from the lead page's Dial button —
@@ -367,8 +389,10 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     }
   }
 
-  const stateText = phaseLabel(session, inWindow, localTime);
-  const stateTone = phaseTone(session.phase);
+  // While a call exists on this lead the chip shows what the dialer says.
+  const showCallState = !!call && (live || session.phase === "ringing");
+  const stateText = showCallState && call ? callLabel(call, frame) : phaseLabel(session, inWindow, localTime);
+  const stateTone = showCallState && call ? callTone(call) : phaseTone(session.phase);
 
   return (
     <div className="sticky top-0 z-30 border-b border-white/10 bg-[rgba(16,18,24,0.92)] px-4 py-2.5 backdrop-blur-md shadow-[0_2px_10px_-4px_rgba(0,0,0,0.5)]">
@@ -383,8 +407,14 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
         {/* 17 Dec Push 7: hide the state pill entirely during the wrap phase
             (post-Pickup disposition selection) — the Pre-Call Disposition
             buttons in row 2 already communicate what the setter needs to do. */}
-        {session.phase !== "wrap" && (
-          <StateChip tone={stateTone} label={stateText} timer={fmtDuration(callSeconds)} phase={session.phase} />
+        {(session.phase !== "wrap" || live) && (
+          <StateChip
+            tone={stateTone}
+            label={stateText}
+            timer={fmtDuration(callSeconds)}
+            showTimer={showCallState && !!timerFrom && (live || call?.status === "ended")}
+            pulse={call?.status === "ringing" || call?.status === "placing" || call?.status === "opening" || call?.status === "dialing"}
+          />
         )}
         {lead.firstDialUntil && Date.now() < +new Date(lead.firstDialUntil) && (
           <LockChip label={`${lead.firstDialBy ?? "Setter"} · ${fmtCountdown(+new Date(lead.firstDialUntil) - Date.now())} left`} tone="amber" />
@@ -400,18 +430,18 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
             {session.paused ? <Play size={13} /> : <Pause size={13} />}
             {session.paused ? "Resume" : "Pause"}
           </SessionButton>
-          <SessionButton onClick={back} disabled={session.index === 0} title="Previous lead (←)">
+          <SessionButton
+            onClick={back}
+            disabled={session.index === 0 || mustStay}
+            title={mustStay ? stayReason(call) : "Previous lead (←)"}
+          >
             <ArrowLeft size={13} />
             Back
           </SessionButton>
           <SessionButton
             onClick={advance}
-            disabled={session.phase === "ringing" || session.phase === "connected"}
-            title={
-              session.phase === "ringing" || session.phase === "connected"
-                ? "Mark Pickup Or No Pickup"
-                : "Skip to next (→)"
-            }
+            disabled={mustStay}
+            title={mustStay ? stayReason(call) : "Skip to next (→)"}
           >
             Skip
             <SkipForward size={13} />
@@ -426,23 +456,31 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       {/* Row 2: actions for the current phase. */}
       <div className="mt-2">
         {session.phase === "ringing" || session.phase === "connected" ? (
-          <RingingRow
+          <CallRow
+            call={call}
+            frame={frame}
+            paused={session.paused}
             onPickedUp={onPickedUp}
-            onNoPickup={() => onNoAnswer("attempted")}
+            onNoPickup={onNoAnswer}
             onVoicemailDrop={onVoicemailDropClick}
+            onRetry={retryCall}
           />
         ) : session.phase === "wrap" ? (
           <WrapRow
             onNextLead={advance}
+            nextLeadDisabled={live}
             onPick={onPreCallDisposition}
           />
         ) : session.phase === "countdown" ? (
-          <CountdownRow seconds={session.countdownSec} onAdvanceNow={advance} paused={session.paused} />
+          <CountdownRow seconds={session.countdownSec} onAdvanceNow={advance} paused={session.paused} waitingForCall={live} />
         ) : session.phase === "skipped" || session.phase === "cooldown" ? (
           <SkipRow
             reason={session.skipReason ?? "Skipping"}
             onSkipNow={advance}
-            onDialAnyway={() => {
+            // Not offered for the dialer's own refusals (Do Not Call, a block, no
+            // phone), nor for a cooldown: the CRM refuses to log a dial to a lead
+            // on cooldown, so a real call placed through it would go unrecorded.
+            onDialAnyway={call?.status === "refused" || session.phase === "cooldown" ? undefined : () => {
               if (!lead) return;
               addOverride(lead.id);
             }}
@@ -480,6 +518,10 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       )}
     </div>
   );
+}
+
+function stayReason(call: LiveCall | null): string {
+  return isCallLive(call) ? "Hang up in the dialer first" : "Mark Pickup Or No Pickup";
 }
 
 // Guard to re-export so LeadPage can decide whether to render the bar.
@@ -674,12 +716,14 @@ function StateChip({
   tone,
   label,
   timer,
-  phase,
+  showTimer,
+  pulse,
 }: {
   tone: "sky" | "emerald" | "amber" | "slate" | "rose";
   label: string;
   timer: string;
-  phase: ActiveSession["phase"];
+  showTimer: boolean;
+  pulse: boolean;
 }) {
   const palette: Record<typeof tone, { bg: string; dot: string; text: string }> = {
     sky: { bg: "bg-sky-500/15", dot: "bg-sky-300", text: "text-sky-100" },
@@ -689,10 +733,9 @@ function StateChip({
     slate: { bg: "bg-white/[0.05]", dot: "bg-white/50", text: "text-slate-200" },
   };
   const p = palette[tone];
-  const showTimer = phase === "ringing" || phase === "connected";
   return (
-    <div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] ${p.bg} ${p.text}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${p.dot} ${phase === "ringing" ? "animate-pulse" : ""}`} />
+    <div className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] ${p.bg} ${p.text}`} data-testid="call-state">
+      <span className={`h-1.5 w-1.5 rounded-full ${p.dot} ${pulse ? "animate-pulse" : ""}`} />
       <span className="font-medium">{label}</span>
       {showTimer && (
         <span className="inline-flex items-center gap-1 tabular-nums text-[11px] text-white/70">
@@ -743,14 +786,86 @@ function SessionButton({
   );
 }
 
+/**
+ * CallRow — row 2 while the current lead's call is being placed or is live.
+ * Shows what the dialer is doing, Pickup / No Pickup / Voicemail Drop once
+ * there is a call to mark, and Try again after a dialer problem.
+ */
+function CallRow({
+  call,
+  frame,
+  paused,
+  onPickedUp,
+  onNoPickup,
+  onVoicemailDrop,
+  onRetry,
+}: {
+  call: LiveCall | null;
+  frame: DialerFrameState;
+  paused: boolean;
+  onPickedUp: () => void;
+  onNoPickup: () => void;
+  onVoicemailDrop: () => void;
+  onRetry: () => void;
+}) {
+  if (!call) {
+    return (
+      <div className="flex items-center gap-2 text-[12px] text-slate-200">
+        {paused ? "Paused · press Resume to call this lead" : "Connecting dialer…"}
+      </div>
+    );
+  }
+  if (call.status === "error" || call.status === "failed") {
+    const text = call.status === "failed"
+      ? `Call didn't go through · ${call.failReason ?? "the dialer couldn't place it"}`
+      : call.error?.message ?? "The dialer had a problem.";
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-[12px] text-rose-100" role="alert">
+        <span className="min-w-0">{text}</span>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-slate-100 hover:border-white/25"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (canMark(call)) {
+    const hint = call.untracked
+      ? "Calling in your open dialer · Hang up there, then Mark Pickup Or No Pickup"
+      : call.status === "ended"
+        ? "Call ended · Mark Pickup Or No Pickup"
+        : "Mark Pickup Or No Pickup";
+    return <RingingRow onPickedUp={onPickedUp} onNoPickup={onNoPickup} onVoicemailDrop={onVoicemailDrop} hint={hint} />;
+  }
+  if (call.mark && !call.logged) {
+    return (
+      <div className="flex items-center gap-2 text-[12px] text-slate-200">
+        {call.mark === "voicemail" ? "Voicemail Drop marked" : "No Pickup marked"} · hang up in the dialer to log it and move on
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 text-[12px] text-slate-200">
+      {frame.signedIn === false
+        ? "Sign in to the dialer on the left to place the call"
+        : "Connecting dialer…"}
+    </div>
+  );
+}
+
 function RingingRow({
   onPickedUp,
   onNoPickup,
   onVoicemailDrop,
+  hint,
 }: {
   onPickedUp: () => void;
   onNoPickup: () => void;
   onVoicemailDrop: () => void;
+  hint: string;
 }) {
   // 17 Dec Push 7: during the ringing / pre-answer phase we expose ONLY the
   // three live-call actions. Disposition buttons (including Nurture /
@@ -782,7 +897,7 @@ function RingingRow({
       >
         <Voicemail size={13} /> Voicemail Drop
       </button>
-      <span className="ml-auto text-[11px] font-medium text-amber-200">Mark Pickup Or No Pickup</span>
+      <span className="ml-auto text-[11px] font-medium text-amber-200">{hint}</span>
     </div>
   );
 }
@@ -863,7 +978,7 @@ function VoicemailDropPrompt({
       <Check size={13} className="text-emerald-300" />
       <span className="flex-1">
         <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">Voicemail Dropped</span>
-        Logged as No Pickup (Voicemail Drop). Advancing to the next lead…
+        Logged as No Pickup (Voicemail Drop) when the call ends, then the next lead comes up.
       </span>
     </div>
   );
@@ -879,9 +994,12 @@ function VoicemailDropPrompt({
  */
 function WrapRow({
   onNextLead,
+  nextLeadDisabled,
   onPick,
 }: {
   onNextLead: () => void;
+  /** True while the call is still live: the next lead comes up after it ends. */
+  nextLeadDisabled: boolean;
   onPick: (disp: PreCallDisposition) => void;
 }) {
   return (
@@ -889,8 +1007,9 @@ function WrapRow({
       <button
         type="button"
         onClick={onNextLead}
-        className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-[12px] font-semibold text-sky-100 hover:bg-sky-500/25"
-        title="Advance to the next lead (1)"
+        disabled={nextLeadDisabled}
+        className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-[12px] font-semibold text-sky-100 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+        title={nextLeadDisabled ? "Hang up in the dialer first" : "Advance to the next lead (1)"}
       >
         <span className="rounded-md bg-sky-400/25 px-1.5 py-[1px] text-[10px] font-bold tabular-nums text-sky-50">1</span>
         Next Lead
@@ -919,7 +1038,24 @@ function WrapRow({
 // (Legacy `dispositionButtonTone` removed — WrapRow uses `preCallPillClass`
 // from `src/lib/dispositions.ts` as the single source of truth.)
 
-function CountdownRow({ seconds, onAdvanceNow, paused }: { seconds: number; onAdvanceNow: () => void; paused: boolean }) {
+function CountdownRow({
+  seconds,
+  onAdvanceNow,
+  paused,
+  waitingForCall,
+}: {
+  seconds: number;
+  onAdvanceNow: () => void;
+  paused: boolean;
+  waitingForCall: boolean;
+}) {
+  if (waitingForCall) {
+    return (
+      <div className="flex items-center gap-2 text-[12px] text-slate-200">
+        The next lead comes up after the call ends · hang up in the dialer when you're done
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px] text-slate-200">
       <span>
@@ -944,7 +1080,8 @@ function SkipRow({
 }: {
   reason: string;
   onSkipNow: () => void;
-  onDialAnyway: () => void;
+  /** Left out when the dialer itself refused the number. */
+  onDialAnyway?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px] text-amber-100">
@@ -956,13 +1093,15 @@ function SkipRow({
       >
         Skip now <SkipForward size={12} />
       </button>
-      <button
-        type="button"
-        onClick={onDialAnyway}
-        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-slate-100 hover:border-white/25"
-      >
-        Dial anyway
-      </button>
+      {onDialAnyway && (
+        <button
+          type="button"
+          onClick={onDialAnyway}
+          className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-slate-100 hover:border-white/25"
+        >
+          Dial anyway
+        </button>
+      )}
     </div>
   );
 }
@@ -985,7 +1124,8 @@ function CompleteRow({ onEnd }: { onEnd: () => void }) {
 
 function phaseLabel(session: ActiveSession, inWindow: boolean, localTime: string): string {
   const { phase, paused } = session;
-  if (phase === "ringing") return paused ? "Paused" : "Ringing";
+  // Before the call is placed; once it is, the chip shows the dialer's own state (callLabel).
+  if (phase === "ringing") return paused ? "Paused" : "Connecting dialer…";
   if (phase === "connected") return "Connected";
   // The wrap pill itself is hidden during the post-Pickup disposition phase
   // (see row 1), so this label is a defensive fallback only.
@@ -995,6 +1135,24 @@ function phaseLabel(session: ActiveSession, inWindow: boolean, localTime: string
   if (phase === "cooldown") return session.skipReason ?? "Cooldown";
   if (phase === "complete") return "Complete";
   return inWindow ? "Ready" : `Outside window · ${localTime}`;
+}
+
+function callTone(call: LiveCall): "sky" | "emerald" | "amber" | "slate" | "rose" {
+  switch (call.status) {
+    case "ringing":
+    case "dialing":
+      return "sky";
+    case "connected":
+      return "emerald";
+    case "on_hold":
+    case "refused":
+      return "amber";
+    case "failed":
+    case "error":
+      return "rose";
+    default:
+      return "slate";
+  }
 }
 
 function phaseTone(phase: ActiveSession["phase"]): "sky" | "emerald" | "amber" | "slate" | "rose" {
