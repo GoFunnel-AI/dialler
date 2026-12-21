@@ -307,7 +307,7 @@ function OrgSwitcher() {
         open={open}
         onClose={() => setOpen(false)}
         className="w-full"
-        menuClassName="left-0 right-0 top-full mt-1"
+        placement="bottom-stretch"
         menu={
           <div className="px-3 py-2 text-[13px] text-slate-700">
             <div className="font-medium">License & Scale</div>
@@ -336,7 +336,7 @@ function UserMenu({ onReset }: { onReset: () => void }) {
       open={open}
       onClose={() => setOpen(false)}
       className="w-full"
-      menuClassName="bottom-full left-0 mb-1"
+      placement="top-start"
       menu={
         <>
           <div className="px-3 py-2">

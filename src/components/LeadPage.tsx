@@ -344,7 +344,7 @@ export function LeadPage() {
           <Menu
             open={moreOpen}
             onClose={() => setMoreOpen(false)}
-            menuClassName="right-0 top-full mt-1"
+            placement="bottom-end"
             menu={
               <MenuItem
                 onClick={() => {

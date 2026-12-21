@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { colorFor, initials } from "../lib/people";
 import { useProfilePhoto } from "../lib/profilePhotos";
 import type { DotKind } from "../lib/views";
@@ -127,13 +128,35 @@ export function useDismiss(open: boolean, onClose: () => void) {
   return ref;
 }
 
+/** Where the floating menu sits relative to its trigger.
+ *  - `bottom-start` (default): menu's top-left aligned to trigger's bottom-left.
+ *  - `bottom-end`:              menu's top-right aligned to trigger's bottom-right.
+ *  - `bottom-stretch`:          menu's top aligned to trigger's bottom, width matches trigger.
+ *  - `top-start`:               menu's bottom-left aligned to trigger's top-left (grows upward).
+ *  - `top-end`:                 menu's bottom-right aligned to trigger's top-right (grows upward).
+ */
+export type MenuPlacement =
+  | "bottom-start"
+  | "bottom-end"
+  | "bottom-stretch"
+  | "top-start"
+  | "top-end";
+
+/** Lead Page bug (Dec 2026, Raff): the Disposition / status / overflow dropdowns
+ *  sat inside a `.overflow-x-auto` action bar, so their absolutely-positioned
+ *  <div> was being clipped by the scroll container. We now render every Menu
+ *  through a React portal into document.body at a position computed from the
+ *  trigger's getBoundingClientRect(), so no ancestor's `overflow-*` or
+ *  stacking context can ever hide it. */
 export function Menu({
   open,
   onClose,
   children,
   menu,
   className = "",
-  menuClassName = "left-0 top-full mt-1",
+  menuClassName = "",
+  placement = "bottom-start",
+  offset = 4,
 }: {
   open: boolean;
   onClose: () => void;
@@ -141,16 +164,155 @@ export function Menu({
   menu: ReactNode;
   className?: string;
   menuClassName?: string;
+  placement?: MenuPlacement;
+  /** Gap between trigger edge and menu edge, in px. Default 4. */
+  offset?: number;
 }) {
-  const ref = useDismiss(open, onClose);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width?: number; maxHeight?: number } | null>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  const reposition = useCallback(() => {
+    const trig = triggerRef.current;
+    if (!trig) return;
+    const r = trig.getBoundingClientRect();
+    const menuEl = menuRef.current;
+    const mW = menuEl?.offsetWidth ?? 0;
+    const mH = menuEl?.offsetHeight ?? 0;
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+    let top: number;
+    let left: number;
+    let width: number | undefined;
+    switch (placement) {
+      case "bottom-end":
+        top = r.bottom + offset;
+        left = r.right - mW;
+        break;
+      case "bottom-stretch":
+        top = r.bottom + offset;
+        left = r.left;
+        width = r.width;
+        break;
+      case "top-start":
+        top = r.top - offset - mH;
+        left = r.left;
+        break;
+      case "top-end":
+        top = r.top - offset - mH;
+        left = r.right - mW;
+        break;
+      case "bottom-start":
+      default:
+        top = r.bottom + offset;
+        left = r.left;
+        break;
+    }
+    // Keep the menu inside the viewport horizontally.
+    const effectiveWidth = width ?? mW;
+    if (effectiveWidth > 0) {
+      if (left + effectiveWidth > vw - 8) left = vw - 8 - effectiveWidth;
+      if (left < 8) left = 8;
+    }
+    // If it would overflow the bottom edge, try flipping above the trigger;
+    // if there is more room below, stay below but cap maxHeight so the menu
+    // never spills off-screen. The internal thin-scroll keeps everything
+    // reachable without hiding items behind the viewport fold.
+    let maxHeight: number | undefined;
+    const roomBelow = vh - (r.bottom + offset) - 8;
+    const roomAbove = r.top - offset - 8;
+    if (placement === "bottom-start" || placement === "bottom-end" || placement === "bottom-stretch") {
+      if (mH > 0 && top + mH > vh - 8) {
+        if (roomAbove > roomBelow && roomAbove >= 160) {
+          top = r.top - offset - Math.min(mH, roomAbove);
+          maxHeight = roomAbove;
+        } else {
+          maxHeight = roomBelow;
+        }
+      } else if (mH === 0) {
+        // First measurement pass — cap optimistically to the larger side.
+        maxHeight = Math.max(roomBelow, roomAbove);
+      }
+    } else if (placement === "top-start" || placement === "top-end") {
+      if (mH > 0 && top < 8) {
+        if (roomBelow > roomAbove) {
+          top = r.bottom + offset;
+          maxHeight = roomBelow;
+        } else {
+          top = 8;
+          maxHeight = roomAbove;
+        }
+      }
+    }
+    setPos({ top, left, width, maxHeight });
+  }, [placement, offset]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    reposition();
+  }, [open, reposition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onScrollOrResize = (event: Event) => {
+      // Scrolling inside the menu itself must not dismiss it.
+      if (event.type === "scroll" && menuRef.current?.contains(event.target as Node)) return;
+      closeRef.current();
+    };
+    const onDoc = (event: MouseEvent) => {
+      const t = event.target as Node;
+      if (triggerRef.current?.contains(t)) return;
+      if (menuRef.current?.contains(t)) return;
+      closeRef.current();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [open]);
+
+  const portalNode =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            className={`glass-menu thin-scroll min-w-44 rounded-2xl py-1 ${menuClassName}`}
+            style={{
+              position: "fixed",
+              top: pos?.top ?? 0,
+              left: pos?.left ?? 0,
+              width: pos?.width,
+              maxHeight: pos?.maxHeight,
+              overflowY: "auto",
+              zIndex: 9999,
+              visibility: pos ? "visible" : "hidden",
+            }}
+          >
+            {menu}
+          </div>,
+          document.body,
+        )
+      : null;
+
   return (
-    <div ref={ref} className={`relative ${className}`}>
+    <div ref={triggerRef} className={`relative ${className}`}>
       {children}
-      {open && (
-        <div className={`glass-menu absolute min-w-44 rounded-2xl py-1 ${menuClassName}`}>
-          {menu}
-        </div>
-      )}
+      {portalNode}
     </div>
   );
 }

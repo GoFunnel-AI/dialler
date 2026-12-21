@@ -214,7 +214,8 @@ export function LeadList({ listKey }: { listKey?: string }) {
     <Menu
       open={phoneMenu}
       onClose={() => setPhoneMenu(false)}
-      menuClassName="left-0 top-full mt-1 w-60"
+      menuClassName="w-60"
+      placement="bottom-start"
       menu={
         <>
           <MenuItem onClick={() => { setPhoneMenu(false); startPowerDialer("all"); }}>
