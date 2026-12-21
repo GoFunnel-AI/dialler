@@ -15,6 +15,7 @@ import {
   buildDashboard,
   crmStats,
   scaledTarget,
+  setsPerHour,
   type CrmHeatmap,
   type CrmStats,
   type RangeKey,
@@ -544,11 +545,11 @@ function perHourFigures(rateKey: RateKey, dialer: DialerReportState, team: CrmSt
   const loggedIn = isObserved(secs) ? `${(secs / 3600).toFixed(1)}h logged in` : "Logged-in time —";
   if (rateKey === "bookingsPerHour") {
     // Sets from the CRM over the agents' logged-in hours from the dialer.
-    const value = ratio(team.sets, isObserved(secs) ? secs / 3600 : secs);
+    const { value, why } = setsPerHour(team.sets, isObserved(secs) ? secs : null);
     return {
-      value: obs(value),
-      text: isObserved(value) ? value.toFixed(1) : "—",
-      valueTitle: value === null ? "No logged-in time in this range" : nothingTitle(value),
+      value,
+      text: value == null ? "—" : value.toFixed(1),
+      valueTitle: why ?? undefined,
       footer: `${team.sets} ${team.sets === 1 ? "set" : "sets"} · ${loggedIn}`,
       hint,
     };

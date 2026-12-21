@@ -116,6 +116,22 @@ export function scaledTarget(days: number, setters: number) {
   };
 }
 
+/** Less logged-in time than this gives no hourly rate (1 set in 4 seconds would read 900 an hour). */
+export const MIN_RATE_SECS = 15 * 60;
+
+/**
+ * Sets per logged-in hour, or why there is none. `loggedInSecs` null means
+ * the dialer recorded no logged-in time.
+ */
+export function setsPerHour(sets: number, loggedInSecs: number | null): { value: number | null; why: string | null } {
+  if (loggedInSecs == null) return { value: null, why: "Nothing recorded" };
+  if (loggedInSecs <= 0) return { value: null, why: "No logged-in time in this range" };
+  if (loggedInSecs < MIN_RATE_SECS) {
+    return { value: null, why: `Under ${MIN_RATE_SECS / 60} min logged in: too little time for an hourly rate` };
+  }
+  return { value: sets / (loggedInSecs / 3600), why: null };
+}
+
 function inRange(iso: string | undefined, start: Date, end: Date): boolean {
   const t = iso ? new Date(iso).getTime() : NaN;
   return Number.isFinite(t) && t >= start.getTime() && t < end.getTime();
