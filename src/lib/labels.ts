@@ -145,43 +145,13 @@ export function leadDetail(
     if (lead.funnelType === "offer") return "Offer Opt-In";
   }
 
-  // Deterministic variation across Facebook / Instagram / YouTube so the
-  // smart lists show a realistic mix of Raff's canonical details instead of
-  // every lead collapsing to the same label.
-  const hash = hashLeadId(lead.id);
-
-  if (lead.source === "facebook") {
-    // Paid Facebook leads: rotate across the 7 FRT funnel, Typeform,
-    // Typeform Drop-Off and the long-form VSL funnel.
-    if (lead.funnelType === "offer" && lead.leadMagnet) return "7 FRT Funnel";
-    const rot = hash % 4;
-    if (rot === 0) return "7 FRT Funnel";
-    if (rot === 1) return "Typeform";
-    if (rot === 2) return "Typeform Drop-Off";
-    return "VSL Funnel";
-  }
-  if (lead.source === "youtube") {
-    // YouTube organic: Typeform Drop-Off is the headline scenario Raff
-    // called out, with occasional Offer Opt-In mixed in.
-    return hash % 2 === 0 ? "Typeform Drop-Off" : "Offer Opt-In";
-  }
-  if (lead.source === "instagram") {
-    if (lead.channel === "paid") return hash % 2 === 0 ? "Typeform" : "VSL Funnel";
-    return hash % 2 === 0 ? "Offer Opt-In" : "Resource Opt-In";
-  }
-  if (lead.source === "organic") {
-    return hash % 2 === 0 ? "Typeform Drop-Off" : "Offer Opt-In";
-  }
-
-  return "Typeform";
+  // Nothing above fits: say what the lead itself says (for a lead from the
+  // dialer, the dial lists it came in on), never a made-up funnel.
+  return lead.sourceDetail?.trim() || NO_DETAIL;
 }
 
-function hashLeadId(id: string | undefined): number {
-  if (!id) return 0;
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return h;
-}
+/** The Detail column when a lead says nothing about how it came in. */
+export const NO_DETAIL = "—";
 
 /** Pastel pill tone for the Source column. */
 export function leadSourcePillTone(source: LeadSource): PillTone {
@@ -213,6 +183,7 @@ export function leadSourcePillTone(source: LeadSource): PillTone {
  *  non-canonical labels (specific resource names like "7 Figure Roadmap"
  *  returned by `leadDetail()` for leadMagnet opt-in leads). */
 export function leadDetailPillTone(detail: string): PillTone {
+  if (detail === NO_DETAIL) return "slate";
   switch (detail as LeadDetail) {
     case "Typeform":
       return "sky";
