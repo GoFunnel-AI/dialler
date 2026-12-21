@@ -74,6 +74,7 @@ export function LeadPage() {
     markNurture,
     applyPreCallDisposition,
     applyPostCallDisposition,
+    syncStatus,
   } = useCrm();
   // Dec 2026 cleanup (Raff): Prior Calls & Meetings strip, Summarize-lead
   // button and the Activity wrapper header are all gone. The right pane
@@ -116,7 +117,9 @@ export function LeadPage() {
   if (!lead) {
     return (
       <div className="p-8">
-        <p className="text-slate-600">This lead isn't in the example data.</p>
+        <p className="text-slate-600">
+          {syncStatus === "loading" || syncStatus === "idle" ? "Loading this lead…" : "This lead doesn't exist or was deleted."}
+        </p>
         <Link to="/leads" className="mt-2 inline-block text-blue-700">
           Back to leads
         </Link>
@@ -348,14 +351,18 @@ export function LeadPage() {
             menu={
               <MenuItem
                 onClick={() => {
+                  setMoreOpen(false);
+                  if (!lead.url) {
+                    flash("This lead has no URL yet");
+                    return;
+                  }
                   void navigator.clipboard?.writeText(lead.url).then(
-                    () => flash("Copied example link"),
+                    () => flash("Copied lead URL"),
                     () => flash("Couldn't copy"),
                   );
-                  setMoreOpen(false);
                 }}
               >
-                Copy example link
+                Copy lead URL
               </MenuItem>
             }
           >

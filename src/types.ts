@@ -235,7 +235,7 @@ export interface Activity {
   mode?: CallMode;
   /** True when the dial was started by clicking a mole in the gamified dialer. */
   fromMole?: boolean;
-  /** Flag for emails/texts sent through the synced external provider (mock in this build). */
+  /** Flag for emails/texts that came from (or went out through) an outside service. */
   syncedFrom?: "gmail" | "twilio" | "helpscout";
   /** Lightweight signal flag for Revival/Opened filters (events we don't log as full activities). */
   signal?: "email-open" | "webinar-registered";
