@@ -130,7 +130,7 @@ export function SettingsPage() {
             screen.
           </p>
           <p className="mt-2 text-[12px] text-slate-500">
-            Sign-in is real: a @licenseandscale.com account an admin set up, checked on every request. Calls and call numbers come from the GoFunnel dialer; leads, sets, tasks and the calendar are still example data kept in this browser.
+            Sign-in is real: a @licenseandscale.com account an admin set up, checked on every request. Calls and call numbers come from the dialer; leads, sets, tasks and the calendar are still example data kept in this browser.
           </p>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
@@ -327,7 +327,7 @@ function CallerIdPoolsSection() {
             <span className="ml-2 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Example</span>
           </div>
           <p className="mt-1 text-[12.5px] text-slate-400">
-            Example data, not connected to the dialer: the GoFunnel dialer picks the caller ID for real calls, and this card does not change it.
+            Example data, not connected to the dialer: the dialer picks the caller ID for real calls, and this card does not change it.
           </p>
         </div>
         <label className="flex shrink-0 cursor-pointer select-none items-center gap-2 text-[12px] font-medium text-slate-200">
@@ -624,7 +624,7 @@ function PhoneAndVoicemailSection({ repName }: { repName: string }) {
         <span className="ml-2 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Example</span>
       </div>
       <p className="mt-1 text-[12.5px] text-slate-400">
-        Example data, not connected to the dialer: real calls happen in the GoFunnel dialer, and a recording made here is only kept in this browser.
+        Example data, not connected to the dialer: real calls happen in the dialer, and a recording made here is only kept in this browser.
       </p>
 
       <div className="mt-3 rounded-xl border border-white/10 bg-black/25 p-3">
@@ -731,14 +731,14 @@ export function HelpPage() {
       <PageHeader title="Help" />
       <div className="mx-auto max-w-xl space-y-4 px-6 py-6 text-[14px] leading-6 text-slate-700">
         <p>
-          License & Scale CRM is Raff Talbot's sales workspace. Calls are real: they happen in the GoFunnel dialer, and the call numbers come from it. The people, sets, tasks, calendar and timelines are still example data kept in this browser.
+          License & Scale CRM is Raff Talbot's sales workspace. Calls are real: they happen in the dialer, and the call numbers come from it. The people, sets, tasks, calendar and timelines are still example data kept in this browser.
         </p>
         <p>Open a lead from the Inbox, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Consecutive unanswered call attempts collapse into one line (e.g. "4x attempted to call — Natalie Borovska") so the feed stays clean. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
         <p>Lead page header: the source block (e.g. Resource Opt-In: Agency Pricing Playbook) sits at the very top, with phone, email, time zone and the lead's live local time always visible under it. Opt-in form fields and secondary contacts live in the collapsible details line.</p>
         <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost. Booking Type is one of Direct, Triage, Outbound, or DM Setter (each has its own pastel pill). Sources: Organic (YouTube), Organic (Instagram), DM Setter Lead, LI/X Lead, Webinar Opt-In, Resource Opt-In, Referral, FB Ads.</p>
         <p>Reports shows the dialer's own numbers for today, this week and this month (US Eastern): dials, pickups (people reached, each person once), connect rate (people reached ÷ people dialed) and conversations, plus each agent's row on the Setter Leaderboard. Anything tagged Example (sets, show rate, opt-ins) is example data. A dash means the dialer recorded nothing, which is not the same as zero.</p>
-        <p>Power Dialer: pick an auto-dial campaign and press Start shift. The GoFunnel dialer opens on the page, paused; press Resume dialing when you're ready, and it puts everyone who answers through to you. Pause, resume or end the shift from the page. While a shift runs you can't leave the page or sign out: end the shift first.</p>
-        <p>Calling a lead: press Dial on the lead page (or Start Dialling on a list). The call opens in the GoFunnel dialer on the lead page; the first time, sign in there with your dialer password. Only 10-digit US numbers can be called. Mark Pickup or No Pickup in the bar, and the call is logged when it ends. You can't leave the lead while a call is live: hang up in the dialer first. A "Test mode" badge on the dialer means no phone rings.</p>
+        <p>Power Dialer: pick an auto-dial campaign and press Start shift. The dialer opens on the page, paused; press Resume dialing when you're ready, and it puts everyone who answers through to you. Pause, resume or end the shift from the page. While a shift runs you can't leave the page or sign out: end the shift first.</p>
+        <p>Calling a lead: press Dial on the lead page (or Start Dialling on a list). The call opens in the dialer on the lead page; the first time, sign in there with your dialer password. Only 10-digit US numbers can be called. Mark Pickup or No Pickup in the bar, and the call is logged when it ends. You can't leave the lead while a call is live: hang up in the dialer first. A "Test mode" badge on the dialer means no phone rings.</p>
         <p>First dial on a new lead: if there's no pickup, the auto SMS fires ({"\"Hey {FirstName}, saw you just opted in for {Resource}. I'll give you a call within the next 30 minutes.\""}) and the lead is locked to that setter for 30 minutes with a countdown badge. Only one setter can claim a new lead via Claim & Dial; after 30 min anyone can.</p>
         <p>Nurture / Callback / WhatsApp is a one-click button on the lead page and in the Power Dialer — no modal, no required notes. The setter and the current time are auto-filled, the lead leaves the shared smart lists and lands in that setter's Nurture / Callback / WhatsApp list, exclusive to them for 24 hours (shown as a lock badge).</p>
         <p>Confirmations: Unconfirmed sets land in a dedicated Setter view and in the Inbox as "Needs Confirming" items. Flip Status with the single checkbox or the dropdown — values are Confirmed (mint), Unconfirmed, WhatsApp, or Reschedule Requested.</p>
