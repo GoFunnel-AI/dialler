@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { startProfilePhotos } from "../lib/profilePhotos";
 import { supabase } from "../lib/supabase";
 import { namesWithRole, parseTeam, type TeamMember } from "../lib/team";
 import { useCrm } from "./CrmContext";
@@ -38,6 +39,12 @@ export function TeamProvider({ children }: { children: ReactNode }) {
       current = false;
     };
   }, [key, signedInAs]);
+
+  // Everyone's profile photos, live, while someone is signed in.
+  useEffect(() => {
+    if (!signedInAs) return;
+    return startProfilePhotos();
+  }, [signedInAs]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const api = useMemo<TeamApi>(() => {
