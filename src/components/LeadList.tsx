@@ -144,7 +144,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   });
 
   const rows = [...list.leads].sort((a, b) =>
-    compareLeads(a, b, sort, latest, state.opportunities),
+    compareLeads(a, b, sort, latest, state.opportunities, state),
   );
 
   function toggle(next: SortKey) {
@@ -579,7 +579,9 @@ function colChannel(): ColumnDef {
       const channel = latestInboundChannel(lead.id, state);
       if (channel === "email") return <ChannelPill kind="email" />;
       if (channel === "call" || channel === "missed") return <ChannelPill kind={channel} />;
-      return <ChannelPill kind="sms" />;
+      if (channel === "sms") return <ChannelPill kind="sms" />;
+      // Nothing has come in from this lead yet: no channel to show.
+      return <span className="text-slate-500" title="Nothing has come in from this lead yet">—</span>;
     },
   };
 }
@@ -688,12 +690,15 @@ function columnsForView(args: { viewId: string | undefined; listKey: string }): 
   return [colName(), colStatus(), colOwner(), colSource(), colDetail(), colLastActivity(), colOppStatus()];
 }
 
+const CHANNEL_ORDER = ["missed", "call", "sms", "email", "none"] as const;
+
 function compareLeads(
   a: Lead,
   b: Lead,
   sort: { key: SortKey; dir: "asc" | "desc" },
   latest: Map<string, Activity>,
   opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
+  state: ReturnType<typeof useCrm>["state"],
 ): number {
   const dir = sort.dir === "asc" ? 1 : -1;
   if (sort.key === "name") return a.name.localeCompare(b.name) * dir;
@@ -701,8 +706,9 @@ function compareLeads(
   if (sort.key === "source") return leadSource(a).localeCompare(leadSource(b)) * dir;
   if (sort.key === "status") return (LEAD_STATUSES.indexOf(a.status) - LEAD_STATUSES.indexOf(b.status)) * dir;
   if (sort.key === "channel") {
-    // Channel sort orders by lead status as a reasonable proxy for Inbox.
-    return (LEAD_STATUSES.indexOf(a.status) - LEAD_STATUSES.indexOf(b.status)) * dir;
+    // The channel shown in the column; leads nothing has come in from go last.
+    const rank = (lead: Lead) => CHANNEL_ORDER.indexOf(latestInboundChannel(lead.id, state) ?? "none");
+    return (rank(a) - rank(b)) * dir;
   }
   if (sort.key === "created" || sort.key === "age" || sort.key === "optin" || sort.key === "countdown") {
     return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
