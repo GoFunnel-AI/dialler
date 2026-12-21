@@ -184,8 +184,16 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       skipLead("Do Not Call");
       return;
     }
+    // Cooldown is hard too, even for a lead overridden earlier: the CRM refuses
+    // to log a dial to a lead on cooldown, so a real call would go unrecorded.
+    if (cooldownLeft > 0) {
+      setPhase("cooldown");
+      setSkipReason(`Whisperflow cooldown · ${cooldownLeft}s left`);
+      if (!session.paused) window.setTimeout(advance, SKIP_MS);
+      return;
+    }
     // "Dial anyway" skips the CRM's own soft rules below (calling window,
-    // cooldown, exclusive lock, cadence), as it did before calls were real.
+    // exclusive lock, cadence), as it did before calls were real.
     // The dialer still enforces its own Do Not Call list and calling hours
     // (a 409 about the number skips the lead).
     if (session.overrides.includes(targetId)) {
@@ -195,12 +203,6 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     if (!inWindow) {
       setPhase("skipped");
       setSkipReason(`Outside calling window (local ${localTime})`);
-      if (!session.paused) window.setTimeout(advance, SKIP_MS);
-      return;
-    }
-    if (cooldownLeft > 0) {
-      setPhase("cooldown");
-      setSkipReason(`Whisperflow cooldown · ${cooldownLeft}s left`);
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
       return;
     }
@@ -365,6 +367,9 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
   function onEnd() {
     if (live) {
       const ok = window.confirm("A call is still live in the dialer. End the session anyway? This drops the call and it isn't logged in the CRM.");
+      if (!ok) return;
+    } else if (call && canMark(call)) {
+      const ok = window.confirm("This call isn't logged yet. End the session anyway? Press Cancel, then Pickup or No Pickup, to log it.");
       if (!ok) return;
     }
     // Ending the session closes the dialer frame (ClickToCallPanel).

@@ -123,6 +123,14 @@ function current(id: string): LiveCall | null {
   return call && call.id === id ? call : null;
 }
 
+/** Errors after which GoFunnel may have placed the call anyway (the answer was lost). */
+const UNSURE_CODES = new Set(["network", "dialer_timeout", "dialer_unreachable"]);
+
+/** The request failed in a way that doesn't say whether the call went out. */
+export function mayHaveBeenPlaced(call: LiveCall | null | undefined): boolean {
+  return !!call && call.status === "error" && !!call.error && UNSURE_CODES.has(call.error.code);
+}
+
 /** Calls the session's current lead. Does nothing if that lead already has a call. */
 export async function placeCall(target: CallTarget): Promise<void> {
   const session = getSnapshot();

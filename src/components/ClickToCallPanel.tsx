@@ -6,6 +6,7 @@ import { useActiveSession } from "../hooks/useActiveSession";
 import {
   callDurationSec,
   closeDialerFrame,
+  mayHaveBeenPlaced,
   onDialerMessage,
   useDialerFrame,
   type DialerFrameState,
@@ -110,6 +111,14 @@ function CallNotice({ call, frame, frameShown }: { call: LiveCall; frame: Dialer
           : call.error.about === "agent"
             ? "The dialer can't call for you right now"
             : "Couldn't place the call";
+    if (mayHaveBeenPlaced(call)) {
+      return (
+        <Notice tone="rose" icon={<AlertTriangle size={13} />} title="We couldn't tell if the call went out">
+          {call.error.message} Check your GoFunnel dialer before you press Try again: the call may already be ringing
+          there, and Try again would call this lead a second time.
+        </Notice>
+      );
+    }
     return (
       <Notice tone="rose" icon={<AlertTriangle size={13} />} title={title}>
         {call.error.message} Dialing is paused: press Try again in the bar when it's fixed.
@@ -208,7 +217,8 @@ function useCallLogger(session: ActiveSession | null) {
   const call = session?.call ?? null;
   useEffect(() => {
     if (!session || !call || call.logged || !call.mark) return;
-    if (!call.untracked && call.status !== "ended") return;
+    // "failed" too: the setter marked it before the dialer gave up on it.
+    if (!call.untracked && call.status !== "ended" && call.status !== "failed") return;
     patchCall(call.id, { logged: true });
 
     const lead = state.leads.find((l) => l.id === call.leadId);
