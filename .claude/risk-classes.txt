@@ -46,6 +46,13 @@ C keyword:webhook
 C keyword:statusCallback
 C keyword:cron
 
+# --- C: texts. The CRM's texts wrapper and the dialer texts API it calls reach a real person's phone.
+C api/texts.ts
+C server/texts
+C src/lib/texts.ts
+C keyword:/texts
+C keyword:CRM_TEXTS_ENABLED
+
 # --- C: sign-in and accounts (none today)
 C keyword:/auth/
 C keyword:oauth
