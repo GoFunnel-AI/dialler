@@ -1,3 +1,10 @@
 {
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }]
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
+  "functions": {
+    "api/sync/leads.ts": { "maxDuration": 90 }
+  },
+  "schedules": {
+    "lead-sync": { "schedule": "* * * * *", "path": "/api/sync/leads", "requestMethod": "GET" }
+  }
 }
