@@ -21,7 +21,6 @@ import {
   Users,
 } from "lucide-react";
 import { myDueOrOverdueCount } from "./TasksPage";
-import { CURRENT_USER } from "../data/seed";
 import { useActiveSession } from "../hooks/useActiveSession";
 import { GROUPS, SMART_VIEWS, unreadCount, viewCount, type DotKind, type ViewGroup } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
@@ -96,7 +95,7 @@ export function Shell() {
                         : "");
 
   const unread = unreadCount(state);
-  const me = state.session.signedInAs ?? CURRENT_USER;
+  const me = state.session.signedInAs ?? "";
   const taskCount = myDueOrOverdueCount(state, me);
   const [pinQuery, setPinQuery] = useState("");
   const [pinSearch, setPinSearch] = useState(false);
@@ -347,7 +346,7 @@ function UserMenu() {
   const { state, signOut } = useCrm();
   const [open, setOpen] = useState(false);
   const navigate = useLockAwareNavigate();
-  const name = state.session.signedInAs ?? CURRENT_USER;
+  const name = state.session.signedInAs ?? "";
   const email = state.session.email ?? `${name.split(" ")[0]?.toLowerCase()}@licenseandscale.com`;
   return (
     <Menu

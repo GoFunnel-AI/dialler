@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCrm } from "../state/CrmContext";
 import { tickerCounts } from "../lib/metrics";
-import { CURRENT_USER, SETTERS } from "../data/seed";
+import { useTeam } from "../state/TeamContext";
+import { withNames } from "../lib/team";
 import { useMyDialsToday, type MyDialsState } from "../lib/dialerReport";
 import { isObserved } from "../lib/dialerReportShape";
 
@@ -153,15 +154,17 @@ export function TopTicker() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialsToday]);
 
-  const me = state.session.signedInAs ?? CURRENT_USER;
-  const totalSetters = SETTERS.length;
-  const { rank, myCount } = useMemo(() => {
+  const me = state.session.signedInAs ?? "";
+  const team = useTeam();
+  // Ranked: the team's setters, plus anyone else who set a call today.
+  const { rank, myCount, totalSetters } = useMemo(() => {
     const bySetter = counts.setsTodayBySetter;
-    const sorted = [...SETTERS].sort((a, b) => (bySetter[b] ?? 0) - (bySetter[a] ?? 0));
-    const idx = (sorted as readonly string[]).indexOf(me);
-    if (idx < 0) return { rank: null, myCount: 0 };
-    return { rank: idx + 1, myCount: bySetter[me] ?? 0 };
-  }, [counts, me]);
+    const ranked = withNames(team.setters, Object.keys(bySetter));
+    const sorted = [...ranked].sort((a, b) => (bySetter[b] ?? 0) - (bySetter[a] ?? 0));
+    const idx = sorted.indexOf(me);
+    if (idx < 0) return { rank: null, myCount: 0, totalSetters: sorted.length };
+    return { rank: idx + 1, myCount: bySetter[me] ?? 0, totalSetters: sorted.length };
+  }, [counts, me, team.setters]);
 
   useEffect(() => {
     prevRankRef.current = rank;
@@ -416,7 +419,7 @@ const MEDAL_PALETTE: Record<MedalTier, { fill: string; ring: string; number: str
  * the middle in a bold dark same-hue colour. Replaces the old trophy tile.
  * Ranks 1 / 2 / 3+ are gold / silver / bronze; a 1px inset white highlight
  * on top gives a subtle metallic edge, with no outer glow. Keeps the
- * existing "Rank #N of 5 (MTD cash)" tooltip and gentle hover scale.
+ * "Rank #N of M setters by sets today" tooltip and gentle hover scale.
  */
 function TrophyBadge({
   rank,
@@ -434,7 +437,7 @@ function TrophyBadge({
     <div
       className="flex shrink-0 items-center justify-center pl-2.5 pr-3"
       style={{ borderLeft: "1px solid rgba(255,255,255,0.08)" }}
-      title={`Rank #${rank} of ${total} setters by sets today · ${me}`}
+      title={`Rank #${rank} of ${total} ${total === 1 ? "setter" : "setters"} by sets today · ${me}`}
     >
       <div
         className={`relative flex items-center justify-center rounded-full transition-transform duration-200 hover:scale-[1.05] ${

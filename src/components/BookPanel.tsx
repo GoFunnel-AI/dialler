@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { Contact, Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
-import { CLOSERS } from "../data/seed";
+import { useTeam } from "../state/TeamContext";
 import { tzForPhone, tzLabel } from "../lib/leadTz";
 import { civilInET, formatDayYear, formatTime, shiftCivil, zonedETISO } from "../lib/format";
 import {
@@ -86,6 +86,8 @@ export function BookPanel({
   onBooked?: () => void;
 }) {
   const { state, addOpportunity, addActivity, updateLead, flash } = useCrm();
+  const { closers } = useTeam();
+  const me = state.session.signedInAs ?? "";
 
   // ---------- Form state ----------
   const [email, setEmail] = useState(contact?.email ?? "");
@@ -132,17 +134,16 @@ export function BookPanel({
         return ev.attendees === "all" || ev.attendees === "closers";
       }
       if (meta.family === "block") {
-        if (rightTab === "team") return !!ev.rep && (CLOSERS as readonly string[]).includes(ev.rep);
+        if (rightTab === "team") return !!ev.rep && closers.includes(ev.rep);
         return ev.rep === rightTab;
       }
       if (meta.family === "booking") {
-        if (!ev.closer) return false;
-        if (rightTab === "team") return (CLOSERS as readonly string[]).includes(ev.closer);
+        if (rightTab === "team") return true;
         return ev.closer === rightTab;
       }
       return false;
     });
-  }, [allEvents, rightTab]);
+  }, [allEvents, rightTab, closers]);
 
   // ---------- Conflict detection for the chosen slot + closer ----------
   const conflictForSlot = useMemo(() => {
@@ -190,9 +191,9 @@ export function BookPanel({
   function pickSlotFromGrid(iso: string, suggestedCloser?: string) {
     setSlot(iso);
     setSlotSetterPulse((n) => n + 1);
-    if (suggestedCloser && (CLOSERS as readonly string[]).includes(suggestedCloser)) {
+    if (suggestedCloser && closers.includes(suggestedCloser)) {
       setCloser(suggestedCloser);
-    } else if (rightTab !== "team" && (CLOSERS as readonly string[]).includes(rightTab)) {
+    } else if (rightTab !== "team" && closers.includes(rightTab)) {
       setCloser(rightTab);
     }
   }
@@ -201,7 +202,7 @@ export function BookPanel({
     if (!slot) return;
     const effectiveCloser =
       closer === ROUND_ROBIN
-        ? pickRoundRobinCloser(state, allEvents, slot)
+        ? pickRoundRobinCloser(closers, allEvents, slot)
         : closer;
     const nowIso = new Date().toISOString();
     addOpportunity({
@@ -222,8 +223,8 @@ export function BookPanel({
       contactId: contact?.id ?? "",
       kind: "meeting",
       at: nowIso,
-      user: "You",
-      body: `Booked ${bookingType.shortLabel} with ${effectiveCloser} · ${new Date(slot).toLocaleString([], {
+      user: me,
+      body: `Booked ${bookingType.shortLabel}${effectiveCloser ? ` with ${effectiveCloser}` : ""} · ${new Date(slot).toLocaleString([], {
         month: "short",
         day: "numeric",
         hour: "numeric",
@@ -233,7 +234,7 @@ export function BookPanel({
     // Persist WhatsApp group tick + updated phone/email on the lead so the
     // lead page reflects the handoff state next time it opens.
     const leadPatch: Partial<Lead> = { whatsappGroupCreated: whatsapp };
-    if (closer === ROUND_ROBIN) {
+    if (closer === ROUND_ROBIN && effectiveCloser) {
       leadPatch.closer = effectiveCloser;
     }
     updateLead(lead.id, leadPatch);
@@ -350,15 +351,20 @@ export function BookPanel({
                   className={input}
                 >
                   <option value={ROUND_ROBIN}>Round Robin</option>
-                  {CLOSERS.map((c) => (
+                  {closers.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
                   ))}
                 </select>
-                {closer === ROUND_ROBIN && (
+                {closer === ROUND_ROBIN && closers.length > 0 && (
                   <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400">
                     <Shuffle size={10} /> Assigned when you confirm — picks the closer with the lowest booked load.
+                  </p>
+                )}
+                {closer === ROUND_ROBIN && closers.length === 0 && (
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    No closers on the team yet: the call is booked without a closer.
                   </p>
                 )}
               </Field>
@@ -422,7 +428,7 @@ export function BookPanel({
                   active={rightTab === "team"}
                   onClick={() => setRightTab("team")}
                 />
-                {CLOSERS.map((c) => (
+                {closers.map((c) => (
                   <CalendarTabPill
                     key={c}
                     label={c}
@@ -852,11 +858,8 @@ function EventBlock({
 
 // ---------- Helpers ----------
 
-function pickRoundRobinCloser(
-  state: ReturnType<typeof useCrm>["state"],
-  allEvents: CalEvent[],
-  slotIso: string,
-): string {
+/** The closer to book with, or "" when the team has no closers. */
+function pickRoundRobinCloser(closers: readonly string[], allEvents: CalEvent[], slotIso: string): string {
   // Pick the closer with the fewest bookings in the ±7 day window around
   // the chosen slot, avoiding any closer already busy at the slot itself.
   const slotStart = new Date(slotIso).getTime();
@@ -865,7 +868,7 @@ function pickRoundRobinCloser(
   const windowEnd = slotStart + 4 * 24 * 3600_000;
   const load = new Map<string, number>();
   const busyAtSlot = new Set<string>();
-  for (const closer of CLOSERS) load.set(closer, 0);
+  for (const closer of closers) load.set(closer, 0);
   for (const ev of allEvents) {
     const fam = EVENT_KINDS[ev.type].family;
     if (fam === "booking" && ev.closer && load.has(ev.closer)) {
@@ -875,7 +878,7 @@ function pickRoundRobinCloser(
       }
     }
     const checkRep = fam === "booking" ? ev.closer : fam === "block" ? ev.rep : null;
-    if (checkRep && (CLOSERS as readonly string[]).includes(checkRep)) {
+    if (checkRep && closers.includes(checkRep)) {
       const evStart = new Date(ev.startISO).getTime();
       const evEnd = new Date(ev.endISO).getTime();
       if (slotStart < evEnd && slotEnd > evStart) busyAtSlot.add(checkRep);
@@ -883,10 +886,9 @@ function pickRoundRobinCloser(
   }
   // Prefer the lightest-loaded closer who isn't already busy; fall back to
   // the lightest-loaded closer overall if everyone is busy.
-  const ranked = [...CLOSERS].sort((a, b) => (load.get(a) ?? 0) - (load.get(b) ?? 0));
+  const ranked = [...closers].sort((a, b) => (load.get(a) ?? 0) - (load.get(b) ?? 0));
   const free = ranked.find((c) => !busyAtSlot.has(c));
-  void state; // reserved for richer round-robin logic later
-  return free ?? ranked[0] ?? CLOSERS[0]!;
+  return free ?? ranked[0] ?? "";
 }
 
 function buildDaySlots(day: { y: number; m: number; d: number }): {

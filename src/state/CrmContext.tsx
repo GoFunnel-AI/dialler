@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CURRENT_USER } from "../data/seed";
 import { loadState, saveState } from "../lib/storage";
 import { CrmSync, emptyEntities, loadEntities, sortEntity, type SyncStatus, type SyncedKey } from "../lib/crmSync";
 import type {
@@ -254,7 +253,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         contactId: contact?.id ?? "",
         kind: "status",
         at: new Date().toISOString(),
-        user: CURRENT_USER,
+        user: current.session.signedInAs ?? "",
         body: `Status set to ${status}`,
       });
       flash(`Status set to ${status}`);
@@ -285,7 +284,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         contactId: contact?.id ?? "",
         kind: "task",
         at: when,
-        user: CURRENT_USER,
+        user: current.session.signedInAs ?? "",
         title: task.text,
       });
       flash("Task completed");
@@ -444,7 +443,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       const lead = current.leads.find((item) => item.id === leadId);
       if (!lead) return undefined;
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       // Someone else's first-dial or nurture hold: no claim, no dial.
       const holder = leadHolder(lead, me);
       if (holder) {
@@ -470,7 +469,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     (body, conversationId) => {
       const trimmed = body.trim();
       if (!trimmed) return;
-      const me = stateRef.current.session.signedInAs ?? CURRENT_USER;
+      const me = stateRef.current.session.signedInAs ?? "";
       const convId = conversationId ?? stateRef.current.conversations[0]?.id ?? "chan-general";
       const message: ChatMessage = {
         id: nid("chat"),
@@ -498,7 +497,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const ageHours = (Date.now() - createdMs) / 3600_000;
       const resolvedMode: CallMode = mode ?? (ageHours <= 48 ? "triage" : "outbound");
       const contact = current.contacts.find((item) => item.leadId === leadId);
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       const until = new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString();
       const activityId = nid("act");
       setState((prev) => ({
@@ -555,7 +554,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const sendWhisperflow = useCallback<CrmApi["sendWhisperflow"]>(
     (leadId) => {
       const current = stateRef.current;
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       const contact = current.contacts.find((item) => item.leadId === leadId);
       addActivity({
         leadId,
@@ -587,7 +586,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return;
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       const holder = leadHolder(lead, me);
       if (holder) {
         flash(`${holder} is holding this lead right now`);
@@ -620,7 +619,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return undefined;
       const contact = current.contacts.find((c) => c.leadId === leadId);
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       const nowIso = new Date().toISOString();
       const id = nid("act");
       setState((prev) => ({
@@ -666,7 +665,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return;
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       const until = new Date(Date.now() + EXCLUSIVE_HOLD_MS).toISOString();
       setState((prev) => ({
         ...prev,
@@ -684,7 +683,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return false;
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       return leadHolder(lead, me) === null;
     },
     [],
@@ -741,7 +740,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return;
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       const nowIso = new Date().toISOString();
       if (!dispositionId) {
         updateLead(leadId, {
@@ -784,7 +783,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return;
-      const me = current.session.signedInAs ?? CURRENT_USER;
+      const me = current.session.signedInAs ?? "";
       const nowIso = new Date().toISOString();
       if (!dispositionId) {
         if (oppId) {
@@ -837,7 +836,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const nowIso = new Date().toISOString();
       const leadId = nid("lead");
       const contactId = nid("contact");
-      const me = stateRef.current.session.signedInAs ?? CURRENT_USER;
+      const me = stateRef.current.session.signedInAs ?? "";
       const referrer = stateRef.current.leads.find((l) => l.id === fromLeadId);
       setState((prev) => {
         const newLead: Lead = {

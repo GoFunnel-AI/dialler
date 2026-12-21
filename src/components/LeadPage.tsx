@@ -124,7 +124,7 @@ export function LeadPage() {
     );
   }
 
-  const list = getList(listKey, state);
+  const list = getList(listKey, state, undefined, state.session.signedInAs ?? "");
   const index = list.leads.findIndex((item) => item.id === lead.id);
   const contacts = state.contacts.filter((item) => item.leadId === lead.id);
   const openTasks = state.tasks.filter((item) => item.leadId === lead.id && !item.completed);

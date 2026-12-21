@@ -10,6 +10,7 @@ import { CalendarPage } from "./components/CalendarPage";
 import { PowerDialerPage } from "./components/PowerDialerPage";
 import { SignIn } from "./components/SignIn";
 import { CrmProvider, useCrm } from "./state/CrmContext";
+import { TeamProvider } from "./state/TeamContext";
 
 class AppError extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -69,9 +70,11 @@ export function App() {
   return (
     <BrowserRouter>
       <CrmProvider>
-        <AppError>
-          <Gate />
-        </AppError>
+        <TeamProvider>
+          <AppError>
+            <Gate />
+          </AppError>
+        </TeamProvider>
       </CrmProvider>
     </BrowserRouter>
   );

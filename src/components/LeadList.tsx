@@ -15,7 +15,6 @@ import {
 import { formatRowWhen } from "../lib/format";
 import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
-import { CURRENT_USER } from "../data/seed";
 import { startSession } from "../lib/powerDialerStore";
 import {
   bookingPillTone,
@@ -93,7 +92,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const { viewId } = useParams();
   const navigate = useLockAwareNavigate();
   const { state, flash } = useCrm();
-  const me = state.session.signedInAs ?? CURRENT_USER;
+  const me = state.session.signedInAs ?? "";
   const view = viewId ? findView(viewId) : undefined;
   const key = listKey ?? (viewId ? `view:${viewId}` : "leads");
   const isUrgent = viewId === "urgent-dials-3m";

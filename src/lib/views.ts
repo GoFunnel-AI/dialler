@@ -1,4 +1,3 @@
-import { CURRENT_USER } from "../data/seed";
 import { civilInET } from "./format";
 import { tzForPhone, withinBusinessHours } from "./leadTz";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
@@ -456,13 +455,13 @@ function nurtureLockHidesFromMe(lead: Lead, now: Date, me: string, viewId: strin
   return lead.nurtureClaimedBy !== me;
 }
 
-export function leadsInView(view: SmartView, state: CrmState, now = new Date(), me = CURRENT_USER): Lead[] {
+export function leadsInView(view: SmartView, state: CrmState, now = new Date(), me = ""): Lead[] {
   return state.leads.filter(
     (lead) => view.match(lead, state, now, me) && !nurtureLockHidesFromMe(lead, now, me, view.id),
   );
 }
 
-export function viewCount(view: SmartView, state: CrmState, now = new Date(), me = CURRENT_USER): number {
+export function viewCount(view: SmartView, state: CrmState, now = new Date(), me = ""): number {
   return leadsInView(view, state, now, me).length;
 }
 
@@ -535,7 +534,7 @@ export function unreadCount(state: CrmState, now = new Date()): number {
   return ids.size;
 }
 
-export function getList(key: string, state: CrmState, now = new Date(), me = CURRENT_USER): { title: string; leads: Lead[]; view?: SmartView } {
+export function getList(key: string, state: CrmState, now = new Date(), me = ""): { title: string; leads: Lead[]; view?: SmartView } {
   if (key === "inbox") return { title: "Inbox", leads: inboxLeads(state, now) };
   if (key === "leads" || key === "") return { title: "Leads", leads: state.leads };
   if (key.startsWith("view:")) {
