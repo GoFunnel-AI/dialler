@@ -307,7 +307,7 @@ function OrgSwitcher() {
         menu={
           <div className="px-3 py-2 text-[13px] text-slate-700">
             <div className="font-medium">License & Scale</div>
-            <div className="text-[12px] text-slate-500">Only organization on this example account</div>
+            <div className="text-[12px] text-slate-500">Only organization on this account</div>
           </div>
         }
       >
