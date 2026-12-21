@@ -10,6 +10,8 @@
  * the tab ends the session, same as the previous Power Dialer page.
  */
 
+import type { CallMode } from "../types";
+
 export type Phase =
   | "ringing"
   | "connected"
@@ -18,6 +20,58 @@ export type Phase =
   | "skipped"
   | "complete"
   | "cooldown";
+
+/**
+ * The real call on the session's current lead (GoFunnel click-to-call).
+ * The dialer frame owns the call; these fields only mirror what the frame says.
+ */
+export type CallStatus =
+  | "placing" // asking our server to place the call
+  | "opening" // the dialer frame is loading the call (embed URL)
+  | "dialing" // the dialer is placing it (202, or the frame said call_started)
+  | "ringing"
+  | "connected"
+  | "on_hold"
+  | "ended" // the frame said call_ended (or the frame closed mid-call)
+  | "failed" // the frame said call_failed: it could not be placed
+  | "refused" // the dialer said this number may not be called: skip it
+  | "error"; // anything else: shown, session paused
+
+/** What the setter marked with the CRM's own buttons: logged when the call ends. */
+export type CallMark = "answered" | "attempted" | "voicemail";
+
+export interface LiveCall {
+  id: string;
+  leadId: string;
+  status: CallStatus;
+  requestId: string | null;
+  /** The dialer rang in a window this page doesn't hold (another tab): we can't follow it. */
+  untracked: boolean;
+  /** Test mode on the server: every check runs, no phone rings. */
+  test: boolean;
+  startedAtMs: number | null;
+  connectedAtMs: number | null;
+  endedAtMs: number | null;
+  mark: CallMark | null;
+  /** Written to the CRM (logDial) — exactly once per call. */
+  logged: boolean;
+  /** The outcome the agent saved in the dialer (outcome_saved). */
+  outcome: string | null;
+  failReason: string | null;
+  error: { code: string; message: string; about?: string } | null;
+}
+
+const LIVE: ReadonlySet<CallStatus> = new Set(["placing", "opening", "dialing", "ringing", "connected", "on_hold"]);
+
+/** A call is live from the request until the frame says it ended (or failed). */
+export function isCallLive(call: LiveCall | null | undefined): boolean {
+  return !!call && !call.untracked && LIVE.has(call.status);
+}
+
+/** Is a real call live right now? New sessions wait until it ends. */
+export function hasLiveCall(): boolean {
+  return isCallLive(active?.call);
+}
 
 export interface ActiveSession {
   id: string;
@@ -39,6 +93,10 @@ export interface ActiveSession {
   overrides: string[];
   /** Call start time within the current ringing/connected phase (ms epoch), for the Connected timer. */
   callStartMs: number | null;
+  /** How the CRM logs this session's calls (Triage for notification "Call Now"). */
+  mode: CallMode;
+  /** The real call on the current lead; null until it's placed. */
+  call: LiveCall | null;
 }
 
 type Subscriber = () => void;
@@ -65,13 +123,16 @@ function nid(): string {
   return `pds_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+/** Starts a dial session. Returns "" (and changes nothing) while a real call is live. */
 export function startSession(seed: {
   listTitle: string;
   listKey: string;
   leadIds: string[];
   startIndex?: number;
+  mode?: CallMode;
 }): string {
   if (seed.leadIds.length === 0) return "";
+  if (hasLiveCall()) return "";
   const id = nid();
   active = {
     id,
@@ -91,6 +152,8 @@ export function startSession(seed: {
     startedAt: new Date().toISOString(),
     overrides: [],
     callStartMs: Date.now(),
+    mode: seed.mode ?? "outbound",
+    call: null,
   };
   emit();
   return id;
@@ -118,12 +181,13 @@ export function setIndex(idx: number) {
     skipReason: null,
     autoSmsNotice: null,
     callStartMs: Date.now(),
+    call: null,
   });
 }
 
-/** Move forward one lead or mark the session complete. */
+/** Move forward one lead or mark the session complete. Never while a real call is live. */
 export function advance() {
-  if (!active) return;
+  if (!active || isCallLive(active.call)) return;
   const next = active.index + 1;
   if (next >= active.leadIds.length) {
     patch({ phase: "complete" });
@@ -133,7 +197,7 @@ export function advance() {
 }
 
 export function back() {
-  if (!active) return;
+  if (!active || isCallLive(active.call)) return;
   setIndex(Math.max(0, active.index - 1));
 }
 
@@ -143,7 +207,10 @@ export function setPhase(phase: Phase, extra?: Partial<ActiveSession>) {
 }
 
 export function setPaused(paused: boolean) {
-  patch({ paused });
+  if (!active) return;
+  // Resuming after a dialer error tries the call again.
+  const retry = !paused && active.call?.status === "error";
+  patch(retry ? { paused, call: null } : { paused });
 }
 
 export function setSkipReason(reason: string | null) {
@@ -161,7 +228,23 @@ export function setCountdownSec(sec: number) {
 export function addOverride(leadId: string) {
   if (!active) return;
   if (active.overrides.includes(leadId)) return;
-  patch({ overrides: [...active.overrides, leadId], phase: "ringing", callStartMs: Date.now() });
+  patch({ overrides: [...active.overrides, leadId], phase: "ringing", callStartMs: Date.now(), call: null });
+}
+
+/** Sets the current lead's call (placing a new one). */
+export function setCall(call: LiveCall | null) {
+  patch({ call });
+}
+
+/** Updates the current call, only if it is still call `id`. */
+export function patchCall(id: string, p: Partial<LiveCall>) {
+  if (!active?.call || active.call.id !== id) return;
+  patch({ call: { ...active.call, ...p } });
+}
+
+/** Clears the current lead's call so it is placed again (Try again). */
+export function retryCall() {
+  patch({ call: null, paused: false });
 }
 
 export function markPickupLocal() {

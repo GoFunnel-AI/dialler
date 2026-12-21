@@ -40,14 +40,10 @@ import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
 import { AddReferralModal } from "./AddReferralModal";
 import { DialerBar } from "./DialerBar";
+import { ClickToCallPanel } from "./ClickToCallPanel";
 import { useActiveSession } from "../hooks/useActiveSession";
-import {
-  isInSession,
-  markPickupLocal,
-  setAutoSmsNotice,
-  setPhase,
-  startSession,
-} from "../lib/powerDialerStore";
+import { isCallLive, isInSession, startSession } from "../lib/powerDialerStore";
+import { canMark, markCall } from "../lib/clickToCall";
 import {
   setNavigationLock,
   useLockAwareNavigate,
@@ -97,21 +93,25 @@ export function LeadPage() {
     return () => window.clearInterval(t);
   }, []);
 
-  // Navigation lock: keep the setter on this lead while a call is live and
-  // Pickup / No Pickup hasn't been logged yet. Any sidebar item, smart list,
-  // breadcrumb or search result that fires a lock-aware navigate call will
-  // be refused until one of the two buttons is pressed.
+  // Navigation lock: keep the setter on this lead while its real call is
+  // live (leaving the page would drop it), and after the call until Pickup /
+  // No Pickup is marked. Any sidebar item, smart list, breadcrumb or search
+  // result that fires a lock-aware navigate call is refused until then.
   const session = useActiveSession();
+  const call = session?.call ?? null;
+  const callLive = isCallLive(call);
+  const awaitingMark = session?.phase === "ringing" && !!call && canMark(call) && (call.untracked || call.status === "ended");
   useEffect(() => {
     const onThisLead = !!session && session.leadIds[session.index] === leadId;
-    const inCallPhase = session?.phase === "ringing" || session?.phase === "connected";
-    const shouldLock = !!(onThisLead && inCallPhase && !session?.pickupMarked);
+    const shouldLock = onThisLead && (callLive || awaitingMark);
     setNavigationLock(
       shouldLock,
-      shouldLock ? "Log Pickup or No Pickup before leaving this lead." : "",
+      !shouldLock ? "" : callLive
+        ? "Finish the call in the dialer before leaving this lead."
+        : "Log Pickup or No Pickup before leaving this lead.",
     );
     return () => setNavigationLock(false, "");
-  }, [session?.id, session?.index, session?.phase, session?.pickupMarked, leadId, session?.leadIds]);
+  }, [session?.id, session?.index, callLive, awaitingMark, leadId, session?.leadIds]);
 
   if (!lead) {
     return (
@@ -366,6 +366,8 @@ export function LeadPage() {
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[360px_1fr]">
         <section className="thin-scroll overflow-auto border-r border-slate-200">
+          {/* The GoFunnel dialer's call card: real calls ring here. */}
+          <ClickToCallPanel />
           {/* Dec 2026 (Raff): the Details / Files tab bar is gone — Files was
               never used, and with only one panel left the bar just stole
               vertical space. The left rail now opens straight to About /
@@ -649,53 +651,42 @@ function AboutRow({ icon, children }: { icon: ReactNode; children: ReactNode }) 
 /**
  * Inline Dial control on the lead page's action row.
  *
- * - Not in a session: shows a single big green `Dial` button.
- * - In this lead's session with phase `ringing`/`connected` and Pickup not
- *   yet marked: transforms IN PLACE into `Pickup` (emerald) and `No Pickup`
- *   (rose) side by side. Clicking either logs the outcome and releases the
- *   navigation lock. No Pickup starts the 3-second auto-advance in power
- *   dialer mode and applies the first-dial SMS + 30-min lock on brand-new
+ * - Not in a session: shows a single big green `Dial` button, which starts a
+ *   one-lead session: the DialerBar places a real call through the GoFunnel
+ *   dialer frame.
+ * - On this lead's call, once there is a call to mark: transforms IN PLACE
+ *   into `Pickup` (emerald) and `No Pickup` (rose) side by side. The mark is
+ *   logged in the CRM when the call ends; No Pickup then starts the 3-second
+ *   auto-advance and applies the first-dial SMS + 30-min lock on brand-new
  *   leads with no prior outbound.
- *
- * Cadence rules (17 Dec) grey the Dial button out when the daily cap is hit
- * or the 30-min second-dial gap hasn't elapsed.
  */
 function InlineDialControls({ lead, listKey }: { lead: { id: string; name: string; optInResource?: string }; listKey: string }) {
-  const { state, logDial, markPickup, sendFirstDialSms, touchDial } = useCrm();
+  const { touchDial, flash } = useCrm();
   const session = useActiveSession();
+  const call = session?.call ?? null;
   const isActiveHere =
     !!session &&
     session.leadIds[session.index] === lead.id &&
-    !session.pickupMarked &&
-    (session.phase === "ringing" || session.phase === "connected");
+    session.phase === "ringing" &&
+    !!call &&
+    canMark(call);
 
   function onDial() {
-    startSession({
+    const id = startSession({
       listTitle: "Single Dial",
       listKey: `single:${listKey}`,
       leadIds: [lead.id],
     });
+    if (!id) flash("Finish the call in the dialer first");
   }
 
   function onPickup() {
-    markPickup(lead.id);
-    markPickupLocal();
+    markCall("answered");
     touchDial();
   }
 
   function onNoPickup() {
-    logDial({ leadId: lead.id, outcome: "attempted", durationSec: 0, mode: "outbound" });
-    // First-dial auto SMS + 30-min lock on brand-new leads with no prior outbound.
-    const priorOutbound = state.activities.some(
-      (a) => a.leadId === lead.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
-    );
-    if (!priorOutbound) {
-      sendFirstDialSms(lead.id);
-      const first = lead.name.split(/\s+/)[0] ?? lead.name;
-      const resource = lead.optInResource || "the resource";
-      setAutoSmsNotice(`Hey ${first}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
-    }
-    setPhase("countdown");
+    markCall("attempted");
     touchDial();
   }
 
@@ -706,7 +697,7 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
           type="button"
           onClick={onPickup}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-emerald-500 px-2.5 py-1.5 text-xs font-semibold text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] hover:bg-emerald-400"
-          title="Caller picked up — log a Pickup"
+          title="Caller picked up — logged as a Pickup when the call ends"
         >
           <Phone size={13} strokeWidth={2.5} /> Pickup
         </button>
@@ -714,7 +705,7 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
           type="button"
           onClick={onNoPickup}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-rose-400/60 bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-100 shadow-[0_6px_14px_-6px_rgba(244,63,94,0.55)] hover:bg-rose-500/30"
-          title="No pickup — logs Attempted Call · No Pickup and auto-advances in 3s"
+          title="No pickup — logged as Attempted Call · No Pickup when the call ends, then auto-advances in 3s"
         >
           <PhoneOff size={13} strokeWidth={2.5} /> No Pickup
         </button>
@@ -725,7 +716,7 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
   const inOtherSession = isInSession(lead.id) && !isActiveHere;
   const title = inOtherSession
     ? "Dial in progress — see the bar at the top"
-    : "Dial — mandatory Pickup or No Pickup";
+    : "Dial — calls this lead through the dialer";
   return (
     <button
       type="button"
