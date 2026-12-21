@@ -19,7 +19,9 @@ export const POST = handle(async (request) => {
   const user = await requireUser(request);
   const agent = requireDialerAgent(user);
   const { status, body } = await gofunnelRest<SignInLinkAnswer>("POST", "/sign-in-links", { agent });
-  if (body.error) return fail(status, body.error.code, body.error.message, body.error.about);
+  if (status >= 300 || body.error) {
+    return fail(status >= 300 ? status : 502, body.error?.code ?? "dialer_error", body.error?.message ?? "The dialer had a problem.", body.error?.about);
+  }
   if (!body.embed_url) {
     return fail(409, "site_not_listed", "This website is not on the dialer's allowed list yet (Settings → Developers → Websites).");
   }

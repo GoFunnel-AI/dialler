@@ -31,7 +31,8 @@ export interface GofunnelAnswer<T> {
 /**
  * One REST call. Writes (POST) get a fresh Idempotency-Key. Returns the status
  * and body as GoFunnel sent them, so callers can branch on 200 / 202 / 409.
- * Network failures and 5xx become an HttpError 502.
+ * Any non-2xx answer has `body.error` ({ code, message, about? }). Network
+ * failures, 5xx and a refused key (401) become an HttpError 502.
  */
 export async function gofunnelRest<T = unknown>(
   method: "GET" | "POST",
@@ -55,15 +56,21 @@ export async function gofunnelRest<T = unknown>(
     console.error("[gofunnel] network error", path, (err as Error).message);
     throw new HttpError(502, "dialer_unreachable", "Could not reach the dialer. Try again in a moment.");
   }
-  const parsed = (await res.json().catch(() => ({}))) as T;
+  const parsed = (await res.json().catch(() => ({}))) as T & { error?: { code?: string; message?: string; about?: string } };
   if (res.status >= 500) {
     console.error("[gofunnel] server error", path, res.status);
     throw new HttpError(502, "dialer_error", "The dialer had a problem. Try again in a moment.");
   }
-  if (res.status === 401 || res.status === 403) {
-    const err = (parsed as { error?: { code?: string; message?: string } }).error;
-    console.error("[gofunnel] key refused", path, res.status, err?.code);
-    throw new HttpError(502, err?.code ?? "dialer_key_refused", err?.message ?? "The dialer refused this server's key.");
+  if (res.status === 401) {
+    console.error("[gofunnel] key refused", path, parsed.error?.code);
+    throw new HttpError(502, "dialer_key_refused", "The dialer refused this server's key. Check GOFUNNEL_API_KEY.");
+  }
+  if (res.status >= 300 && !parsed.error) {
+    // Every GoFunnel error carries { error: { code, message } }; give one to a body that didn't.
+    (parsed as { error?: unknown }).error = {
+      code: res.status === 429 ? "rate_limited" : "dialer_error",
+      message: res.status === 429 ? "The dialer is busy. Try again in a minute." : `The dialer answered ${res.status}.`,
+    };
   }
   return { status: res.status, body: parsed };
 }

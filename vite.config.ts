@@ -17,13 +17,14 @@ function devApi(): Plugin {
         const url = req.url ?? "";
         if (!url.startsWith("/api/")) return next();
         const route = url.split("?")[0].replace(/\/+$/, "");
-        const file = path.join(server.config.root, `${route.slice(1)}.ts`);
+        const apiDir = path.join(server.config.root, "api") + path.sep;
+        const file = path.resolve(server.config.root, `.${route}.ts`);
         const send = (status: number, body: unknown) => {
           res.statusCode = status;
           res.setHeader("content-type", "application/json");
           res.end(JSON.stringify(body));
         };
-        if (!existsSync(file)) return send(404, { error: { code: "not_found", message: "No such endpoint." } });
+        if (!file.startsWith(apiDir) || !existsSync(file)) return send(404, { error: { code: "not_found", message: "No such endpoint." } });
         try {
           const mod = (await server.ssrLoadModule(file)) as Record<string, unknown>;
           const handler = mod[req.method ?? "GET"];

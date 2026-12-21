@@ -121,6 +121,19 @@ interface CrmApi {
 
 const CrmContext = createContext<CrmApi | null>(null);
 
+/** localStorage key holding the last click/key/visible time across all tabs. */
+const LAST_ACTIVITY_KEY = "ls-crm-last-activity";
+
+function sharedLastActivity(): number {
+  try {
+    const at = localStorage.getItem(LAST_ACTIVITY_KEY);
+    const ms = at ? new Date(at).getTime() : 0;
+    return Number.isFinite(ms) ? ms : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function nid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -267,7 +280,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       try {
         profile = await serverApi<{ displayName: string }>("/api/me");
       } catch (err) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
         return { ok: false, reason: (err as Error).message };
       }
       const nowIso = new Date().toISOString();
@@ -290,7 +303,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback<CrmApi["signOut"]>(
     (reason) => {
-      void supabase.auth.signOut();
+      void supabase.auth.signOut({ scope: "local" });
       setState((current) => ({
         ...current,
         session: { ...current.session, signedInAs: null, email: null, sessionStart: null, lastDialAt: null },
@@ -321,7 +334,15 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const touchDial = useCallback(() => {
-    setState((current) => ({ ...current, session: { ...current.session, lastDialAt: new Date().toISOString() } }));
+    const nowIso = new Date().toISOString();
+    // Shared by every tab: the Supabase session is shared too, so a tab left
+    // in the background must not sign out a tab the person is working in.
+    try {
+      localStorage.setItem(LAST_ACTIVITY_KEY, nowIso);
+    } catch {
+      // storage full or blocked: this tab's own timer still works
+    }
+    setState((current) => ({ ...current, session: { ...current.session, lastDialAt: nowIso } }));
   }, []);
 
   // A setter on a call (ringing or connected) never counts as idle, however
@@ -650,7 +671,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       if (onCallRef.current) return;
       const current = stateRef.current;
       if (!current.session.signedInAs || !current.session.lastDialAt) return;
-      const idleMs = Date.now() - new Date(current.session.lastDialAt).getTime();
+      const lastActive = Math.max(new Date(current.session.lastDialAt).getTime(), sharedLastActivity());
+      const idleMs = Date.now() - lastActive;
       if (idleMs >= IDLE_SIGNOUT_SECONDS * 1000) {
         signOut("idle");
       }
