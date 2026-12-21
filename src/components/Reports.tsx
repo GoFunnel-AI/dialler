@@ -94,7 +94,7 @@ type HeatPalette = {
   gradient: string;
 };
 
-const HEAT_PALETTES: Record<"dials" | "bookings" | "pickups" | "optIns", HeatPalette> = {
+const HEAT_PALETTES: Record<"dials" | "bookings" | "pickups" | "optIns" | "showRate", HeatPalette> = {
   dials: {
     dot: "#38bdf8",
     tint: "rgba(10,132,255,0.22)",
@@ -150,6 +150,20 @@ const HEAT_PALETTES: Record<"dials" | "bookings" | "pickups" | "optIns", HeatPal
       { bg: "#f59e0b", fg: "#1a0f03" },
     ],
     gradient: "linear-gradient(90deg,#2a1a05,#4a2a08,#7a4310,#c07a1e,#f59e0b)",
+  },
+  showRate: {
+    dot: "#fb7185",
+    tint: "rgba(244,63,94,0.22)",
+    border: "rgba(244,63,94,0.6)",
+    empty: "rgba(255,255,255,0.035)",
+    steps: [
+      { bg: "#2d0f18", fg: "#f5c0cd" },
+      { bg: "#4a1626", fg: "#f9d4dd" },
+      { bg: "#8a1f3e", fg: "#ffffff" },
+      { bg: "#c42a52", fg: "#ffffff" },
+      { bg: "#f43f5e", fg: "#200006" },
+    ],
+    gradient: "linear-gradient(90deg,#2d0f18,#4a1626,#8a1f3e,#c42a52,#f43f5e)",
   },
 };
 
@@ -403,7 +417,7 @@ function paceBarColor(pace: Pace): string {
 
 const RATE_OPTIONS: RateKey[] = ["dialsPerHour", "pickupsPerHour", "bookingsPerHour"];
 
-type HeatMetric = "dials" | "bookings" | "pickups" | "optIns";
+type HeatMetric = "dials" | "bookings" | "pickups" | "optIns" | "showRate";
 const HEAT_METRIC_LABEL: Record<
   HeatMetric,
   { title: string; nounMore: string; cellUnit: "count" | "percent"; subtitle: string }
@@ -432,13 +446,23 @@ const HEAT_METRIC_LABEL: Record<
     cellUnit: "count",
     subtitle: "Opt-ins per hour · brighter = more",
   },
+  showRate: {
+    title: "Show Rate",
+    nounMore: "show rate",
+    cellUnit: "percent",
+    subtitle: "Show rate by hour · brighter = higher",
+  },
 };
-const HEAT_METRIC_ORDER: HeatMetric[] = ["dials", "bookings", "pickups", "optIns"];
-const HEAT_GRID_KEY: Record<HeatMetric, "dials" | "bookings" | "pickupRate" | "optIns"> = {
+const HEAT_METRIC_ORDER: HeatMetric[] = ["dials", "bookings", "pickups", "optIns", "showRate"];
+const HEAT_GRID_KEY: Record<
+  HeatMetric,
+  "dials" | "bookings" | "pickupRate" | "optIns" | "showRate"
+> = {
   dials: "dials",
   bookings: "bookings",
   pickups: "pickupRate",
   optIns: "optIns",
+  showRate: "showRate",
 };
 
 function HeatmapCard({

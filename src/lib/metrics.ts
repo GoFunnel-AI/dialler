@@ -137,6 +137,10 @@ export interface WeeklyHeatmap {
   /** Resource opt-ins (new leads from lead-magnet / opt-in traffic) per cell.
    *  Attributed to each setter's book so team-wide = sum of setter cells. */
   optIns: number[][];
+  /** Show rate per cell as an integer 0-100 (% of booked meetings that
+   *  actually showed up). Team-wide = booking-weighted mean across setters,
+   *  so cells with no bookings fall back to the simple per-setter mean. */
+  showRate: number[][];
 }
 
 export type HeatmapSetterKey = "All Setters" | string;
@@ -175,6 +179,18 @@ const OPT_IN_HOUR_WEIGHT = [0.5, 0.7, 0.9, 1.0, 1.15, 1.1, 1.0, 0.95, 0.9, 1.0, 
 const OPT_IN_DAY_WEIGHT = [0.5, 1.15, 1.2, 1.1, 1.05, 0.95, 0.55];
 const OPT_IN_BASE_PER_HOUR = 2.1;
 
+// Show rate is % of booked meetings that showed up. Its shape is driven by
+// leads' daily rhythm, not setter effort: weekday midday is strongest (prospects
+// honour calendar invites made that same morning), edges of the day and
+// weekends are softer. Model as a per-day floor + a weekday-only midday bump:
+//   rate = SHOW_BASE_BY_DAY[d] + SHOW_HOUR_BONUS[h] * SHOW_WEEKDAY_MULT[d]
+// Tuned to sit around 68-82% on Tue-Thu 10a-4p, 48-62% on weekends and at the
+// 8a/7p edges, then nudged by each setter's HEAT_SETTER_WEIGHT so stronger
+// setters land a few points above the team mean.
+const SHOW_BASE_BY_DAY = [50, 55, 60, 62, 60, 56, 50];
+const SHOW_HOUR_BONUS = [0, 5, 12, 16, 15, 16, 18, 16, 14, 8, 3, 0];
+const SHOW_WEEKDAY_MULT = [0, 1, 1, 1, 1, 1, 0];
+
 function buildSetterHeatmap(setter: string, salt: number): WeeklyHeatmap {
   const setterMult = HEAT_SETTER_WEIGHT[setter] ?? 1;
   const dials: number[][] = [];
@@ -182,12 +198,15 @@ function buildSetterHeatmap(setter: string, salt: number): WeeklyHeatmap {
   const bookings: number[][] = [];
   const pickupRate: number[][] = [];
   const optIns: number[][] = [];
+  const showRate: number[][] = [];
+  const setterShowOffset = Math.round((setterMult - 1) * 8);
   for (let d = 0; d < 7; d++) {
     const dialRow: number[] = [];
     const pickupRow: number[] = [];
     const bookingRow: number[] = [];
     const rateRow: number[] = [];
     const optInRow: number[] = [];
+    const showRow: number[] = [];
     for (let h = 0; h < 12; h++) {
       const noiseD = 0.82 + seededNoise(d, h, salt, 1) * 0.36;
       const rawDials = HEAT_BASE_DIALS_PER_HOUR * HEAT_HOUR_WEIGHT[h]! * HEAT_DAY_WEIGHT[d]! * setterMult * noiseD;
@@ -196,23 +215,32 @@ function buildSetterHeatmap(setter: string, salt: number): WeeklyHeatmap {
       const pickupCount = Math.max(0, Math.round(dialCount * rateBase));
       const bookingRate = 0.01 + seededNoise(d, h, salt, 3) * 0.055;
       const bookingCount = Math.max(0, Math.round(pickupCount * bookingRate));
-      // Opt-ins ride their own marketing-traffic shape, independent of dials.
       const noiseO = 0.75 + seededNoise(d, h, salt, 4) * 0.5;
       const rawOpts = OPT_IN_BASE_PER_HOUR * OPT_IN_HOUR_WEIGHT[h]! * OPT_IN_DAY_WEIGHT[d]! * setterMult * noiseO;
       const optCount = Math.max(0, Math.round(rawOpts));
+      // Show rate: day floor + weekday-only hour bump + +-3pt noise + setter bias.
+      const showNoise = Math.round((seededNoise(d, h, salt, 5) - 0.5) * 6);
+      const rawShow =
+        SHOW_BASE_BY_DAY[d]! +
+        SHOW_HOUR_BONUS[h]! * SHOW_WEEKDAY_MULT[d]! +
+        showNoise +
+        setterShowOffset;
+      const showPct = Math.max(0, Math.min(95, rawShow));
       dialRow.push(dialCount);
       pickupRow.push(pickupCount);
       bookingRow.push(bookingCount);
       rateRow.push(dialCount > 0 ? Math.round((pickupCount / dialCount) * 100) : 0);
       optInRow.push(optCount);
+      showRow.push(showPct);
     }
     dials.push(dialRow);
     pickups.push(pickupRow);
     bookings.push(bookingRow);
     pickupRate.push(rateRow);
     optIns.push(optInRow);
+    showRate.push(showRow);
   }
-  return { dials, pickups, bookings, pickupRate, optIns };
+  return { dials, pickups, bookings, pickupRate, optIns, showRate };
 }
 
 function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
@@ -230,7 +258,6 @@ function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
       }
     }
   }
-  // Pickup rate is computed from the aggregated totals, not averaged.
   const pickupRate: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
   for (let d = 0; d < 7; d++) {
     for (let h = 0; h < 12; h++) {
@@ -238,12 +265,34 @@ function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
       pickupRate[d]![h] = dd > 0 ? Math.round((pickups[d]![h]! / dd) * 100) : 0;
     }
   }
-  return { dials, pickups, bookings, pickupRate, optIns };
+  // Show rate across setters: booking-weighted mean so cells with more
+  // bookings dominate the team rate. In cells where nobody booked, fall back
+  // to the plain mean so the visual still reads as "roughly this time slot's
+  // typical show rate" rather than a misleading 0%.
+  const showRate: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
+  for (let d = 0; d < 7; d++) {
+    for (let h = 0; h < 12; h++) {
+      let weighted = 0;
+      let weight = 0;
+      let plainSum = 0;
+      for (const m of maps) {
+        const b = m.bookings[d]![h]!;
+        const r = m.showRate[d]![h]!;
+        weighted += b * r;
+        weight += b;
+        plainSum += r;
+      }
+      showRate[d]![h] = weight > 0
+        ? Math.round(weighted / weight)
+        : Math.round(plainSum / Math.max(1, maps.length));
+    }
+  }
+  return { dials, pickups, bookings, pickupRate, optIns, showRate };
 }
 
 export function heatmapMax(
   map: WeeklyHeatmap,
-  metric: "dials" | "pickups" | "bookings" | "pickupRate" | "optIns",
+  metric: "dials" | "pickups" | "bookings" | "pickupRate" | "optIns" | "showRate",
 ): number {
   return Math.max(0, ...map[metric].flat());
 }
