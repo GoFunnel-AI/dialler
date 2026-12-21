@@ -14,16 +14,27 @@
  *
  * Ranges are the dialer's own, in the workspace's timezone: its weeks start
  * on Monday.
+ *
+ * The answer also carries `me`: the caller's own dials in the range (the top
+ * bar's "Dials"), matched here by their dialer seat (`myDials`). Finding the
+ * seat needs the dialer's agent directory (REST, not a report), kept 60 s on
+ * this instance too. Without a seat, or when the directory can't be read,
+ * `me` has no number and says why; the report itself still comes back.
  */
 
 import { requireUser } from "../../server/auth.js";
-import { gofunnelTool } from "../../server/gofunnel.js";
+import { gofunnelRest, gofunnelTool } from "../../server/gofunnel.js";
 import { HttpError, handle, json } from "../../server/http.js";
 import {
   DIALER_RANGES,
+  NOT_OBSERVED,
+  myDials,
   trimReport,
+  type DialerDirectoryAgent,
   type DialerRange,
   type DialerReport,
+  type DialerReportWithMe,
+  type MyDials,
 } from "../../src/lib/dialerReportShape.js";
 
 const FRESH_MS = 60_000;
@@ -58,6 +69,57 @@ async function readReport(range: DialerRange): Promise<DialerReport> {
   return trimReport(range, overview, agents);
 }
 
+let directory: { at: number; agents: Promise<DialerDirectoryAgent[]> } | null = null;
+
+/** Every page of the dialer's agent directory (100 a page; stops at 20 pages). */
+async function readDirectory(): Promise<DialerDirectoryAgent[]> {
+  type Page = {
+    data?: { id?: unknown; name?: unknown; email?: unknown }[];
+    has_more?: boolean;
+    next_after?: string | null;
+    error?: { code: string; message: string };
+  };
+  const agents: DialerDirectoryAgent[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < 20; page++) {
+    const query: string = after ? `&after=${encodeURIComponent(after)}` : "";
+    const { status, body } = await gofunnelRest<Page>("GET", `/agents?limit=100${query}`);
+    if (body.error) throw new HttpError(status, body.error.code, body.error.message);
+    for (const a of body.data ?? []) {
+      if (typeof a.id !== "string") continue;
+      agents.push({
+        id: a.id,
+        name: typeof a.name === "string" ? a.name : "",
+        email: typeof a.email === "string" ? a.email : null,
+      });
+    }
+    if (!body.has_more || !body.next_after) break;
+    after = body.next_after;
+  }
+  return agents;
+}
+
+/** The directory, kept FRESH_MS on this instance; a failed read is not kept. */
+function directoryNow(): Promise<DialerDirectoryAgent[]> {
+  if (directory && Date.now() - directory.at < FRESH_MS) return directory.agents;
+  const entry = { at: Date.now(), agents: readDirectory() };
+  entry.agents.catch(() => {
+    if (directory === entry) directory = null;
+  });
+  directory = entry;
+  return entry.agents;
+}
+
+async function meOf(dialerAgent: string | null, report: DialerReport): Promise<MyDials> {
+  if (!dialerAgent) return myDials(report.agents, [], null);
+  try {
+    return myDials(report.agents, await directoryNow(), dialerAgent);
+  } catch (err) {
+    const why = err instanceof HttpError ? err.message : "Could not look up your dialer seat. Try again in a minute.";
+    return { dials: NOT_OBSERVED, why };
+  }
+}
+
 function rangeOf(request: Request): DialerRange {
   const range = new URL(request.url).searchParams.get("range") ?? "";
   if (!(DIALER_RANGES as readonly string[]).includes(range)) {
@@ -66,12 +128,10 @@ function rangeOf(request: Request): DialerRange {
   return range as DialerRange;
 }
 
-export const GET = handle(async (request) => {
-  await requireUser(request);
-  const range = rangeOf(request);
-
+/** The range's report: kept FRESH_MS, asked at most once at a time per range, in line with the others. */
+function reportNow(range: DialerRange): Promise<DialerReport> {
   const hit = cache.get(range);
-  if (hit && Date.now() - hit.at < FRESH_MS) return json(hit.report);
+  if (hit && Date.now() - hit.at < FRESH_MS) return Promise.resolve(hit.report);
 
   let job = pending.get(range);
   if (!job) {
@@ -83,5 +143,13 @@ export const GET = handle(async (request) => {
       .finally(() => pending.delete(range));
     pending.set(range, job);
   }
-  return json(await job);
+  return job;
+}
+
+export const GET = handle(async (request) => {
+  const user = await requireUser(request);
+  const range = rangeOf(request);
+  const report = await reportNow(range);
+  const answer: DialerReportWithMe = { ...report, me: await meOf(user.dialerAgent, report) };
+  return json(answer);
 });

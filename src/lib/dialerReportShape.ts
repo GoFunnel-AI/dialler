@@ -1,7 +1,8 @@
 /**
  * The Reports page's dialer numbers: the shape `GET /api/dialer/report` sends,
  * the trimming that builds it from the dialer's `report` tool answers, and the
- * small helpers the page reads it with. No imports on purpose: the server
+ * small helpers the page reads it with. Also the caller's own dials (`myDials`),
+ * which the top bar shows. No imports on purpose: the server
  * function (`api/dialer/report.ts`) and the browser both use this file.
  *
  * The dialer's own rules (its `report` tool description), kept here:
@@ -69,6 +70,26 @@ export interface DialerReport {
   unassignedDials: Figure;
   /** Measures the dialer says have a gap, in its words. */
   caveats: string[];
+}
+
+/** One agent in the dialer's directory (`GET /api/v1/dialer/agents`). */
+export interface DialerDirectoryAgent {
+  id: string;
+  name: string;
+  email: string | null;
+}
+
+/** The signed-in person's own dials in the range, matched on the server by their dialer seat. */
+export interface MyDials {
+  /** Calls they placed (fractional; shown rounded). An idle agent's is a recorded 0. */
+  dials: Figure;
+  /** Why there is no number, fit for a tooltip; null when there is one. */
+  why: string | null;
+}
+
+/** What `GET /api/dialer/report` sends: the report, plus the caller's own dials. */
+export interface DialerReportWithMe extends DialerReport {
+  me: MyDials;
 }
 
 type Obj = Record<string, unknown>;
@@ -184,6 +205,35 @@ export function trimReport(range: DialerRange, overview: unknown, agents: unknow
     unassignedDials: isObj(a.unassigned) ? figure(a.unassigned.agentDials) : NOT_OBSERVED,
     caveats,
   };
+}
+
+/**
+ * The caller's own dials: their seat (`dialerAgent`, a GoFunnel agent id or
+ * email) is found in the dialer's directory, then their report row by that
+ * agent's id. An idle agent is named only, so it is matched by the dialer's
+ * exact name for that id, and only when no other agent has that name. Never
+ * by the CRM's display name. No row found is not a 0: `dials` is then
+ * "not_observed" and `why` says why.
+ */
+export function myDials(
+  agents: DialerAgentRow[],
+  directory: DialerDirectoryAgent[],
+  dialerAgent: string | null,
+): MyDials {
+  const none = (why: string): MyDials => ({ dials: NOT_OBSERVED, why });
+  if (!dialerAgent?.trim()) return none("No dialer seat yet.");
+
+  const key = dialerAgent.trim().toLowerCase();
+  const seat = directory.find((a) => a.id.toLowerCase() === key || a.email?.toLowerCase() === key);
+  if (!seat) return none("Your dialer seat was not found in the dialer. Ask an admin to check it.");
+
+  const row = agents.find((r) => r.id === seat.id);
+  if (row) {
+    return isObserved(row.agentDials) ? { dials: row.agentDials, why: null } : none("The dialer has not counted your dials yet.");
+  }
+  const nameIsUnique = directory.filter((a) => a.name === seat.name).length === 1;
+  if (nameIsUnique && agents.some((r) => r.idle && r.name === seat.name)) return { dials: 0, why: null };
+  return none("The dialer's report has no row for your seat yet.");
 }
 
 /** a ÷ b when both were recorded; null when b is 0 (nothing to divide by). */

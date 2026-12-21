@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCrm } from "../state/CrmContext";
 import { partsET } from "../lib/format";
 import { CURRENT_USER, SETTERS } from "../data/seed";
+import { useMyDialsToday, type MyDialsState } from "../lib/dialerReport";
+import { isObserved } from "../lib/dialerReportShape";
 
 // Pro-rated base sizes used to seed the WTD / MTD values so they read
 // plausibly at any time of day. There are no delta pills in the 5th-pass
@@ -156,12 +158,11 @@ export function TopTicker() {
   const [outboundSetsToday, setOutboundSetsToday] = useState(() =>
     Math.max(2, Math.round(Math.max(4, Math.round(DAILY_BOOKING_TARGET * workdayElapsedPct(new Date()) * INITIAL_DELTA.bookedToday)) * 0.4)),
   );
-  // Dials today for the signed-in setter: ~200-350 on a full workday, scaled
-  // by the day elapsed. Boot value lands in Raff's 150-450 band.
-  const [dialsToday, setDialsToday] = useState(() => {
-    const avgDay = 280;
-    return Math.max(45, Math.round(avgDay * workdayElapsedPct(new Date()) + 40));
-  });
+  // Dials today: the signed-in person's real dials from the GoFunnel dialer
+  // (every other number in the bar is example data). "—" until it is known.
+  const myDials = useMyDialsToday();
+  const dialsToday =
+    myDials.status === "ready" && isObserved(myDials.me.dials) ? Math.round(myDials.me.dials) : null;
   const [flashes, setFlashes] = useState<Record<TickerId, boolean>>({
     outboundSetsToday: false,
     totalSetsToday: false,
@@ -229,14 +230,14 @@ export function TopTicker() {
     return () => window.clearInterval(t);
   }, []);
 
-  // Dials — ticks up fast (power dialing pace): 1 dial every ~6s.
+  // Dials — flash once when the dialer's number goes up (not on first load).
+  const lastDialsRef = useRef<number | null>(null);
   useEffect(() => {
-    const t = window.setInterval(() => {
-      setDialsToday((v) => v + 1);
-      flash("dialsToday");
-    }, 6_000);
-    return () => window.clearInterval(t);
-  }, []);
+    if (dialsToday === null) return;
+    if (lastDialsRef.current !== null && dialsToday > lastDialsRef.current) flash("dialsToday");
+    lastDialsRef.current = dialsToday;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dialsToday]);
 
   const me = state.session.signedInAs ?? CURRENT_USER;
   const totalSetters = SETTERS.length;
@@ -282,8 +283,8 @@ export function TopTicker() {
         {
           id: "dialsToday",
           subLabel: "Dials",
-          value: fmtCount(dialsToday),
-          title: `${dialsToday} dials today by ${me}.`,
+          value: dialsToday === null ? "—" : fmtCount(dialsToday),
+          title: dialsTitle(myDials, dialsToday, me),
         },
       ],
     },
@@ -347,7 +348,7 @@ export function TopTicker() {
   return (
     <div
       ref={outerRef}
-      aria-label="Team performance ticker (example data)"
+      aria-label="Team performance ticker (Dials from the dialer; the rest is example data)"
       className="relative flex min-w-0 flex-1 items-stretch overflow-hidden rounded-full border border-white/10 bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
       style={{ height: "var(--toolbar-h, 44px)" }}
     >
@@ -362,6 +363,14 @@ export function TopTicker() {
       <TrophyBadge rank={rank} total={totalSetters} me={me} flashing={flashes.rankToday} />
     </div>
   );
+}
+
+/** The Dials cell's tooltip: the real number and whose it is, or why there is none. */
+function dialsTitle(state: MyDialsState, dials: number | null, me: string): string {
+  if (state.status === "loading") return "Loading your dials today from the dialer…";
+  if (state.status === "error") return `Dials today unavailable: ${state.message}`;
+  if (dials === null) return state.me.why ?? "The dialer has not counted your dials yet.";
+  return `${dials} ${dials === 1 ? "dial" : "dials"} today by ${me} (from the dialer).`;
 }
 
 function fmtMoneyFull(n: number): string {
