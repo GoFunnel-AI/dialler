@@ -251,6 +251,48 @@ export interface Activity {
    * drop reads differently from a plain no-answer attempt.
    */
   voicemailDrop?: boolean;
+  /** What the dialer said about this call or text (see `DialerFacts`). */
+  dialer?: DialerFacts;
+}
+
+/**
+ * The dialer's side of a call or text: written by its webhooks
+ * (`api/webhooks/gofunnel.ts`, records `gf-call-<callId>` / `gf-text-<textId>`),
+ * and by click-to-call when the setter logs the call in the CRM.
+ */
+export interface DialerFacts {
+  /** The dialer's call id (calls). */
+  callId?: string;
+  /** The dialer's text id (texts). */
+  textId?: string;
+  /** The setter logged this call in the CRM (click-to-call): their outcome and name win over the dialer's. */
+  fromCrm?: boolean;
+  /** The click-to-call request the setter's log came from. */
+  requestId?: string;
+  /** The dialer's result code, e.g. "SALE", "NA", "GFMISS". */
+  statusCode?: string;
+  /** The outcome the rep picked in the dialer ("Callback", "Booked"…). */
+  outcomeLabel?: string;
+  /** Notes the rep typed in the dialer. */
+  notes?: string;
+  /** The dialer campaign's name. */
+  campaign?: string;
+  /** Inbound call nobody answered. */
+  missed?: boolean;
+  /** The caller left a voicemail (missed inbound call). */
+  voicemailLeft?: boolean;
+  /** The dialer has a recording of this call. */
+  recording?: boolean;
+  /** The dialer's AI review, when it made one. */
+  score?: number;
+  grade?: string;
+  summary?: string;
+  /** The carrier's verdict on a sent text. */
+  delivery?: "delivered" | "failed";
+  /** The lead replied STOP (opted_out) or START (opted_in). */
+  consent?: "opted_out" | "opted_in";
+  /** When the newest dialer event applied here was sent (older ones arriving late don't undo it). */
+  eventAt?: string;
 }
 
 export interface ChatMessage {

@@ -35,7 +35,8 @@ export type LeadSource =
   | "Google Ads"
   | "Referral"
   | "Outbound DM"
-  | "Cold Outbound";
+  | "Cold Outbound"
+  | "Inbound";
 
 export type LeadDetail =
   | "Typeform"
@@ -62,6 +63,8 @@ export function leadSource(
     return "Cold Outbound";
   }
   if (detail === "dm setter" || detail.includes("dm outreach")) return "Outbound DM";
+  // Someone not in the CRM who called or texted the dialer (api/webhooks/gofunnel.ts).
+  if (detail === "called in" || detail === "texted in") return "Inbound";
 
   switch (lead.source) {
     case "facebook":
@@ -125,6 +128,7 @@ export function leadDetail(
   ];
   const match = canonical.find((c) => c.toLowerCase() === normalized.toLowerCase());
   if (match) return match;
+  if (/^(called|texted) in$/i.test(normalized)) return normalized;
 
   // Derive from the lead's shape.
   if (lead.funnelType === "webinar" || lead.isWebinar) return "Webinar Funnel";
@@ -200,6 +204,8 @@ export function leadSourcePillTone(source: LeadSource): PillTone {
       return "emerald";
     case "Cold Outbound":
       return "slate";
+    case "Inbound":
+      return "amber";
   }
 }
 
