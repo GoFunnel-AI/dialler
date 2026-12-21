@@ -534,7 +534,14 @@ export function createSeed(now = new Date()): CrmState {
   // Post-processing: assign the owner-signed-off opt-in resources to the
   // Opt-In pools, reclassify a handful of leads as DM Setter / LI/X / YouTube
   // Organic / IG Organic so Raff sees the full source mix Dec 2026 signed off on.
+  // Dec 2026 (Raff): resource names shown in the Resource Opt-Ins smart
+  // list's Detail column (he removed the old "Resource Opted-In" column
+  // because the Detail pill already names the resource the lead came in
+  // through). The two new entries — 7 Figure Roadmap and Licensing
+  // Blueprint — were the examples Raff called out when signing off.
   const resourceCatalog = [
+    "7 Figure Roadmap",
+    "Licensing Blueprint",
     "Agency Pricing Playbook",
     "Operator Scorecard",
     "Owner Operator Checklist",

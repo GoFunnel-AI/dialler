@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
-import { ChevronDown, CircleSlash, Mail, MessageCircle, Phone, UserPlus } from "lucide-react";
+import { ChevronDown, CircleSlash, Mail, MessageSquare, Phone, UserPlus } from "lucide-react";
 import { AddReferralModal } from "./AddReferralModal";
 import { useLockAwareNavigate } from "../lib/navigationLock";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
-import { SET_CONFIRMATION_STATUSES, type SetConfirmationStatus } from "../types";
 import {
   findView,
   getList,
@@ -20,12 +19,6 @@ import { useCrm } from "../state/CrmContext";
 import { CURRENT_USER } from "../data/seed";
 import { startSession } from "../lib/powerDialerStore";
 import {
-  dispositionLabel,
-  findPostCallDisposition,
-  POST_CALL_DISPOSITIONS,
-  postCallSelectTextClass,
-} from "../lib/dispositions";
-import {
   bookingPillTone,
   bookingType,
   leadDetail,
@@ -33,9 +26,59 @@ import {
   leadSource,
   leadSourcePillTone,
 } from "../lib/labels";
+import {
+  closedDateFor,
+  dispositionPillClass,
+  dispositionText,
+  formatClosedDate,
+  formatDayAndTimeEst,
+  formatTimeEst,
+  latestDispositionFor,
+  latestInboundChannel,
+  timeOfBookingFor,
+  tzOffsetLabel,
+} from "../lib/listFormat";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
-type SortKey = "name" | "status" | "owner" | "source" | "last" | "opp" | "created" | "demo" | "channel" | "age";
+type SortKey =
+  | "name"
+  | "status"
+  | "owner"
+  | "source"
+  | "last"
+  | "opp"
+  | "created"
+  | "demo"
+  | "channel"
+  | "age"
+  | "optin"
+  | "booking"
+  | "closed"
+  | "countdown"
+  | "disposition";
+
+/**
+ * Dec 2026 (Raff): declarative column config. Every smart list resolves to
+ * an ordered array of `ColumnDef`s so the thead and tbody never drift out
+ * of sync. Sorting is attached per-column via `sortKey`. The leading
+ * Select checkbox and the inline-dial icon inside the Name cell stay the
+ * same on every list and are rendered outside this config.
+ */
+interface ColumnCtx {
+  lead: Lead;
+  state: ReturnType<typeof useCrm>["state"];
+  latest: Map<string, Activity>;
+  now: Date;
+}
+
+interface ColumnDef {
+  id: string;
+  header: ReactNode;
+  sortKey?: SortKey;
+  /** Tailwind classes applied to the `<td>`. Headers inherit padding from the <th>. */
+  cellClass?: string;
+  renderCell: (ctx: ColumnCtx) => ReactNode;
+}
 
 function kindLabel(activity: Activity): string {
   if (activity.kind === "sms") return "SMS";
@@ -50,24 +93,13 @@ function kindLabel(activity: Activity): string {
 export function LeadList({ listKey }: { listKey?: string }) {
   const { viewId } = useParams();
   const navigate = useLockAwareNavigate();
-  const { state, flash, confirmSet, applyPostCallDisposition } = useCrm();
+  const { state, flash } = useCrm();
   const me = state.session.signedInAs ?? CURRENT_USER;
   const view = viewId ? findView(viewId) : undefined;
   const key = listKey ?? (viewId ? `view:${viewId}` : "leads");
-  const isInbox = key === "inbox";
-  const isRga = viewId?.startsWith("rga-");
-  const isResourceOptIn = viewId === "opt-in-leads";
-  const isReferralList = viewId === "rga-referrals";
-  const isNurture = viewId === "my-callback-nurture" || viewId === "shared-nurture";
   const isUrgent = viewId === "urgent-dials-3m";
-  // Today's Sets, Unconfirmed, and My Future Sets all share the 6-column
-  // scheduler layout Raff asked for on 17 Dec: Time, Booking Type, Closer,
-  // Source, Confirmed / Unconfirmed, Post-Call Disposition.
-  const isTodaysSets =
-    viewId === "todays-sets" ||
-    viewId === "unconfirmed-sets" ||
-    viewId === "my-future-sets";
   const isTzRelevant = viewId === "tz-relevant";
+
   // Keep tz-relevant ticking so the Local Time column stays current.
   const [, setTzTick] = useState(0);
   useEffect(() => {
@@ -75,8 +107,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
     const t = window.setInterval(() => setTzTick((v) => (v + 1) % 1000), 30_000);
     return () => window.clearInterval(t);
   }, [isTzRelevant]);
-  const hideOwner =
-    viewId === "urgent-dials-3m" || viewId === "speed-to-lead-all" || viewId === "opt-in-leads";
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [phoneMenu, setPhoneMenu] = useState(false);
@@ -84,12 +114,11 @@ export function LeadList({ listKey }: { listKey?: string }) {
 
   const defaultSort: { key: SortKey; dir: "asc" | "desc" } = view
     ? {
-        key: (isUrgent ? "age" : (view.sortBy as SortKey)) ?? "last",
+        key: (isUrgent ? "countdown" : (view.sortBy as SortKey)) ?? "last",
         dir: view.sortDir ?? "desc",
       }
     : { key: "last", dir: "desc" };
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>(defaultSort);
-  // Reset the sort when the user clicks into a different view.
   useEffect(() => {
     setSort(defaultSort);
     setSelected(new Set());
@@ -111,24 +140,21 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   const list = getList(key, state, undefined, me);
-  const isFutureSets = viewId === "my-future-sets";
-  const rows = [...list.leads].sort((a, b) => {
-    if (isTodaysSets && sort.key === "demo") {
-      const ao = isFutureSets
-        ? futureSetOpp(a.id, state.opportunities)
-        : todaysSetOpp(a.id, state.opportunities);
-      const bo = isFutureSets
-        ? futureSetOpp(b.id, state.opportunities)
-        : todaysSetOpp(b.id, state.opportunities);
-      const at = ao ? new Date(ao.demoAt).getTime() : 0;
-      const bt = bo ? new Date(bo.demoAt).getTime() : 0;
-      return (at - bt) * (sort.dir === "asc" ? 1 : -1);
-    }
-    return compare(a, b, sort, latest, state.opportunities);
+  const columns = columnsForView({
+    viewId,
+    listKey: key,
   });
 
+  const rows = [...list.leads].sort((a, b) =>
+    compareLeads(a, b, sort, latest, state.opportunities),
+  );
+
   function toggle(next: SortKey) {
-    setSort((current) => (current.key === next ? { key: next, dir: current.dir === "asc" ? "desc" : "asc" } : { key: next, dir: next === "name" ? "asc" : "desc" }));
+    setSort((current) =>
+      current.key === next
+        ? { key: next, dir: current.dir === "asc" ? "desc" : "asc" }
+        : { key: next, dir: next === "name" ? "asc" : "desc" },
+    );
   }
 
   function toggleRow(leadId: string) {
@@ -148,8 +174,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   function startPowerDialer(mode: "all" | "selected") {
-    // "Start Dialling" dials the list sequentially in its current sort order.
-    // "Start from selected" starts at the first selected row and goes down.
     if (rows.length === 0) {
       flash("No leads in this list");
       return;
@@ -249,6 +273,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   );
 
   const meta = String(list.leads.length);
+  const now = new Date();
 
   return (
     <div className="flex h-full flex-col bg-black">
@@ -275,74 +300,26 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   className="h-3.5 w-3.5 cursor-pointer accent-sky-500"
                 />
               </th>
-              {isTodaysSets ? (
-                <>
-                  <Th label="Name" onClick={() => toggle("name")} />
-                  <Th label="Time (EST)" onClick={() => toggle("demo")} />
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Booking Type</th>
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Closer</th>
-                  <Th label="Source" onClick={() => toggle("source")} />
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Detail</th>
-                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Confirmed / Unconfirmed</th>
-                  {/* Post-Call Disposition is not shown on the Unconfirmed
-                      list (Raff, Dec 2026) — an unconfirmed upcoming call
-                      has no post-call outcome yet. It's still on Today's
-                      Sets and My Future Sets where closers log the result. */}
-                  {viewId !== "unconfirmed-sets" && (
-                    <th className="px-4 py-2 font-semibold uppercase tracking-wide">Post-Call Disposition</th>
-                  )}
-                </>
-              ) : (
-                <>
-                  <Th label="Name" onClick={() => toggle("name")} />
-                  {isUrgent ? (
-                    <>
-                      <Th label="Countdown" onClick={() => toggle("age")} />
-                      <th className="px-4 py-2 font-semibold uppercase tracking-wide">Type</th>
-                      <Th label="Source" onClick={() => toggle("source")} />
-                      <th className="px-4 py-2 font-semibold uppercase tracking-wide">Detail</th>
-                    </>
+              {columns.map((col) => (
+                <th key={col.id} className="px-4 py-2 font-semibold uppercase tracking-wide">
+                  {col.sortKey ? (
+                    <button
+                      type="button"
+                      onClick={() => col.sortKey && toggle(col.sortKey)}
+                      className="uppercase tracking-wide hover:text-white/80"
+                    >
+                      {col.header}
+                    </button>
                   ) : (
-                    <>
-                      {isInbox ? (
-                        <Th label="Channel" onClick={() => toggle("channel")} />
-                      ) : (
-                        <Th label="Status" onClick={() => toggle("status")} />
-                      )}
-                      {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
-                      <Th label="Source" onClick={() => toggle("source")} />
-                      <th className="px-4 py-2 font-semibold uppercase tracking-wide">Detail</th>
-                      {isResourceOptIn && (
-                        <th className="px-4 py-2 font-semibold uppercase tracking-wide">Resource Opted-In</th>
-                      )}
-                      {isTzRelevant && <th className="px-4 py-2 font-semibold uppercase tracking-wide">Local Time</th>}
-                      {isRga && <Th label="Closer" onClick={() => toggle("owner")} />}
-                      {isRga && <Th label="Program" onClick={() => toggle("name")} />}
-                      {isRga && <Th label="Next call" onClick={() => toggle("name")} />}
-                      {isReferralList && (
-                        <>
-                          <th className="px-4 py-2 font-semibold uppercase tracking-wide">Referrals</th>
-                          <th className="px-4 py-2 font-semibold uppercase tracking-wide">Add Referral</th>
-                        </>
-                      )}
-                      {isNurture && <Th label="Tagged" onClick={() => toggle("last")} />}
-                      <Th label="Last activity" onClick={() => toggle("last")} />
-                      <Th label="Opp status" onClick={() => toggle("opp")} />
-                    </>
+                    col.header
                   )}
-                </>
-              )}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((lead) => {
-              const last = latest.get(lead.id);
-              const opp = primaryOpp(lead.id, state.opportunities);
-              const inboundLast = isInbox
-                ? state.activities
-                    .filter((a) => a.leadId === lead.id && (a.kind === "sms" || a.kind === "email") && a.direction === "inbound")
-                    .sort((a, b) => +new Date(b.at) - +new Date(a.at))[0]
-                : null;
+              const ctx: ColumnCtx = { lead, state, latest, now };
               return (
                 <tr
                   key={lead.id}
@@ -362,133 +339,31 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       className="h-3.5 w-3.5 cursor-pointer accent-sky-500"
                     />
                   </td>
-                  {isTodaysSets ? (
-                    <TodaysSetsRow
-                      lead={lead}
-                      opp={
-                        (isFutureSets
-                          ? futureSetOpp(lead.id, state.opportunities)
-                          : todaysSetOpp(lead.id, state.opportunities)) ??
-                        primaryOpp(lead.id, state.opportunities)
+                  {columns.map((col) => (
+                    <td
+                      key={col.id}
+                      className={col.cellClass ?? "px-4 py-2.5"}
+                      onClick={
+                        col.id === "add-referral" || col.id === "disposition"
+                          ? (e) => e.stopPropagation()
+                          : undefined
                       }
-                      onDispositionChange={(oppId, id) =>
-                        applyPostCallDisposition(
-                          { leadId: lead.id, oppId },
-                          id || null,
-                        )
-                      }
-                      onCall={() => startSingleLeadDialer(lead.id)}
-                      onConfirm={confirmSet}
-                      allowEditConfirmation={isTodaysSets}
-                      showDispositionCell={viewId !== "unconfirmed-sets"}
-                    />
-                  ) : (
-                    <>
-                  <td className="px-4 py-2.5 font-medium text-slate-900">
-                    <span className="flex items-center gap-2">
-                      <span>{lead.name}</span>
-                      <InlineCallButton
-                        leadName={lead.name}
-                        onCall={() => startSingleLeadDialer(lead.id)}
-                      />
-                      {lead.dnc && (
-                        <span
-                          title="Do Not Call"
-                          className="inline-flex items-center rounded border border-red-200 bg-red-50 px-1 py-[1px] text-[9px] font-bold uppercase tracking-wide text-red-700"
-                        >
-                          <CircleSlash size={10} className="mr-0.5" />
-                          DNC
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                  {isUrgent ? (
-                    <>
-                      <td className="px-4 py-2.5">
-                        <UrgentCountdown lead={lead} state={state} />
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <UrgentTypePill lead={lead} state={state} />
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <SourcePill lead={lead} />
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <DetailPill lead={lead} />
-                      </td>
-                    </>
-                  ) : (
-                    <>
-                      {isInbox ? (
-                        <td className="px-4 py-2.5">
-                          {leadIsUnconfirmedSet(state, lead.id) ? (
-                            <span className={`${PILL_BASE} ${pillToneClass("amber")} inline-flex items-center gap-1`} title="Unconfirmed demo — confirm from the Unconfirmed list">
-                              Needs Confirming
-                            </span>
-                          ) : (
-                            <ChannelBadge kind={inboundLast?.kind ?? "email"} />
-                          )}
-                        </td>
+                    >
+                      {col.id === "name" ? (
+                        <NameCell
+                          lead={lead}
+                          onCall={() => startSingleLeadDialer(lead.id)}
+                        />
+                      ) : col.id === "add-referral" ? (
+                        <AddReferralCell
+                          lead={lead}
+                          onOpen={() => setReferralFrom({ id: lead.id, name: lead.name })}
+                        />
                       ) : (
-                        <td className="px-4 py-2.5">
-                          <span className={`${PILL_BASE} ${leadStatusClass(lead.status)}`}>{lead.status}</span>
-                        </td>
+                        col.renderCell(ctx)
                       )}
-                      {!hideOwner && <td className="px-4 py-2.5 text-slate-700">{lead.owner}</td>}
-                      {/* Dec 2026 (Raff): every smart list now shows Source +
-                          Detail side-by-side. On the Resource Opt-Ins list
-                          the old Resource Opted-In pill still follows the
-                          pair since that column names the specific resource
-                          downloaded (Chadmaxing / Backend / Offer). */}
-                      <td className="px-4 py-2.5">
-                        <SourcePill lead={lead} />
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <DetailPill lead={lead} />
-                      </td>
-                      {isResourceOptIn && (
-                        <td className="px-4 py-2.5">
-                          <span className={`${PILL_BASE} ${pillToneClass(resourceOptInTone(lead))}`}>
-                            {resourceOptInLabel(lead)}
-                          </span>
-                        </td>
-                      )}
-                      {isTzRelevant && (
-                        <td className="px-4 py-2.5 tabular-nums text-slate-200">
-                          {localTimeString(tzForPhone(state.contacts.find((c) => c.leadId === lead.id)?.phone))}
-                        </td>
-                      )}
-                      {isRga && <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>}
-                      {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.program ?? "—"}</td>}
-                      {isRga && <td className="px-4 py-2.5 text-slate-500">{lead.rgaCallType ?? "—"}</td>}
-                      {isReferralList && (
-                        <>
-                          <td className="px-4 py-2.5 text-slate-300">
-                            {state.leads.filter((l) => l.referrerLeadId === lead.id).length || "—"}
-                          </td>
-                          <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => setReferralFrom({ id: lead.id, name: lead.name })}
-                              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11.5px] font-medium text-emerald-100 hover:bg-emerald-500/25"
-                              title="Add a referral from this signed client — $2,000 offer"
-                            >
-                              <UserPlus size={12} /> Add Referral
-                            </button>
-                          </td>
-                        </>
-                      )}
-                      {isNurture && (
-                        <td className="px-4 py-2.5 text-slate-500">
-                          {lead.nurtureTaggedAt ? formatRowWhen(lead.nurtureTaggedAt) : "—"}
-                        </td>
-                      )}
-                      <td className="px-4 py-2.5 text-slate-500">{last ? `${kindLabel(last)} · ${formatRowWhen(last.at)}` : "—"}</td>
-                      <td className="px-4 py-2.5">{opp ? <OppChip status={opp.status} /> : <span className="text-slate-400">—</span>}</td>
-                    </>
-                  )}
-                    </>
-                  )}
+                    </td>
+                  ))}
                 </tr>
               );
             })}
@@ -505,6 +380,491 @@ export function LeadList({ listKey }: { listKey?: string }) {
         />
       )}
     </div>
+  );
+}
+
+// -------------------------------------------------------------------------
+// Column definitions. Each `col*` helper returns a ColumnDef, so a view's
+// column list is just a short `[nameCol(), timeOptInCol(), …]` composition.
+// -------------------------------------------------------------------------
+
+function colName(): ColumnDef {
+  return {
+    id: "name",
+    header: "Name",
+    sortKey: "name",
+    cellClass: "px-4 py-2.5 font-medium text-slate-900",
+    renderCell: () => null, // Rendered via <NameCell> special-case above.
+  };
+}
+
+function colStatus(): ColumnDef {
+  return {
+    id: "status",
+    header: "Status",
+    sortKey: "status",
+    renderCell: ({ lead }) => (
+      <span className={`${PILL_BASE} ${leadStatusClass(lead.status)}`}>{lead.status}</span>
+    ),
+  };
+}
+
+function colOwner(): ColumnDef {
+  return {
+    id: "owner",
+    header: "Owner",
+    sortKey: "owner",
+    cellClass: "px-4 py-2.5 text-slate-700",
+    renderCell: ({ lead }) => <>{lead.owner}</>,
+  };
+}
+
+function colSource(): ColumnDef {
+  return {
+    id: "source",
+    header: "Source",
+    sortKey: "source",
+    renderCell: ({ lead }) => <SourcePill lead={lead} />,
+  };
+}
+
+function colDetail(): ColumnDef {
+  return {
+    id: "detail",
+    header: "Detail",
+    renderCell: ({ lead }) => <DetailPill lead={lead} />,
+  };
+}
+
+function colLastActivity(): ColumnDef {
+  return {
+    id: "last",
+    header: "Last activity",
+    sortKey: "last",
+    cellClass: "px-4 py-2.5 text-slate-500",
+    renderCell: ({ lead, latest }) => {
+      const last = latest.get(lead.id);
+      return <>{last ? `${kindLabel(last)} · ${formatRowWhen(last.at)}` : "—"}</>;
+    },
+  };
+}
+
+function colOppStatus(): ColumnDef {
+  return {
+    id: "opp",
+    header: "Opp status",
+    sortKey: "opp",
+    renderCell: ({ lead, state }) => {
+      const opp = primaryOpp(lead.id, state.opportunities);
+      return opp ? <OppChip status={opp.status} /> : <span className="text-slate-400">—</span>;
+    },
+  };
+}
+
+function colTimeEst(mode: "todays" | "future"): ColumnDef {
+  return {
+    id: "time-est",
+    header: "Time (EST)",
+    sortKey: "demo",
+    cellClass: "px-4 py-2.5 tabular-nums text-slate-700",
+    renderCell: ({ lead, state }) => {
+      const opp =
+        mode === "future"
+          ? futureSetOpp(lead.id, state.opportunities)
+          : todaysSetOpp(lead.id, state.opportunities);
+      return <>{opp ? formatTimeEst(opp.demoAt) : "—"}</>;
+    },
+  };
+}
+
+function colBookingType(): ColumnDef {
+  return {
+    id: "booking-type",
+    header: "Booking Type",
+    renderCell: ({ lead, state }) => {
+      const opp = primaryOpp(lead.id, state.opportunities);
+      const type = bookingType(opp);
+      return (
+        <span className={`${PILL_BASE} ${pillToneClass(bookingPillTone(type))}`}>{type}</span>
+      );
+    },
+  };
+}
+
+function colCloser(): ColumnDef {
+  return {
+    id: "closer",
+    header: "Closer",
+    cellClass: "px-4 py-2.5 text-slate-700",
+    renderCell: ({ lead }) => <>{lead.closer || "—"}</>,
+  };
+}
+
+function colTimeOfOptIn(mode: "time" | "dayAndTime"): ColumnDef {
+  return {
+    id: "opt-in-time",
+    header: "Time of Opt-In",
+    sortKey: "optin",
+    cellClass: "px-4 py-2.5 tabular-nums text-slate-200",
+    renderCell: ({ lead, now }) => (
+      <>
+        {mode === "dayAndTime"
+          ? formatDayAndTimeEst(lead.createdAt, now)
+          : formatTimeEst(lead.createdAt)}
+      </>
+    ),
+  };
+}
+
+function colCountdown(): ColumnDef {
+  return {
+    id: "countdown",
+    header: "Countdown",
+    sortKey: "countdown",
+    renderCell: ({ lead, state }) => <UrgentCountdown lead={lead} state={state} />,
+  };
+}
+
+function colTimeOfBooking(): ColumnDef {
+  return {
+    id: "booking-time",
+    header: "Time of Booking",
+    sortKey: "booking",
+    cellClass: "px-4 py-2.5 tabular-nums text-slate-200",
+    renderCell: ({ lead, state, now }) => {
+      const at = timeOfBookingFor(lead.id, state.opportunities);
+      return <>{at ? formatDayAndTimeEst(at, now) : "—"}</>;
+    },
+  };
+}
+
+function colClosedDate(): ColumnDef {
+  return {
+    id: "closed-date",
+    header: "Closed Date",
+    sortKey: "closed",
+    cellClass: "px-4 py-2.5 tabular-nums text-slate-200",
+    renderCell: ({ lead, state }) => {
+      const at = closedDateFor(lead.id, state.opportunities);
+      return <>{formatClosedDate(at)}</>;
+    },
+  };
+}
+
+function colTimeZone(): ColumnDef {
+  return {
+    id: "time-zone",
+    header: "Time Zone",
+    cellClass: "px-4 py-2.5 text-slate-300",
+    renderCell: ({ lead, state }) => {
+      const contact = state.contacts.find((c) => c.leadId === lead.id);
+      return <>{tzOffsetLabel(contact?.phone)}</>;
+    },
+  };
+}
+
+function colLocalTime(): ColumnDef {
+  return {
+    id: "local-time",
+    header: "Local Time",
+    cellClass: "px-4 py-2.5 tabular-nums text-slate-200",
+    renderCell: ({ lead, state }) => {
+      const contact = state.contacts.find((c) => c.leadId === lead.id);
+      return <>{localTimeString(tzForPhone(contact?.phone))}</>;
+    },
+  };
+}
+
+function colChannel(): ColumnDef {
+  return {
+    id: "channel",
+    header: "Channel",
+    sortKey: "channel",
+    renderCell: ({ lead, state }) => {
+      // For the main Inbox view, surface "Needs Confirming" when the lead
+      // has an unconfirmed booked opportunity (preserves the Dec 2026
+      // behaviour — Raff only wanted Channel added for Positive EM/TXT).
+      if (leadIsUnconfirmedSet(state, lead.id)) {
+        return (
+          <span
+            className={`${PILL_BASE} ${pillToneClass("amber")} inline-flex items-center gap-1`}
+            title="Unconfirmed demo — confirm from the Unconfirmed list"
+          >
+            Needs Confirming
+          </span>
+        );
+      }
+      const channel = latestInboundChannel(lead.id, state);
+      if (channel === "email") return <ChannelPill kind="email" />;
+      if (channel === "sms") return <ChannelPill kind="sms" />;
+      return <ChannelPill kind="sms" />;
+    },
+  };
+}
+
+function colDisposition(): ColumnDef {
+  return {
+    id: "disposition",
+    header: "Disposition",
+    sortKey: "disposition",
+    renderCell: ({ lead, state }) => {
+      const resolved = latestDispositionFor(lead, state.opportunities);
+      return (
+        <span className={`${PILL_BASE} whitespace-nowrap ${dispositionPillClass(resolved)}`}>
+          {dispositionText(resolved, "Not Set")}
+        </span>
+      );
+    },
+  };
+}
+
+function colReferrals(): ColumnDef {
+  return {
+    id: "referrals",
+    header: "Referrals",
+    cellClass: "px-4 py-2.5 text-slate-300",
+    renderCell: ({ lead, state }) => (
+      <>{state.leads.filter((l) => l.referrerLeadId === lead.id).length || "—"}</>
+    ),
+  };
+}
+
+function colAddReferral(): ColumnDef {
+  return {
+    id: "add-referral",
+    header: "Add Referral",
+    renderCell: () => null, // Rendered via <AddReferralCell> special-case above.
+  };
+}
+
+// -------------------------------------------------------------------------
+// Per-view column lists. The rendering loop reads these directly, so
+// headers and cells stay perfectly aligned.
+// -------------------------------------------------------------------------
+
+function columnsForView(args: { viewId: string | undefined; listKey: string }): ColumnDef[] {
+  const { viewId, listKey } = args;
+
+  // Three "sets" views share the simplified Dec 2026 layout — no more
+  // Confirmed / Unconfirmed cell, no more Post-Call Disposition dropdown.
+  if (viewId === "todays-sets" || viewId === "my-future-sets" || viewId === "unconfirmed-sets") {
+    const mode = viewId === "my-future-sets" ? "future" : "todays";
+    return [colName(), colTimeEst(mode), colBookingType(), colCloser(), colSource(), colDetail()];
+  }
+
+  if (viewId === "my-non-dispositioned") {
+    return [colName(), colStatus(), colOwner(), colSource(), colDetail(), colDisposition()];
+  }
+
+  if (viewId === "urgent-dials-3m") {
+    return [colName(), colCountdown(), colTimeOfOptIn("time"), colSource(), colDetail()];
+  }
+
+  if (viewId === "speed-to-lead-all") {
+    return [colName(), colTimeOfOptIn("dayAndTime"), colSource(), colDetail(), colLastActivity()];
+  }
+
+  if (viewId === "opt-in-leads") {
+    return [colName(), colSource(), colDetail(), colLastActivity()];
+  }
+
+  if (viewId === "direct-bookings-no-triage") {
+    return [
+      colName(),
+      colCloser(),
+      colTimeOfBooking(),
+      colSource(),
+      colDetail(),
+      colLastActivity(),
+    ];
+  }
+
+  if (viewId === "my-callback-nurture" || viewId === "shared-nurture") {
+    return [colName(), colLastActivity(), colSource(), colDetail(), colDisposition()];
+  }
+
+  if (
+    viewId === "webinar-direct-bookings" ||
+    viewId === "webinar-nb" ||
+    viewId === "webinar-optin-ns"
+  ) {
+    return [colName(), colSource(), colDetail(), colLastActivity()];
+  }
+
+  if (
+    viewId === "organic-under-7" ||
+    viewId === "paid-under-7" ||
+    viewId === "organic-paid-7-30" ||
+    viewId === "seven-frt-lifetime"
+  ) {
+    return [colName(), colSource(), colDetail(), colLastActivity()];
+  }
+
+  if (viewId === "tz-relevant") {
+    return [colName(), colSource(), colDetail(), colTimeZone(), colLocalTime(), colLastActivity()];
+  }
+
+  if (viewId === "ns-ca-rs" || viewId === "show-no-close-14") {
+    return [colName(), colSource(), colDetail(), colLastActivity()];
+  }
+
+  if (viewId === "positive-em-txt") {
+    return [colName(), colChannel(), colSource(), colDetail(), colLastActivity()];
+  }
+
+  if (viewId === "rga-signed-clients") {
+    return [colName(), colCloser(), colClosedDate(), colLastActivity()];
+  }
+
+  if (viewId === "rga-referrals") {
+    return [
+      colName(),
+      colCloser(),
+      colClosedDate(),
+      colReferrals(),
+      colAddReferral(),
+      colLastActivity(),
+    ];
+  }
+
+  // Inbox keeps the original channel + opp-status surface.
+  if (listKey === "inbox") {
+    return [colName(), colChannel(), colOwner(), colSource(), colDetail(), colLastActivity(), colOppStatus()];
+  }
+
+  // Default: the "All Leads" list — unchanged per Raff's spec.
+  return [colName(), colStatus(), colOwner(), colSource(), colDetail(), colLastActivity(), colOppStatus()];
+}
+
+function compareLeads(
+  a: Lead,
+  b: Lead,
+  sort: { key: SortKey; dir: "asc" | "desc" },
+  latest: Map<string, Activity>,
+  opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
+): number {
+  const dir = sort.dir === "asc" ? 1 : -1;
+  if (sort.key === "name") return a.name.localeCompare(b.name) * dir;
+  if (sort.key === "owner") return a.owner.localeCompare(b.owner) * dir;
+  if (sort.key === "source") return leadSource(a).localeCompare(leadSource(b)) * dir;
+  if (sort.key === "status") return (LEAD_STATUSES.indexOf(a.status) - LEAD_STATUSES.indexOf(b.status)) * dir;
+  if (sort.key === "channel") {
+    // Channel sort orders by lead status as a reasonable proxy for Inbox.
+    return (LEAD_STATUSES.indexOf(a.status) - LEAD_STATUSES.indexOf(b.status)) * dir;
+  }
+  if (sort.key === "created" || sort.key === "age" || sort.key === "optin" || sort.key === "countdown") {
+    return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
+  }
+  if (sort.key === "demo" || sort.key === "booking") {
+    const ad = timeOfBookingFor(a.id, opportunities) ?? primaryOpp(a.id, opportunities)?.demoAt;
+    const bd = timeOfBookingFor(b.id, opportunities) ?? primaryOpp(b.id, opportunities)?.demoAt;
+    const at = ad ? new Date(ad).getTime() : 0;
+    const bt = bd ? new Date(bd).getTime() : 0;
+    return (at - bt) * dir;
+  }
+  if (sort.key === "closed") {
+    const ad = closedDateFor(a.id, opportunities);
+    const bd = closedDateFor(b.id, opportunities);
+    const at = ad ? new Date(ad).getTime() : 0;
+    const bt = bd ? new Date(bd).getTime() : 0;
+    return (at - bt) * dir;
+  }
+  if (sort.key === "opp") {
+    const as = primaryOpp(a.id, opportunities)?.status ?? "";
+    const bs = primaryOpp(b.id, opportunities)?.status ?? "";
+    return as.localeCompare(bs) * dir;
+  }
+  if (sort.key === "disposition") {
+    const al = latestDispositionFor(a, opportunities)?.disposition.label ?? "";
+    const bl = latestDispositionFor(b, opportunities)?.disposition.label ?? "";
+    // "" sorts to the bottom (Not Set) regardless of direction.
+    if (al === "" && bl === "") return 0;
+    if (al === "") return 1;
+    if (bl === "") return -1;
+    return al.localeCompare(bl) * dir;
+  }
+  const at = latest.get(a.id) ? new Date(latest.get(a.id)!.at).getTime() : 0;
+  const bt = latest.get(b.id) ? new Date(latest.get(b.id)!.at).getTime() : 0;
+  return (at - bt) * dir;
+}
+
+// -------------------------------------------------------------------------
+// Cell components
+// -------------------------------------------------------------------------
+
+function NameCell({ lead, onCall }: { lead: Lead; onCall: () => void }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span>{lead.name}</span>
+      <InlineCallButton leadName={lead.name} onCall={onCall} />
+      {lead.dnc && (
+        <span
+          title="Do Not Call"
+          className="inline-flex items-center rounded border border-red-200 bg-red-50 px-1 py-[1px] text-[9px] font-bold uppercase tracking-wide text-red-700"
+        >
+          <CircleSlash size={10} className="mr-0.5" />
+          DNC
+        </span>
+      )}
+    </span>
+  );
+}
+
+function AddReferralCell({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11.5px] font-medium text-emerald-100 hover:bg-emerald-500/25"
+      title={`Add a referral from ${lead.name} — $2,000 offer`}
+    >
+      <UserPlus size={12} /> Add Referral
+    </button>
+  );
+}
+
+function SourcePill({ lead }: { lead: Lead }) {
+  const label = leadSource(lead);
+  return (
+    <span className={`${PILL_BASE} ${pillToneClass(leadSourcePillTone(label))} whitespace-nowrap`}>
+      {label}
+    </span>
+  );
+}
+
+function DetailPill({ lead }: { lead: Lead }) {
+  const label = leadDetail(lead);
+  return (
+    <span className={`${PILL_BASE} ${pillToneClass(leadDetailPillTone(label))} whitespace-nowrap`}>
+      {label}
+    </span>
+  );
+}
+
+/**
+ * Positive EM/TXT Channel pill: label on the LEFT, icon on the RIGHT, per
+ * Raff's spec. Message uses MessageSquare (teal); Email uses Mail (sky).
+ */
+function ChannelPill({ kind }: { kind: "sms" | "email" }) {
+  if (kind === "email") {
+    return (
+      <span
+        className={`${PILL_BASE} ${pillToneClass("sky")} inline-flex items-center gap-1.5`}
+        title="Latest reply came by email"
+      >
+        Email
+        <Mail size={11} className="shrink-0" aria-hidden />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`${PILL_BASE} ${pillToneClass("emerald")} inline-flex items-center gap-1.5`}
+      title="Latest reply came by text / SMS"
+    >
+      Message
+      <MessageSquare size={11} className="shrink-0" aria-hidden />
+    </span>
   );
 }
 
@@ -539,24 +899,11 @@ function InlineCallButton({ leadName, onCall }: { leadName: string; onCall: () =
   );
 }
 
-function Th({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <th className="px-4 py-2 font-semibold">
-      <button type="button" onClick={onClick} className="uppercase tracking-wide hover:text-slate-800">
-        {label}
-      </button>
-    </th>
-  );
-}
-
 function urgentRemainingMs(
   lead: Lead,
   state: ReturnType<typeof useCrm>["state"],
   nowMs = Date.now(),
 ): number {
-  // Countdown of time left before the lead drops out of the urgent list.
-  // For callbacks, count down to the task's dueAt. For fresh leads, count down
-  // from the 3-min window.
   const task = state.tasks.find(
     (t) =>
       t.leadId === lead.id &&
@@ -571,101 +918,9 @@ function urgentRemainingMs(
   );
   if (task) {
     const taskRemaining = Math.max(0, new Date(task.dueAt).getTime() - nowMs);
-    // If both branches are active (fresh lead AND callback), show whichever
-    // expires first so the pill reflects the next action.
     return Math.min(createdRemaining, taskRemaining);
   }
   return createdRemaining;
-}
-
-type TypeTone = "offer" | "resource" | "webinar" | "directBooking" | "paid" | "organic" | "callback";
-
-// Every lead-type pill routes through pillToneClass so it matches the
-// one pastel style used for status / booking pills across the app.
-function typeToneClass(tone: TypeTone): string {
-  switch (tone) {
-    case "offer":
-      return pillToneClass("amber");
-    case "resource":
-      return pillToneClass("emerald");
-    case "webinar":
-      return pillToneClass("violet");
-    case "directBooking":
-      return pillToneClass("sky");
-    case "paid":
-      return pillToneClass("sky");
-    case "organic":
-      return pillToneClass("slate");
-    case "callback":
-      return pillToneClass("slateStrong");
-  }
-}
-
-function shortSource(lead: Lead): string {
-  switch (lead.source) {
-    case "facebook":
-      return "FB Ads";
-    case "instagram":
-      return "IG Ads";
-    case "youtube":
-      return "YT Ads";
-    case "organic":
-      return "Organic";
-    case "referral":
-      return "Referral";
-    case "linkedin":
-      return "LI";
-    case "twitter":
-      return "X";
-    case "dmSetter":
-      return "DM";
-  }
-}
-
-function shortProgram(program: string | undefined): string {
-  if (!program) return "";
-  if (program === "7FRT Lifetime") return "7FRT";
-  if (program === "License & Scale") return "L&S";
-  if (program === "Launch & Land") return "L&L";
-  if (program === "BizOps Install") return "BizOps";
-  return program;
-}
-
-function urgentType(lead: Lead, state: ReturnType<typeof useCrm>["state"]): { label: string; tone: TypeTone } {
-  const nowMs = Date.now();
-  const callback = state.tasks.find(
-    (t) =>
-      t.leadId === lead.id &&
-      !t.completed &&
-      /callback/i.test(t.text) &&
-      new Date(t.dueAt).getTime() - nowMs <= URGENT_WINDOW_MS &&
-      new Date(t.dueAt).getTime() - nowMs >= -5_000,
-  );
-  if (callback) return { label: "Callback", tone: "callback" };
-
-  const directOpp = state.opportunities.find((o) => o.leadId === lead.id && o.bookedVia === "direct");
-  if (directOpp) {
-    if (lead.funnelType === "webinar") return { label: "Webinar Direct Booking", tone: "webinar" };
-    return { label: "Direct Booking", tone: "directBooking" };
-  }
-
-  if (lead.leadMagnet) {
-    if (lead.funnelType === "resource") return { label: "Opt-In Resource", tone: "resource" };
-    return { label: "Opt-In Offer", tone: "offer" };
-  }
-
-  if (lead.channel === "paid") {
-    const src = shortSource(lead);
-    const prog = shortProgram(lead.program);
-    return { label: prog ? `${src} ${prog}` : src, tone: "paid" };
-  }
-
-  return { label: "Organic Lead", tone: "organic" };
-}
-
-function UrgentTypePill({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
-  const { label, tone } = urgentType(lead, state);
-  return <span className={`${PILL_BASE} ${typeToneClass(tone)}`}>{label}</span>;
 }
 
 function UrgentCountdown({ lead, state }: { lead: Lead; state: ReturnType<typeof useCrm>["state"] }) {
@@ -674,8 +929,6 @@ function UrgentCountdown({ lead, state }: { lead: Lead; state: ReturnType<typeof
   const mins = Math.floor(remainingMs / 60_000);
   const secs = Math.floor((remainingMs % 60_000) / 1000);
   const label = `${mins}:${String(secs).padStart(2, "0")}`;
-  // iOS-style timer pill Raff asked for on 17 Dec: bigger numbers, dark glass
-  // pane, red pulse ring in the last 30s so the setter notices without looking.
   return (
     <span
       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[13px] font-bold tabular-nums ${
@@ -696,38 +949,6 @@ function UrgentCountdown({ lead, state }: { lead: Lead; state: ReturnType<typeof
       </span>
     </span>
   );
-}
-
-function compare(
-  a: Lead,
-  b: Lead,
-  sort: { key: SortKey; dir: "asc" | "desc" },
-  latest: Map<string, Activity>,
-  opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
-): number {
-  const dir = sort.dir === "asc" ? 1 : -1;
-  if (sort.key === "name") return a.name.localeCompare(b.name) * dir;
-  if (sort.key === "owner") return a.owner.localeCompare(b.owner) * dir;
-  if (sort.key === "source") return a.source.localeCompare(b.source) * dir;
-  if (sort.key === "status" || sort.key === "channel") return (LEAD_STATUSES.indexOf(a.status) - LEAD_STATUSES.indexOf(b.status)) * dir;
-  if (sort.key === "created" || sort.key === "age") {
-    return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
-  }
-  if (sort.key === "demo") {
-    const ad = primaryOpp(a.id, opportunities)?.demoAt;
-    const bd = primaryOpp(b.id, opportunities)?.demoAt;
-    const at = ad ? new Date(ad).getTime() : 0;
-    const bt = bd ? new Date(bd).getTime() : 0;
-    return (at - bt) * dir;
-  }
-  if (sort.key === "opp") {
-    const as = primaryOpp(a.id, opportunities)?.status ?? "";
-    const bs = primaryOpp(b.id, opportunities)?.status ?? "";
-    return as.localeCompare(bs) * dir;
-  }
-  const at = latest.get(a.id) ? new Date(latest.get(a.id)!.at).getTime() : 0;
-  const bt = latest.get(b.id) ? new Date(latest.get(b.id)!.at).getTime() : 0;
-  return (at - bt) * dir;
 }
 
 function sameEtDay(iso: string, now = new Date()): boolean {
@@ -764,224 +985,4 @@ function futureSetOpp(
         new Date(o.demoAt).getTime() > nowMs,
     )
     .sort((a, b) => +new Date(a.demoAt) - +new Date(b.demoAt))[0];
-}
-
-function formatEtTime(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  }).format(new Date(iso));
-}
-
-/**
- * Dec 2026 (Raff): Source + Detail pair shown side-by-side in every smart
- * list. `SourcePill` is the top-level acquisition channel (Facebook Ads,
- * YouTube Organic, Instagram Organic, Referral, Outbound DM, Cold Outbound,
- * Google Ads); `DetailPill` is the specific funnel / entry point / asset
- * (Typeform, Typeform Drop-Off, Webinar Funnel, 7 FRT Funnel, Offer Opt-In,
- * Resource Opt-In, Direct Booking, VSL Funnel, Client Referral, DM Outreach).
- * Both resolve via the central helpers in `src/lib/labels.ts`.
- */
-function SourcePill({ lead }: { lead: Lead }) {
-  const label = leadSource(lead);
-  return (
-    <span className={`${PILL_BASE} ${pillToneClass(leadSourcePillTone(label))} whitespace-nowrap`}>
-      {label}
-    </span>
-  );
-}
-
-function DetailPill({ lead }: { lead: Lead }) {
-  const label = leadDetail(lead);
-  return (
-    <span className={`${PILL_BASE} ${pillToneClass(leadDetailPillTone(label))} whitespace-nowrap`}>
-      {label}
-    </span>
-  );
-}
-
-// Walkthrough-spec values for Resource Opt-Ins: Chadmaxing / Backend / Offer.
-// Chadmaxing is Raff's lead-magnet funnel; Backend is a long-form resource;
-// Offer is a tripwire. Mapped deterministically from the lead's funnelType
-// so the same lead always shows the same tag.
-function resourceOptInLabel(lead: Lead): "Chadmaxing" | "Backend" | "Offer" {
-  if (lead.funnelType === "offer") return "Offer";
-  if (lead.funnelType === "resource") return "Backend";
-  const h = lead.id.charCodeAt(lead.id.length - 1) % 3;
-  return (["Chadmaxing", "Backend", "Offer"] as const)[h] ?? "Chadmaxing";
-}
-
-function resourceOptInTone(lead: Lead): "sky" | "emerald" | "violet" {
-  switch (resourceOptInLabel(lead)) {
-    case "Chadmaxing":
-      return "sky";
-    case "Backend":
-      return "emerald";
-    case "Offer":
-      return "violet";
-  }
-}
-
-function TodaysSetsRow({
-  lead,
-  opp,
-  onDispositionChange,
-  onCall,
-  onConfirm,
-  allowEditConfirmation,
-  showDispositionCell,
-}: {
-  lead: Lead;
-  opp: ReturnType<typeof primaryOpp>;
-  onDispositionChange: (oppId: string, dispositionId: string) => void;
-  onCall: () => void;
-  onConfirm: (oppId: string, status?: SetConfirmationStatus) => void;
-  allowEditConfirmation: boolean;
-  showDispositionCell: boolean;
-}) {
-  const status: SetConfirmationStatus = opp?.confirmationStatus ?? (opp?.confirmed === false ? "Unconfirmed" : "Confirmed");
-  const confirmed = status === "Confirmed";
-  const confirmationTone = confirmationPillTone(status);
-  const dispositionId = opp?.postCallDisposition ?? "";
-  const dispositionTone = findPostCallDisposition(dispositionId)?.tone;
-  return (
-    <>
-      <td className="px-4 py-2.5 font-medium text-slate-900">
-        <span className="flex items-center gap-2">
-          <span>{lead.name}</span>
-          <InlineCallButton leadName={lead.name} onCall={onCall} />
-          {lead.dnc && (
-            <span
-              title="Do Not Call"
-              className="inline-flex items-center rounded border border-red-200 bg-red-50 px-1 py-[1px] text-[9px] font-bold uppercase tracking-wide text-red-700"
-            >
-              <CircleSlash size={10} className="mr-0.5" />
-              DNC
-            </span>
-          )}
-        </span>
-      </td>
-      <td className="px-4 py-2.5 tabular-nums text-slate-700">
-        {opp ? formatEtTime(opp.demoAt) : "—"}
-      </td>
-      <td className="px-4 py-2.5">
-        <span className={`${PILL_BASE} ${pillToneClass(bookingPillTone(bookingType(opp)))}`}>
-          {bookingType(opp)}
-        </span>
-      </td>
-      <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>
-      <td className="px-4 py-2.5">
-        <SourcePill lead={lead} />
-      </td>
-      <td className="px-4 py-2.5">
-        <DetailPill lead={lead} />
-      </td>
-      {/* Confirmed / Unconfirmed sits BEFORE the Post-Call Disposition per
-          Raff (17 Dec) so the setter confirms status first, then logs the
-          outcome. Always editable — not just on the Unconfirmed list. */}
-      <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-        {opp ? (
-          <div className="flex items-center gap-2">
-            {allowEditConfirmation && (
-              <input
-                type="checkbox"
-                aria-label={`Confirm ${lead.name}`}
-                checked={confirmed}
-                disabled={confirmed}
-                onChange={(e) => {
-                  if (e.target.checked) onConfirm(opp.id, "Confirmed");
-                }}
-                className="h-4 w-4 cursor-pointer accent-emerald-500"
-                title={confirmed ? "Already confirmed" : "Mark as Confirmed"}
-              />
-            )}
-            <select
-              value={status}
-              onChange={(e) => onConfirm(opp.id, e.target.value as SetConfirmationStatus)}
-              aria-label={`Confirmation status for ${lead.name}`}
-              className={`${PILL_BASE} ${pillToneClass(confirmationTone)} cursor-pointer appearance-none pr-6 outline-none focus:ring-1 focus:ring-sky-400`}
-            >
-              {SET_CONFIRMATION_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <span className="text-slate-400">—</span>
-        )}
-      </td>
-      {showDispositionCell && (
-        <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-          {opp ? (
-            <select
-              value={dispositionId}
-              onChange={(e) => onDispositionChange(opp.id, e.target.value)}
-              aria-label={`Post-Call Disposition for ${lead.name}`}
-              className={`cursor-pointer rounded-md border px-2 py-1 text-[12px] font-medium outline-none focus:border-sky-400 ${
-                dispositionId && dispositionTone
-                  ? postCallSelectTextClass(dispositionTone)
-                  : "border-slate-300 bg-slate-50 text-slate-600"
-              }`}
-              title={dispositionId ? dispositionLabel(dispositionId) : "Not dispositioned"}
-            >
-              <option value="">Not dispositioned</option>
-              {POST_CALL_DISPOSITIONS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="text-slate-400">—</span>
-          )}
-        </td>
-      )}
-    </>
-  );
-}
-
-function confirmationPillTone(status: SetConfirmationStatus): "emerald" | "rose" | "amber" {
-  switch (status) {
-    case "Confirmed":
-      return "emerald";
-    case "Unconfirmed":
-      return "rose";
-    case "Reschedule Requested":
-      return "amber";
-  }
-}
-
-function ChannelBadge({ kind }: { kind: "sms" | "email" | "call" | "task" | "note" | "meeting" | "status" }) {
-  if (kind === "email") {
-    return (
-      <span
-        aria-label="Email reply"
-        title="Email reply"
-        className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white"
-        style={{
-          background: "linear-gradient(135deg, #0a84ff 0%, #5ac8fa 100%)",
-          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.3), 0 4px 10px -4px rgba(10,132,255,0.6)",
-        }}
-      >
-        <Mail size={13} />
-      </span>
-    );
-  }
-  return (
-    <span
-      aria-label="Text reply"
-      title="Text reply"
-      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white"
-      style={{
-        background: "linear-gradient(135deg, #30d158 0%, #34c759 100%)",
-        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.3), 0 4px 10px -4px rgba(52,199,89,0.6)",
-      }}
-    >
-      <MessageCircle size={13} />
-    </span>
-  );
 }

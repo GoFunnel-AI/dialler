@@ -85,13 +85,28 @@ export function leadSource(
   }
 }
 
-/** Specific funnel / entry point / asset for the Detail column. */
+/**
+ * Specific funnel / entry point / asset for the Detail column. Returns one
+ * of the canonical `LeadDetail` labels OR the specific resource name the
+ * lead opted into (e.g. `"7 Figure Roadmap"`, `"Licensing Blueprint"`).
+ * Dec 2026 (Raff): widened to a string so the Detail pill in the Resource
+ * Opt-Ins smart list reads the actual resource name instead of the generic
+ * `"Resource Opt-In"` label — he removed the old "Resource Opted-In"
+ * column because Detail already names the resource.
+ */
 export function leadDetail(
   lead: Pick<
     Lead,
-    "source" | "channel" | "funnelType" | "leadMagnet" | "isWebinar" | "sourceDetail" | "id"
+    | "source"
+    | "channel"
+    | "funnelType"
+    | "leadMagnet"
+    | "isWebinar"
+    | "sourceDetail"
+    | "optInResource"
+    | "id"
   >,
-): LeadDetail {
+): string {
   // Explicit overrides from the sourceDetail field when it already names a
   // canonical detail label (lets the seed force an exact pair).
   const detail = lead.sourceDetail ?? "";
@@ -118,6 +133,10 @@ export function leadDetail(
   if (lead.source === "linkedin" || lead.source === "twitter") return "DM Outreach";
 
   if (lead.leadMagnet) {
+    // Prefer the specific resource name (e.g. "7 Figure Roadmap") over the
+    // generic "Resource Opt-In" / "Offer Opt-In" labels so the Detail
+    // column in the Resource Opt-Ins smart list reads cleanly.
+    if (lead.optInResource) return lead.optInResource;
     if (lead.funnelType === "resource") return "Resource Opt-In";
     if (lead.funnelType === "offer") return "Offer Opt-In";
   }
@@ -184,9 +203,11 @@ export function leadSourcePillTone(source: LeadSource): PillTone {
   }
 }
 
-/** Pastel pill tone for the Detail column. */
-export function leadDetailPillTone(detail: LeadDetail): PillTone {
-  switch (detail) {
+/** Pastel pill tone for the Detail column. Falls back to emerald for
+ *  non-canonical labels (specific resource names like "7 Figure Roadmap"
+ *  returned by `leadDetail()` for leadMagnet opt-in leads). */
+export function leadDetailPillTone(detail: string): PillTone {
+  switch (detail as LeadDetail) {
     case "Typeform":
       return "sky";
     case "Typeform Drop-Off":
@@ -206,6 +227,8 @@ export function leadDetailPillTone(detail: LeadDetail): PillTone {
     case "Client Referral":
       return "slateStrong";
     case "DM Outreach":
+      return "emerald";
+    default:
       return "emerald";
   }
 }
