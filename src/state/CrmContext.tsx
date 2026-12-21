@@ -157,6 +157,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const [needsReauth, setNeedsReauth] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const flash = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast((current) => (current === message ? null : current)), 2400);
+  }, []);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncRef = useRef<CrmSync | null>(null);
@@ -173,6 +177,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         setSyncStatus(status);
         setSyncError(status === "error" ? (detail ?? "Could not save") : null);
       },
+      refused: (message) => flash(`Not saved: ${message}`),
     });
     setSyncStatus("loading");
     loadEntities().then(
@@ -195,17 +200,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       setSyncStatus("idle");
       setState((prev) => ({ ...prev, ...emptyEntities() }));
     };
-  }, [signedInAs]);
+  }, [signedInAs, flash]);
 
   useEffect(() => {
     saveState(state);
     syncRef.current?.push(state);
   }, [state]);
 
-  const flash = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => setToast((current) => (current === message ? null : current)), 2400);
-  }, []);
 
   const mark = useCallback((id: string) => {
     setHighlightId(id);
