@@ -18,7 +18,8 @@ import type {
 import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
 import { supabase } from "../lib/supabase";
 import { serverApi } from "../lib/serverApi";
-import { sendText } from "../lib/texts";
+import { sendText, textingEnabled } from "../lib/texts";
+import { fillTemplate } from "../lib/textTemplate";
 import {
   findPostCallDisposition,
   findPreCallDisposition,
@@ -90,8 +91,9 @@ interface CrmApi {
   markPickup: (leadId: string) => string | undefined;
   /** Confirms a set (defaults to Confirmed; also accepts WhatsApp / Reschedule Requested). */
   confirmSet: (oppId: string, status?: SetConfirmationStatus) => void;
-  /** Sends the first-dial auto SMS + starts the 30-min first-dial lock. */
-  sendFirstDialSms: (leadId: string) => void;
+  /** Starts the 30-min first-dial lock and, only while texting is switched on, sends the
+   *  first-dial text (the Settings template). Resolves with the words sent, or null. */
+  sendFirstDialSms: (leadId: string) => Promise<string | null>;
   /**
    * Tag a lead with a Pre-Call Disposition (setter-side). Updates the lead,
    * logs a "status" activity, and applies side-effects: Nurture flips the
@@ -655,14 +657,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [flash, updateOpportunity],
   );
 
-  // The first dial takes the 30-min first-dial lock. The automatic first-dial
-  // text is not connected to a texting service yet, so nothing is sent and no
-  // text is logged (a texting change turns it on, with the owner's OK).
+  // The first dial takes the 30-min first-dial lock. While texting is switched
+  // on, the first-dial text also goes out through the dialer (same server path
+  // as the composer, which logs it); while it is off nothing else happens.
   const sendFirstDialSms = useCallback<CrmApi["sendFirstDialSms"]>(
-    (leadId) => {
+    async (leadId) => {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
-      if (!lead) return;
+      if (!lead) return null;
       const me = current.session.signedInAs ?? "";
       const until = new Date(Date.now() + EXCLUSIVE_HOLD_MS).toISOString();
       setState((prev) => ({
@@ -672,6 +674,17 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         ),
       }));
       flash("30-min first-dial lock is yours");
+
+      const contact = current.contacts.find((c) => c.leadId === leadId);
+      if (!contact || !(await textingEnabled().catch(() => false))) return null;
+      const body = fillTemplate(current.settings?.firstDialTemplate || DEFAULT_FIRST_DIAL_TEMPLATE, lead, me);
+      try {
+        await sendText({ leadId, contactId: contact.id, body, idempotencyKey: crypto.randomUUID(), auto: true });
+        return body;
+      } catch (err) {
+        flash(`First-dial text not sent: ${err instanceof Error ? err.message : "try again from the lead page."}`);
+        return null;
+      }
     },
     [flash],
   );
