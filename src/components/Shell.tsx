@@ -286,7 +286,7 @@ function DialerSideLink({ active }: { active: boolean }) {
   const activeStyle = active || inSession;
   const indexLabel = session ? `${session.index + 1} / ${session.leadIds.length}` : null;
   return (
-    <GuardedNavLink to="/dialer" className={navClass(activeStyle)} title="Open the Parallel Power Dialer">
+    <GuardedNavLink to="/dialer" className={navClass(activeStyle)} title="Open the Power Dialer">
       <span className="opacity-90"><PhoneCall size={16} /></span>
       <span className="truncate">Power Dialer</span>
       {inSession && (
@@ -362,6 +362,12 @@ function UserMenu({ onReset }: { onReset: () => void }) {
           <MenuItem
             onClick={() => {
               setOpen(false);
+              // Signing out removes the dialer frame, which would end a live
+              // shift or call: same lock as leaving the page.
+              if (isNavigationLocked()) {
+                reportBlockedNavigation();
+                return;
+              }
               signOut();
             }}
           >
