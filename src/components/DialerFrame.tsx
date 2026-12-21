@@ -14,9 +14,16 @@
  * `embedUrl` works once, for 60 seconds: get a fresh one from the server each
  * time the frame is (re)mounted. Keep the frame mounted for a whole call or
  * shift: removing it ends the shift.
+ *
+ * While mounted it keeps the CRM's 10-minute idle sign-out from firing
+ * (activity inside the cross-origin frame is invisible to this page).
  */
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useCrm } from "../state/CrmContext";
+
+/** While a dialer frame is open, count as active this often (the CRM signs out after 10 idle minutes). */
+const KEEP_ACTIVE_MS = 60_000;
 
 export interface DialerMessage {
   source: "gofunnel-dialer";
@@ -48,6 +55,18 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
   const [reported, setReported] = useState<number | null>(null);
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
+  const { touchDial } = useCrm();
+  const touchRef = useRef(touchDial);
+  touchRef.current = touchDial;
+
+  // Clicks inside the frame never reach this page, so the CRM's idle sign-out
+  // would fire while someone works only in the dialer, and signing out removes
+  // the frame (ending a shift or call). An open frame counts as activity.
+  useEffect(() => {
+    touchRef.current();
+    const id = window.setInterval(() => touchRef.current(), KEEP_ACTIVE_MS);
+    return () => window.clearInterval(id);
+  }, []);
 
   const origin = safeOrigin(embedUrl);
 
@@ -73,6 +92,7 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
         const h = (data as { height?: unknown }).height;
         setReported(typeof h === "number" && h > 0 ? h : null);
       }
+      touchRef.current();
       onMessageRef.current?.(data as DialerMessage);
     }
     window.addEventListener("message", listen);
