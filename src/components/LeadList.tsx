@@ -133,7 +133,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const latest = useMemo(() => latestByLead(state.activities), [state.activities]);
 
   if (viewId && !view) {
-    return <div className="p-8 text-slate-600">That smart view isn't in the example data.</div>;
+    return <div className="p-8 text-slate-600">That smart view doesn't exist.</div>;
   }
 
   const list = getList(key, state, undefined, me);

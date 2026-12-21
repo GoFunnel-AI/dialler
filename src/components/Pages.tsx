@@ -275,7 +275,7 @@ export function HelpPage() {
       <PageHeader title="Help" />
       <div className="mx-auto max-w-xl space-y-4 px-6 py-6 text-[14px] leading-6 text-slate-700">
         <p>
-          License & Scale CRM is Raff Talbot's sales workspace. Calls are real: they happen in the dialer, and the call numbers come from it. The people, sets, tasks, calendar and timelines are still example data kept in this browser.
+          License & Scale CRM is Raff Talbot's sales workspace. Leads come in from the dialer by themselves. Calls happen in the dialer, and the call numbers come from it. Everything you save here (statuses, notes, sets, tasks, the calendar) is saved for the whole team and shows for everyone live. The team is the people with an account: an admin adds them.
         </p>
         <p>Open a lead from the Inbox, Leads, or a pinned smart list. The arrows step through that list. Log a call, note, meeting, or task and it shows up on the timeline. SMS sends a real text from the dialer once an admin switches texting on (it is off for now). Email isn't connected: the Email button can only save your words as a note. Consecutive unanswered call attempts collapse into one line (e.g. "4x attempted to call — Natalie Borovska") so the feed stays clean. Status, fields, and tasks are saved for the whole team.</p>
         <p>New leads come from the dialer by themselves: within about a minute of reaching the dialer they appear in Leads, Contacts, Urgent Dials and Speed To Lead, with a New Lead card at the top right. Changes you make to a lead here are kept.</p>

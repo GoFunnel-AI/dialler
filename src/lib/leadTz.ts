@@ -1,6 +1,6 @@
 /**
- * Estimate a lead's local time zone from their phone. Our example data
- * covers US area codes + UK (+44) — a +44 prefix resolves to Europe/London
+ * Estimate a lead's local time zone from their phone: US area codes and
+ * UK (+44) — a +44 prefix resolves to Europe/London
  * so the Local Time column + calling-window logic work correctly for UK
  * leads. Anything else falls back to US Eastern.
  *
@@ -46,7 +46,7 @@ const TZ_LABEL: Record<TzName, string> = {
 };
 
 function areaCodeFromPhone(phone: string): string | undefined {
-  // Match the (NNN) 555-NNNN format used by our seed, and also +1-NNN variants.
+  // Match the (NNN) NNN-NNNN format, and also +1-NNN variants.
   const match = phone.match(/\((\d{3})\)/) ?? phone.match(/\+?1[^\d]?(\d{3})/);
   return match ? match[1] : undefined;
 }
