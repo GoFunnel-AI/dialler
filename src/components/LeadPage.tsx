@@ -26,7 +26,13 @@ import {
 import { formatRowWhen } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
-import { sourceLabel } from "../lib/labels";
+import {
+  leadDetail,
+  leadDetailPillTone,
+  leadSource,
+  leadSourcePillTone,
+  sourceLabel,
+} from "../lib/labels";
 import { LEAD_STATUSES, SOURCES } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
@@ -484,6 +490,8 @@ function LeadHeaderBlock({
   statusMenu?: ReactNode;
 }) {
   const label = sourceLabel(lead);
+  const source = leadSource(lead);
+  const detail = leadDetail(lead);
   const tz = tzForPhone(primaryContact?.phone);
   const localTime = localTimeString(tz, new Date());
   const resource = lead.optInResource;
@@ -506,8 +514,15 @@ function LeadHeaderBlock({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="truncate text-[20px] font-semibold tracking-tight text-white">{lead.name}</h1>
-            <span className={`${PILL_BASE} ${pillToneClass(label === "Resource Opt-In" || label === "DM Setter Lead" ? "emerald" : label === "Webinar Opt-In" || label === "Organic (Instagram)" ? "violet" : label === "Referral" ? "slateStrong" : label === "Organic (YouTube)" ? "rose" : "sky")}`}>
-              {label}
+            {/* Dec 2026 (Raff): header pills now mirror the Source + Detail
+                pair rendered in every smart list, in the same clean Title
+                Case. The old abbreviated `sourceLabel` is still shown in the
+                sub-line below for continuity with existing notifications. */}
+            <span className={`${PILL_BASE} ${pillToneClass(leadSourcePillTone(source))}`}>
+              {source}
+            </span>
+            <span className={`${PILL_BASE} ${pillToneClass(leadDetailPillTone(detail))}`}>
+              {detail}
             </span>
             {statusMenu}
             {activeLock && (

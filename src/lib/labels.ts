@@ -16,6 +16,200 @@ export function sourceLabel(lead: Pick<Lead, "source" | "channel" | "funnelType"
   return "FB Ads";
 }
 
+// -------------------------------------------------------------------------
+// Dec 2026 (Raff): Source + Detail pair shown side-by-side in every smart
+// list. `leadSource` is the top-level acquisition channel in clean Title
+// Case (no abbreviations like "FB Ads" / "LI/X"), and `leadDetail` is the
+// specific funnel / entry point / asset the lead came in on.
+//
+// The old `sourceLabel` and its abbreviated `shortSource` cousins are kept
+// for notification titles and legacy consumers that still read them.
+// -------------------------------------------------------------------------
+
+export type LeadSource =
+  | "Facebook Ads"
+  | "Instagram Ads"
+  | "Instagram Organic"
+  | "YouTube Organic"
+  | "YouTube Ads"
+  | "Google Ads"
+  | "Referral"
+  | "Outbound DM"
+  | "Cold Outbound";
+
+export type LeadDetail =
+  | "Typeform"
+  | "Typeform Drop-Off"
+  | "Webinar Funnel"
+  | "7 FRT Funnel"
+  | "Offer Opt-In"
+  | "Resource Opt-In"
+  | "Direct Booking"
+  | "VSL Funnel"
+  | "Client Referral"
+  | "DM Outreach";
+
+/** Clean, Title-Case acquisition channel for the Source column. */
+export function leadSource(
+  lead: Pick<Lead, "source" | "channel" | "funnelType" | "isWebinar" | "sourceDetail">,
+): LeadSource {
+  const detail = (lead.sourceDetail ?? "").toLowerCase();
+
+  // Explicit overrides from the sourceDetail field, when the setter / seed
+  // tagged a precise channel we should honour verbatim.
+  if (detail.includes("google ads")) return "Google Ads";
+  if (detail === "cold outbound" || detail.includes("linkedin") || detail.includes("x organic")) {
+    return "Cold Outbound";
+  }
+  if (detail === "dm setter" || detail.includes("dm outreach")) return "Outbound DM";
+
+  switch (lead.source) {
+    case "facebook":
+      return "Facebook Ads";
+    case "instagram":
+      return lead.channel === "paid" ? "Instagram Ads" : "Instagram Organic";
+    case "youtube":
+      return lead.channel === "paid" ? "YouTube Ads" : "YouTube Organic";
+    case "organic":
+      // Pure organic-search leads end up here in the seed; map to YouTube
+      // Organic for the Title-Case family unless the detail steered us to
+      // Google Ads above.
+      return "YouTube Organic";
+    case "referral":
+      return "Referral";
+    case "dmSetter":
+      return "Outbound DM";
+    case "linkedin":
+    case "twitter":
+      return "Cold Outbound";
+  }
+}
+
+/** Specific funnel / entry point / asset for the Detail column. */
+export function leadDetail(
+  lead: Pick<
+    Lead,
+    "source" | "channel" | "funnelType" | "leadMagnet" | "isWebinar" | "sourceDetail" | "id"
+  >,
+): LeadDetail {
+  // Explicit overrides from the sourceDetail field when it already names a
+  // canonical detail label (lets the seed force an exact pair).
+  const detail = lead.sourceDetail ?? "";
+  const normalized = detail.trim();
+  const canonical: LeadDetail[] = [
+    "Typeform",
+    "Typeform Drop-Off",
+    "Webinar Funnel",
+    "7 FRT Funnel",
+    "Offer Opt-In",
+    "Resource Opt-In",
+    "Direct Booking",
+    "VSL Funnel",
+    "Client Referral",
+    "DM Outreach",
+  ];
+  const match = canonical.find((c) => c.toLowerCase() === normalized.toLowerCase());
+  if (match) return match;
+
+  // Derive from the lead's shape.
+  if (lead.funnelType === "webinar" || lead.isWebinar) return "Webinar Funnel";
+  if (lead.funnelType === "dmSetter" || lead.source === "dmSetter") return "DM Outreach";
+  if (lead.source === "referral") return "Client Referral";
+  if (lead.source === "linkedin" || lead.source === "twitter") return "DM Outreach";
+
+  if (lead.leadMagnet) {
+    if (lead.funnelType === "resource") return "Resource Opt-In";
+    if (lead.funnelType === "offer") return "Offer Opt-In";
+  }
+
+  // Deterministic variation across Facebook / Instagram / YouTube so the
+  // smart lists show a realistic mix of Raff's canonical details instead of
+  // every lead collapsing to the same label.
+  const hash = hashLeadId(lead.id);
+
+  if (lead.source === "facebook") {
+    // Paid Facebook leads: rotate across the 7 FRT funnel, Typeform,
+    // Typeform Drop-Off and the long-form VSL funnel.
+    if (lead.funnelType === "offer" && lead.leadMagnet) return "7 FRT Funnel";
+    const rot = hash % 4;
+    if (rot === 0) return "7 FRT Funnel";
+    if (rot === 1) return "Typeform";
+    if (rot === 2) return "Typeform Drop-Off";
+    return "VSL Funnel";
+  }
+  if (lead.source === "youtube") {
+    // YouTube organic: Typeform Drop-Off is the headline scenario Raff
+    // called out, with occasional Offer Opt-In mixed in.
+    return hash % 2 === 0 ? "Typeform Drop-Off" : "Offer Opt-In";
+  }
+  if (lead.source === "instagram") {
+    if (lead.channel === "paid") return hash % 2 === 0 ? "Typeform" : "VSL Funnel";
+    return hash % 2 === 0 ? "Offer Opt-In" : "Resource Opt-In";
+  }
+  if (lead.source === "organic") {
+    return hash % 2 === 0 ? "Typeform Drop-Off" : "Offer Opt-In";
+  }
+
+  return "Typeform";
+}
+
+function hashLeadId(id: string | undefined): number {
+  if (!id) return 0;
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/** Pastel pill tone for the Source column. */
+export function leadSourcePillTone(source: LeadSource): PillTone {
+  switch (source) {
+    case "Facebook Ads":
+      return "sky";
+    case "Instagram Ads":
+      return "violet";
+    case "Instagram Organic":
+      return "violet";
+    case "YouTube Organic":
+      return "rose";
+    case "YouTube Ads":
+      return "rose";
+    case "Google Ads":
+      return "amber";
+    case "Referral":
+      return "slateStrong";
+    case "Outbound DM":
+      return "emerald";
+    case "Cold Outbound":
+      return "slate";
+  }
+}
+
+/** Pastel pill tone for the Detail column. */
+export function leadDetailPillTone(detail: LeadDetail): PillTone {
+  switch (detail) {
+    case "Typeform":
+      return "sky";
+    case "Typeform Drop-Off":
+      return "amber";
+    case "Webinar Funnel":
+      return "violet";
+    case "7 FRT Funnel":
+      return "gold";
+    case "Offer Opt-In":
+      return "emerald";
+    case "Resource Opt-In":
+      return "emerald";
+    case "Direct Booking":
+      return "sky";
+    case "VSL Funnel":
+      return "slate";
+    case "Client Referral":
+      return "slateStrong";
+    case "DM Outreach":
+      return "emerald";
+  }
+}
+
 /** Pastel pill tone to use for a source label. Keeps the ticker/notification palette in sync. */
 export function sourcePillTone(label: SourceLabel): PillTone {
   switch (label) {

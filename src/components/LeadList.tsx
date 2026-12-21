@@ -25,7 +25,14 @@ import {
   POST_CALL_DISPOSITIONS,
   postCallSelectTextClass,
 } from "../lib/dispositions";
-import { bookingPillTone, bookingType, sourceLabel } from "../lib/labels";
+import {
+  bookingPillTone,
+  bookingType,
+  leadDetail,
+  leadDetailPillTone,
+  leadSource,
+  leadSourcePillTone,
+} from "../lib/labels";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
 type SortKey = "name" | "status" | "owner" | "source" | "last" | "opp" | "created" | "demo" | "channel" | "age";
@@ -275,6 +282,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Booking Type</th>
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Closer</th>
                   <Th label="Source" onClick={() => toggle("source")} />
+                  <th className="px-4 py-2 font-semibold uppercase tracking-wide">Detail</th>
                   <th className="px-4 py-2 font-semibold uppercase tracking-wide">Confirmed / Unconfirmed</th>
                   {/* Post-Call Disposition is not shown on the Unconfirmed
                       list (Raff, Dec 2026) — an unconfirmed upcoming call
@@ -291,6 +299,8 @@ export function LeadList({ listKey }: { listKey?: string }) {
                     <>
                       <Th label="Countdown" onClick={() => toggle("age")} />
                       <th className="px-4 py-2 font-semibold uppercase tracking-wide">Type</th>
+                      <Th label="Source" onClick={() => toggle("source")} />
+                      <th className="px-4 py-2 font-semibold uppercase tracking-wide">Detail</th>
                     </>
                   ) : (
                     <>
@@ -300,10 +310,10 @@ export function LeadList({ listKey }: { listKey?: string }) {
                         <Th label="Status" onClick={() => toggle("status")} />
                       )}
                       {!hideOwner && <Th label="Owner" onClick={() => toggle("owner")} />}
-                      {isResourceOptIn ? (
+                      <Th label="Source" onClick={() => toggle("source")} />
+                      <th className="px-4 py-2 font-semibold uppercase tracking-wide">Detail</th>
+                      {isResourceOptIn && (
                         <th className="px-4 py-2 font-semibold uppercase tracking-wide">Resource Opted-In</th>
-                      ) : (
-                        <Th label="Source" onClick={() => toggle("source")} />
                       )}
                       {isTzRelevant && <th className="px-4 py-2 font-semibold uppercase tracking-wide">Local Time</th>}
                       {isRga && <Th label="Closer" onClick={() => toggle("owner")} />}
@@ -400,6 +410,12 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       <td className="px-4 py-2.5">
                         <UrgentTypePill lead={lead} state={state} />
                       </td>
+                      <td className="px-4 py-2.5">
+                        <SourcePill lead={lead} />
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <DetailPill lead={lead} />
+                      </td>
                     </>
                   ) : (
                     <>
@@ -419,14 +435,23 @@ export function LeadList({ listKey }: { listKey?: string }) {
                         </td>
                       )}
                       {!hideOwner && <td className="px-4 py-2.5 text-slate-700">{lead.owner}</td>}
-                      {isResourceOptIn ? (
+                      {/* Dec 2026 (Raff): every smart list now shows Source +
+                          Detail side-by-side. On the Resource Opt-Ins list
+                          the old Resource Opted-In pill still follows the
+                          pair since that column names the specific resource
+                          downloaded (Chadmaxing / Backend / Offer). */}
+                      <td className="px-4 py-2.5">
+                        <SourcePill lead={lead} />
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <DetailPill lead={lead} />
+                      </td>
+                      {isResourceOptIn && (
                         <td className="px-4 py-2.5">
                           <span className={`${PILL_BASE} ${pillToneClass(resourceOptInTone(lead))}`}>
                             {resourceOptInLabel(lead)}
                           </span>
                         </td>
-                      ) : (
-                        <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
                       )}
                       {isTzRelevant && (
                         <td className="px-4 py-2.5 tabular-nums text-slate-200">
@@ -750,8 +775,31 @@ function formatEtTime(iso: string): string {
   }).format(new Date(iso));
 }
 
-function sourceDisplay(lead: Lead): string {
-  return sourceLabel(lead);
+/**
+ * Dec 2026 (Raff): Source + Detail pair shown side-by-side in every smart
+ * list. `SourcePill` is the top-level acquisition channel (Facebook Ads,
+ * YouTube Organic, Instagram Organic, Referral, Outbound DM, Cold Outbound,
+ * Google Ads); `DetailPill` is the specific funnel / entry point / asset
+ * (Typeform, Typeform Drop-Off, Webinar Funnel, 7 FRT Funnel, Offer Opt-In,
+ * Resource Opt-In, Direct Booking, VSL Funnel, Client Referral, DM Outreach).
+ * Both resolve via the central helpers in `src/lib/labels.ts`.
+ */
+function SourcePill({ lead }: { lead: Lead }) {
+  const label = leadSource(lead);
+  return (
+    <span className={`${PILL_BASE} ${pillToneClass(leadSourcePillTone(label))} whitespace-nowrap`}>
+      {label}
+    </span>
+  );
+}
+
+function DetailPill({ lead }: { lead: Lead }) {
+  const label = leadDetail(lead);
+  return (
+    <span className={`${PILL_BASE} ${pillToneClass(leadDetailPillTone(label))} whitespace-nowrap`}>
+      {label}
+    </span>
+  );
 }
 
 // Walkthrough-spec values for Resource Opt-Ins: Chadmaxing / Backend / Offer.
@@ -824,7 +872,12 @@ function TodaysSetsRow({
         </span>
       </td>
       <td className="px-4 py-2.5 text-slate-700">{lead.closer || "—"}</td>
-      <td className="px-4 py-2.5 text-slate-700">{sourceDisplay(lead)}</td>
+      <td className="px-4 py-2.5">
+        <SourcePill lead={lead} />
+      </td>
+      <td className="px-4 py-2.5">
+        <DetailPill lead={lead} />
+      </td>
       {/* Confirmed / Unconfirmed sits BEFORE the Post-Call Disposition per
           Raff (17 Dec) so the setter confirms status first, then logs the
           outcome. Always editable — not just on the Unconfirmed list. */}

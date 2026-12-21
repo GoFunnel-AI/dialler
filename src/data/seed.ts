@@ -595,6 +595,38 @@ export function createSeed(now = new Date()): CrmState {
     lead.channel = "organic";
     lead.sourceDetail = "Instagram Organic";
   });
+
+  // Dec 2026 (Raff): force a curated set of leads to show the canonical
+  // Source + Detail pairs Raff called out so every smart list prominently
+  // features his flagship examples (FB Ads · 7 FRT Funnel, FB Ads · Typeform
+  // Drop-Off, YouTube Organic · Typeform Drop-Off, Webinar Funnel, etc.).
+  // The rest of the seed falls through to the deterministic variation in
+  // `leadDetail()` so the distribution stays realistic.
+  const CANONICAL_DETAIL_OVERRIDES: Record<number, string> = {
+    0: "7 FRT Funnel",            // Colin Wright (Qualified hero) · FB Ads · 7 FRT Funnel
+    1: "Typeform Drop-Off",       // Speed To Lead · FB Ads · Typeform Drop-Off
+    2: "Typeform",                // Speed To Lead · FB Ads · Typeform
+    3: "7 FRT Funnel",            // Speed To Lead · FB Ads · 7 FRT Funnel
+    4: "VSL Funnel",              // Speed To Lead · FB Ads · VSL Funnel
+    5: "Typeform",                // Speed To Lead · FB Ads · Typeform
+    11: "Typeform Drop-Off",      // YouTube Organic · Typeform Drop-Off
+    22: "Offer Opt-In",           // YouTube Organic · Offer Opt-In
+    52: "Typeform Drop-Off",      // YouTube Organic · Typeform Drop-Off (Raff flagship)
+    53: "Offer Opt-In",           // YouTube Organic · Offer Opt-In
+    54: "Offer Opt-In",           // Instagram Organic · Offer Opt-In
+    55: "Resource Opt-In",        // Instagram Organic · Resource Opt-In
+    48: "DM Outreach",            // Outbound DM · DM Outreach
+    49: "DM Outreach",            // Outbound DM · DM Outreach
+    50: "DM Outreach",            // Cold Outbound · DM Outreach (LinkedIn)
+    51: "DM Outreach",            // Cold Outbound · DM Outreach (X)
+    9: "Client Referral",         // Referral · Client Referral
+    36: "Client Referral",        // Referral · Client Referral
+    45: "Client Referral",        // Referral · Client Referral
+  };
+  Object.entries(CANONICAL_DETAIL_OVERRIDES).forEach(([idxStr, detail]) => {
+    const lead = leads[Number(idxStr)];
+    if (lead) lead.sourceDetail = detail;
+  });
   // Seed every lead with a plausible monthly revenue ($5k-$250k), with a
   // deterministic spread driven by the lead's index so the demo values
   // don't shuffle between sessions.
@@ -1274,6 +1306,13 @@ export function createSeed(now = new Date()): CrmState {
   [...webinarDirect, ...webinarNB, ...webinarOptNS].forEach((l) => {
     l.isWebinar = true;
     l.funnelType = "webinar";
+    // Dec 2026 (Raff): stamp webinar leads as Facebook Ads so the Webinar
+    // smart lists prominently show `Facebook Ads · Webinar Funnel`, Raff's
+    // flagship pairing. (A few in the seed were previously `organic`.)
+    if (l.source === "organic") {
+      l.source = "facebook";
+      l.channel = "paid";
+    }
   });
   webinarDirect.forEach((lead, i) => {
     const contact = primaryContact(lead.id);
