@@ -265,7 +265,7 @@ export function Reports() {
           <div>
             <h1 className="text-[22px] font-semibold tracking-tight text-slate-900">Setter Phone Setting Team Reporting</h1>
             <p className="mt-1 text-[13px] text-slate-500">
-              {dash.label} · US Eastern · week starts Sunday
+              {dash.label} · US Eastern
             </p>
           </div>
           <div className="inline-flex rounded-lg bg-[#2c2c2e] p-0.5">
