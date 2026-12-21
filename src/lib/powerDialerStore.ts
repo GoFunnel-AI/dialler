@@ -63,9 +63,15 @@ export interface LiveCall {
 
 const LIVE: ReadonlySet<CallStatus> = new Set(["placing", "opening", "dialing", "ringing", "connected", "on_hold"]);
 
-/** A call is live from the request until the frame says it ended (or failed). */
+/**
+ * A call is live from the request until the frame says it ended (or failed).
+ * One ringing in another tab (untracked) is live until the setter marks it:
+ * that's the only "it's over" we get for it.
+ */
 export function isCallLive(call: LiveCall | null | undefined): boolean {
-  return !!call && !call.untracked && LIVE.has(call.status);
+  if (!call) return false;
+  if (call.untracked) return !call.mark;
+  return LIVE.has(call.status);
 }
 
 /** Is a real call live right now? New sessions wait until it ends. */

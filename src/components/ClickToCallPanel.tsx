@@ -154,8 +154,8 @@ function CallNotice({ call, frame, frameShown }: { call: LiveCall; frame: Dialer
   if (call.untracked && !call.logged) {
     return (
       <Notice tone="sky" icon={<PhoneCall size={13} />} title="Calling in your open dialer">
-        Your GoFunnel dialer is already open in another tab or window, so the call rings there. Mark Pickup or No
-        Pickup in the bar when you're done.
+        Your GoFunnel dialer is already open in another tab or window, so the call rings there. Hang up there, then
+        mark Pickup or No Pickup in the bar.
       </Notice>
     );
   }

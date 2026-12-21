@@ -472,8 +472,10 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
           <SkipRow
             reason={session.skipReason ?? "Skipping"}
             onSkipNow={advance}
-            // The dialer's own refusals (Do Not Call, a block, no phone) can't be overridden here.
-            onDialAnyway={call?.status === "refused" ? undefined : () => {
+            // Not offered for the dialer's own refusals (Do Not Call, a block, no
+            // phone), nor for a cooldown: the CRM refuses to log a dial to a lead
+            // on cooldown, so a real call placed through it would go unrecorded.
+            onDialAnyway={call?.status === "refused" || session.phase === "cooldown" ? undefined : () => {
               if (!lead) return;
               addOverride(lead.id);
             }}
@@ -827,7 +829,7 @@ function CallRow({
   }
   if (canMark(call)) {
     const hint = call.untracked
-      ? "Calling in your open dialer · Mark Pickup Or No Pickup"
+      ? "Calling in your open dialer · Hang up there, then Mark Pickup Or No Pickup"
       : call.status === "ended"
         ? "Call ended · Mark Pickup Or No Pickup"
         : "Mark Pickup Or No Pickup";

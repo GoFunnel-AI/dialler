@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { CalendarClock, Download, Flame, Phone, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
-import { hasLiveCall, startSession } from "../lib/powerDialerStore";
+import { getSnapshot, hasLiveCall, startSession } from "../lib/powerDialerStore";
 import { isNavigationLocked, useLockAwareNavigate } from "../lib/navigationLock";
 import { formatRowWhen, formatTime } from "../lib/format";
 import { play as playSound, unlockOnFirstInteraction } from "../lib/notificationSounds";
@@ -230,6 +230,12 @@ export function Notifications() {
     if (!notification.leadId) return;
     if (hasLiveCall()) {
       flash("Finish the call in the dialer first");
+      return;
+    }
+    // Don't drop a list the setter is working through: they end it first.
+    const running = getSnapshot();
+    if (running && running.phase !== "complete" && running.leadIds.length > 1) {
+      flash("End the current dial session first");
       return;
     }
     const to = `/leads/${notification.leadId}`;
