@@ -1,6 +1,5 @@
 import type { CrmState, OppStatus } from "../types";
-import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
-import { partsET, shiftCivil, weekdayIndex, zonedETISO } from "./format";
+import { partsET, shiftCivil, weekdayIndex } from "./format";
 
 /**
  * Calendar renders three visually distinct event families, each with its own rule
@@ -68,12 +67,11 @@ export const EDGE_LEGEND: { id: EdgeKind; label: string }[] = [
   { id: "edge-unconfirmed", label: "Unconfirmed" },
 ];
 
+/** Only the kinds the CRM saves: team meetings and time blocks are not saved yet. */
 export const FILL_LEGEND: { id: EventType; label: string }[] = [
   { id: "booking-triaged", label: "Triaged" },
   { id: "booking-outbound", label: "Outbound" },
   { id: "booking-direct", label: "Direct" },
-  { id: "huddle", label: "Team Meeting" },
-  { id: "block", label: "Block" },
 ];
 
 export interface CalEvent {
@@ -93,19 +91,8 @@ export interface CalEvent {
   oppStatus?: OppStatus;
   confirmed?: boolean;
   bookedVia?: "setter" | "direct" | "calendly" | "outbound" | "dmSetter";
-  example?: boolean;
   /** For team meetings: attendee group so views can filter. */
   attendees?: "all" | "setters" | "closers";
-}
-
-export const ALL_REPS = [CURRENT_USER, ...CLOSERS, ...SETTERS];
-
-export function isCloser(name: string): boolean {
-  return (CLOSERS as readonly string[]).includes(name);
-}
-
-export function isSetter(name: string): boolean {
-  return (SETTERS as readonly string[]).includes(name);
 }
 
 export const DAY_START_HOUR = 7;
@@ -140,10 +127,6 @@ export function daysOfWeek(start: { y: number; m: number; d: number }): { y: num
   return Array.from({ length: 7 }, (_, i) => shiftCivil(start.y, start.m, start.d, i));
 }
 
-function dowOf(target: { y: number; m: number; d: number }): number {
-  return weekdayIndex(target.y, target.m, target.d);
-}
-
 function bookingKindForOpp(opp: { status: OppStatus; bookedVia?: string }): BookingKind {
   if (opp.status === "No Show" || opp.status === "Demo Completed" || opp.status === "Cancelled" || opp.status === "Rescheduled") {
     return "booking-closed";
@@ -171,22 +154,12 @@ export function bookingTitle(lead: string, setter: string, closer: string): stri
 }
 
 /**
- * Build every calendar event for -1 to +2 weeks around today:
- *   - Bookings (one per opp)
- *   - Team meetings (one per meeting, with attendee group)
- *   - Personal blocks for every rep (recurring daily: Power Dial AM, Lunch, Admin PM, one weekly 1-1,
- *     one Learning/Out slot). Labels are suppressed to "Block".
+ * Every calendar event: one booking per saved set (opportunity) with a call
+ * time. Team meetings and personal time blocks are not saved in the CRM yet,
+ * so none are made up here.
  */
-export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
+export function buildCalendarEvents(state: CrmState): CalEvent[] {
   const events: CalEvent[] = [];
-  const weekStart = startOfWeekET(now);
-  const weeks = [
-    daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, -7)),
-    daysOfWeek(weekStart),
-    daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, 7)),
-    daysOfWeek(shiftCivil(weekStart.y, weekStart.m, weekStart.d, 14)),
-  ].flat();
-
   let nId = 1;
   const id = () => `cal-${nId++}`;
 
@@ -204,7 +177,7 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
     if (!opp.demoAt) continue;
     const lead = state.leads.find((l) => l.id === opp.leadId);
     if (!lead) continue;
-    const closer = lead.closer || lead.owner || "";
+    const closer = lead.closer || "";
     const setter = lead.setter || "";
     const startISO = opp.demoAt;
     const endISO = new Date(new Date(opp.demoAt).getTime() + 45 * 60_000).toISOString();
@@ -225,85 +198,7 @@ export function buildCalendarEvents(state: CrmState, now: Date): CalEvent[] {
       oppStatus: opp.status,
       confirmed: opp.confirmed,
       bookedVia: opp.bookedVia,
-      example: true,
     });
-  }
-
-  // Team meetings
-  const pushMeeting = (
-    day: { y: number; m: number; d: number },
-    type: MeetingKind,
-    startH: number,
-    startM: number,
-    endH: number,
-    endM: number,
-    title: string,
-    attendees: "all" | "setters" | "closers",
-  ) => {
-    events.push({
-      id: id(),
-      title,
-      type,
-      edge: "edge-meeting",
-      startISO: zonedETISO(day.y, day.m, day.d, startH, startM),
-      endISO: zonedETISO(day.y, day.m, day.d, endH, endM),
-      attendees,
-      example: true,
-    });
-  };
-
-  for (const day of weeks) {
-    const dow = dowOf(day);
-    if (dow === 0 || dow === 6) continue;
-    if (dow === 1 || dow === 3) pushMeeting(day, "huddle", 9, 0, 9, 30, "Team Huddle", "all");
-    if (dow === 2) pushMeeting(day, "pipeline", 10, 0, 10, 30, "Pipeline Review", "closers");
-    if (dow === 3) pushMeeting(day, "training", 13, 30, 14, 0, "Setter Training", "setters");
-  }
-
-  // Personal blocks — per rep per weekday. Labels are intentionally "Block".
-  const pushBlock = (
-    rep: string,
-    day: { y: number; m: number; d: number },
-    startH: number,
-    startM: number,
-    endH: number,
-    endM: number,
-  ) => {
-    events.push({
-      id: id(),
-      rep,
-      title: "Block",
-      type: "block",
-      edge: "edge-block",
-      startISO: zonedETISO(day.y, day.m, day.d, startH, startM),
-      endISO: zonedETISO(day.y, day.m, day.d, endH, endM),
-      example: true,
-    });
-  };
-
-  const personalReps = [CURRENT_USER, ...CLOSERS, ...SETTERS];
-  for (const day of weeks) {
-    const dow = dowOf(day);
-    if (dow === 0 || dow === 6) continue;
-    personalReps.forEach((rep, idx) => {
-      // AM power dial (varied start per rep)
-      const amStart = 7 + (idx % 2);
-      pushBlock(rep, day, amStart, 0, amStart + 1, 30);
-      // Lunch slot
-      const lunchStart = 12 + (idx % 2);
-      pushBlock(rep, day, lunchStart, 0, lunchStart, 45);
-      // PM admin / learning
-      const pmStart = 15 + ((idx + dow) % 3);
-      pushBlock(rep, day, pmStart, 30, pmStart + 1, 0);
-    });
-    // One-on-one every Thursday for closers/setters at 4-4:30
-    if (dow === 4) {
-      [...CLOSERS, ...SETTERS].forEach((rep) => pushBlock(rep, day, 16, 0, 16, 30));
-    }
-    // End-of-day wrap for everyone Mon/Wed/Fri
-    if (dow === 1 || dow === 3 || dow === 5) {
-      personalReps.forEach((rep) => pushBlock(rep, day, 18, 30, 19, 0));
-    }
   }
 
   return events;

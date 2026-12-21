@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
-import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
+import { useTeam } from "../state/TeamContext";
+import { withNames } from "../lib/team";
 import {
   civilInET,
   firstName,
@@ -70,7 +71,8 @@ const ALL_CLOSERS = "All Closers";
 export function CalendarPage() {
   const { state, updateOpportunity, flash } = useCrm();
   const now = useNow();
-  const meFirst = firstName(state.session.signedInAs ?? CURRENT_USER);
+  const team = useTeam();
+  const meFirst = firstName(state.session.signedInAs ?? "");
   const TABS = useMemo(() => buildTabs(meFirst), [meFirst]);
   const [tab, setTab] = useState<Tab>("team");
   const [offsetWeeks, setOffsetWeeks] = useState(0);
@@ -78,7 +80,10 @@ export function CalendarPage() {
   const [closerPick, setCloserPick] = useState<string>(ALL_CLOSERS);
   const [selected, setSelected] = useState<CalEvent | null>(null);
 
-  const allEvents = useMemo(() => buildCalendarEvents(state, now), [state, now]);
+  const allEvents = useMemo(() => buildCalendarEvents(state), [state]);
+  // The pickers list the team's setters / closers, plus anyone else on a saved set.
+  const setterOptions = useMemo(() => withNames(team.setters, allEvents.map((ev) => ev.setter)), [team.setters, allEvents]);
+  const closerOptions = useMemo(() => withNames(team.closers, allEvents.map((ev) => ev.closer)), [team.closers, allEvents]);
 
   const weekStart = useMemo(() => {
     const base = startOfWeekET(now);
@@ -100,12 +105,12 @@ export function CalendarPage() {
     const matchesBooking = (ev: CalEvent): boolean => {
       if (tab === "setter") {
         if (!ev.setter) return false;
-        if (setterPick === ALL_SETTERS) return (SETTERS as readonly string[]).includes(ev.setter);
+        if (setterPick === ALL_SETTERS) return true;
         return ev.setter === setterPick;
       }
       if (tab === "closer") {
         if (!ev.closer) return false;
-        if (closerPick === ALL_CLOSERS) return (CLOSERS as readonly string[]).includes(ev.closer);
+        if (closerPick === ALL_CLOSERS) return true;
         return ev.closer === closerPick;
       }
       return true;
@@ -127,9 +132,17 @@ export function CalendarPage() {
     });
   }, [allEvents, tab, setterPick, closerPick]);
 
+  const weekHasEvents = visibleEvents.some((ev) => days.some((day) => sameCivilDay(ev.startISO, day)));
+  const emptyWeekText =
+    tab === "blocked"
+      ? "Time blocks aren't saved in the CRM yet, so there are none to show."
+      : weekHasEvents
+        ? null
+        : "No calls booked this week.";
+
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Calendar" meta="US Eastern · Example data" />
+      <PageHeader title="Calendar" meta="US Eastern" />
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/10 px-6 pb-3">
         {TABS.map((item) => {
@@ -139,7 +152,7 @@ export function CalendarPage() {
                 key="setter"
                 label={setterPick === ALL_SETTERS ? "Setter View" : setterPick}
                 active={tab === "setter"}
-                options={[ALL_SETTERS, ...SETTERS]}
+                options={[ALL_SETTERS, ...setterOptions]}
                 selected={setterPick}
                 onPick={(val) => {
                   setSetterPick(val);
@@ -155,7 +168,7 @@ export function CalendarPage() {
                 key="closer"
                 label={closerPick === ALL_CLOSERS ? "Closer View" : closerPick}
                 active={tab === "closer"}
-                options={[ALL_CLOSERS, ...CLOSERS]}
+                options={[ALL_CLOSERS, ...closerOptions]}
                 selected={closerPick}
                 onPick={(val) => {
                   setCloserPick(val);
@@ -209,6 +222,7 @@ export function CalendarPage() {
             <ChevronRight size={14} />
           </button>
         </div>
+        {emptyWeekText && <span className="text-[12px] text-slate-400">{emptyWeekText}</span>}
         <div className="ml-auto text-[13px] font-medium text-slate-300">
           {etWeekRangeLabel(days[0]!, days[6]!)}
         </div>
