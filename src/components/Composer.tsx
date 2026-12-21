@@ -1,14 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { firstName, partsET, shiftCivil, zonedETISO } from "../lib/format";
 import type { Activity, Lead, OppStatus } from "../types";
 import { EMAIL_TEMPLATES, OPP_STATUSES, SMS_TEMPLATES } from "../types";
 import { COOLDOWN_SECONDS, TEMPLATE_WHISPERFLOW, useCrm } from "../state/CrmContext";
+import { useTeam } from "../state/TeamContext";
+import { withNames } from "../lib/team";
 import { Modal } from "./ui";
 
 export type ComposerMode = "call" | "sms" | "email" | "note" | "meeting" | "task" | "opportunity";
-
-const USERS = [CURRENT_USER, ...SETTERS, ...CLOSERS];
 
 function tomorrowInput(): string {
   const p = partsET(new Date());
@@ -49,7 +48,9 @@ export function Composer({
 }) {
   const { state, addActivity, addTask, addOpportunity, updateOpportunity, updateLead, flash, cooldownRemaining, sendWhisperflow, logDial, touchDial } = useCrm();
   const contact = state.contacts.find((item) => item.leadId === lead.id);
-  const me = state.session.signedInAs ?? CURRENT_USER;
+  const me = state.session.signedInAs ?? "";
+  const team = useTeam();
+  const users = withNames([me], team.members.map((m) => m.name));
   const [user, setUser] = useState(me);
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState<NonNullable<Activity["outcome"]>>("attempted");
@@ -218,7 +219,7 @@ export function Composer({
           <label className="block">
             <span className={labelCls}>Logged as</span>
             <select className={inputCls} value={user} onChange={(event) => setUser(event.target.value)}>
-              {USERS.map((name) => (
+              {users.map((name) => (
                 <option key={name}>{name}</option>
               ))}
             </select>
@@ -228,7 +229,7 @@ export function Composer({
           <label className="block">
             <span className={labelCls}>Assignee</span>
             <select className={inputCls} value={user} onChange={(event) => setUser(event.target.value)}>
-              {USERS.map((name) => (
+              {users.map((name) => (
                 <option key={name}>{name}</option>
               ))}
             </select>

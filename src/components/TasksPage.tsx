@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, CheckCircle2, Circle, Clock } from "lucide-react";
-import { CURRENT_USER } from "../data/seed";
 import { formatDayYear, formatTime } from "../lib/format";
 import { useCrm } from "../state/CrmContext";
 import { Avatar, PageHeader } from "./ui";
@@ -43,7 +42,7 @@ function bucket(due: number, todayEnd: number, weekEnd: number): ColumnKey {
 
 export function TasksPage() {
   const { state, completeTask } = useCrm();
-  const me = state.session.signedInAs ?? CURRENT_USER;
+  const me = state.session.signedInAs ?? "";
   const now = new Date();
   const todayStart = startOfEtToday(now);
   const todayEnd = endOfEtToday(now);

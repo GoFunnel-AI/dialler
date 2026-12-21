@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Camera, Trash2 } from "lucide-react";
-import { CLOSERS, CURRENT_USER, SETTERS } from "../data/seed";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
+import { useTeam } from "../state/TeamContext";
+import { namesWithRole, type TeamRole } from "../lib/team";
 import {
   removeProfilePhoto,
   setProfilePhoto,
@@ -63,7 +64,7 @@ export function AllViewsPage() {
       <PageHeader title="Smart Views" meta={String(SMART_VIEWS.length)} />
       <ul className="mx-auto max-w-2xl divide-y divide-slate-100 px-6">
         {SMART_VIEWS.map((view) => {
-          const count = leadsInView(view, state).length;
+          const count = leadsInView(view, state, undefined, state.session.signedInAs ?? "").length;
           return (
             <li key={view.id}>
               <Link to={`/views/${view.id}`} className="flex items-center gap-3 py-3 hover:bg-slate-50">
@@ -81,7 +82,7 @@ export function AllViewsPage() {
 
 export function SettingsPage() {
   const { state } = useCrm();
-  const me = state.session.signedInAs ?? CURRENT_USER;
+  const me = state.session.signedInAs ?? "";
   const location = useLocation();
   // Jump straight to a card when deep-linked (e.g. #voicemail-drop from the
   // DialerBar "Go into settings and make one" banner).
@@ -143,33 +144,52 @@ export function SettingsPage() {
  *  Remove. Uploads are center-cropped and compressed to 256² JPEG in the
  *  browser, stored in localStorage, and picked up by every <Avatar name=…>
  *  across the app instantly via the useProfilePhoto hook. */
+const PHOTO_GROUPS: { role: TeamRole; label: string; plural: string; tone: "amber" | "sky" | "violet" }[] = [
+  { role: "admin", label: "Admin", plural: "Admins", tone: "amber" },
+  { role: "setter", label: "Setter", plural: "Setters", tone: "sky" },
+  { role: "closer", label: "Closer", plural: "Closers", tone: "violet" },
+];
+
 function TeamProfilePhotosSection() {
-  const groups: { role: string; tone: "amber" | "sky" | "violet"; members: readonly string[] }[] = [
-    { role: "Sales Director", tone: "amber", members: [CURRENT_USER] },
-    { role: "Setter", tone: "sky", members: SETTERS },
-    { role: "Closer", tone: "violet", members: CLOSERS },
-  ];
+  const team = useTeam();
+  const groups = PHOTO_GROUPS.map((group) => ({ ...group, members: namesWithRole(team.members, group.role) }));
   return (
     <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
       <h2 className="font-semibold">Team Profile Photos</h2>
       <p className="mt-1 text-[12.5px] text-slate-400">
         Upload a photo for anyone on the team — it replaces their initials in every avatar across the app (sidebar, Activity, Smart Lists, Reports, Calendar, Book Them In). Images are center-cropped to 256×256 and stored in this browser.
       </p>
-      <div className="mt-3 space-y-4">
-        {groups.map((group) => (
-          <div key={group.role}>
-            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-              {group.role}
-              {group.members.length > 1 && "s"}
-            </h3>
-            <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-black/20">
-              {group.members.map((name) => (
-                <ProfilePhotoRow key={name} name={name} role={group.role} tone={group.tone} />
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+      {team.status === "loading" && <p className="mt-3 text-[12.5px] text-slate-400">Loading the team…</p>}
+      {team.status === "error" && (
+        <p className="mt-3 text-[12.5px] text-rose-300">
+          {team.error}{" "}
+          <button type="button" onClick={team.retry} className="font-medium text-slate-200 underline hover:text-white">
+            Try again
+          </button>
+        </p>
+      )}
+      {team.status === "ready" && (
+        <div className="mt-3 space-y-4">
+          {groups.map((group) => (
+            <div key={group.role}>
+              <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+                {group.members.length === 1 ? group.label : group.plural}
+              </h3>
+              {group.members.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-white/10 px-3 py-2.5 text-[12.5px] text-slate-500">
+                  No {group.plural.toLowerCase()} on the team yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-black/20">
+                  {group.members.map((name) => (
+                    <ProfilePhotoRow key={name} name={name} role={group.label} tone={group.tone} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
