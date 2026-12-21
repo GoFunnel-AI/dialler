@@ -136,6 +136,18 @@ function sharedLastActivity(): number {
   }
 }
 
+/** Who other than `me` holds this lead right now (first dial, then nurture), or null.
+ *  The database applies the same rule (crm_guard_lead_claim). */
+function leadHolder(lead: Lead, me: string, nowMs = Date.now()): string | null {
+  if (lead.firstDialUntil && new Date(lead.firstDialUntil).getTime() > nowMs && lead.firstDialBy && lead.firstDialBy !== me) {
+    return lead.firstDialBy;
+  }
+  if (lead.nurtureClaimedUntil && new Date(lead.nurtureClaimedUntil).getTime() > nowMs && lead.nurtureClaimedBy && lead.nurtureClaimedBy !== me) {
+    return lead.nurtureClaimedBy;
+  }
+  return null;
+}
+
 /** Merge one record someone else saved (null = they deleted it). */
 function applyRemote(prev: CrmState, key: SyncedKey, id: string, rec: { id: string } | null): CrmState {
   const without = (prev[key] as { id: string }[]).filter((r) => r.id !== id);
@@ -433,6 +445,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const lead = current.leads.find((item) => item.id === leadId);
       if (!lead) return undefined;
       const me = current.session.signedInAs ?? CURRENT_USER;
+      // Someone else's first-dial or nurture hold: no claim, no dial.
+      const holder = leadHolder(lead, me);
+      if (holder) {
+        flash(`${holder} is holding this lead right now`);
+        return undefined;
+      }
       setState((prev) => ({
         ...prev,
         leads: prev.leads.map((item) => (item.id === leadId ? { ...item, owner: me, setter: me } : item)),
@@ -570,6 +588,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return;
       const me = current.session.signedInAs ?? CURRENT_USER;
+      const holder = leadHolder(lead, me);
+      if (holder) {
+        flash(`${holder} is holding this lead right now`);
+        return;
+      }
       const nowIso = new Date().toISOString();
       const until = new Date(Date.now() + NURTURE_HOLD_MS).toISOString();
       updateLead(leadId, {
@@ -662,14 +685,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return false;
       const me = current.session.signedInAs ?? CURRENT_USER;
-      const nowMs = Date.now();
-      if (lead.firstDialUntil && new Date(lead.firstDialUntil).getTime() > nowMs) {
-        if (lead.firstDialBy && lead.firstDialBy !== me) return false;
-      }
-      if (lead.nurtureClaimedUntil && new Date(lead.nurtureClaimedUntil).getTime() > nowMs) {
-        if (lead.nurtureClaimedBy && lead.nurtureClaimedBy !== me) return false;
-      }
-      return true;
+      return leadHolder(lead, me) === null;
     },
     [],
   );
