@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALL_SETTERS, buildDashboard, rangeBounds, targetDays, tickerCounts } from "./metrics";
+import { ALL_SETTERS, buildDashboard, rangeBounds, setsPerHour, targetDays, tickerCounts } from "./metrics";
 import { emptyEntities } from "./crmRecords";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
 
@@ -89,4 +89,12 @@ test("top bar: this week's sets start on Monday; today's sets by the lead's sett
   assert.equal(t.setsToday, 1);
   assert.deepEqual(t.setsTodayBySetter, { "Raff Talbot": 1 });
   assert.equal(t.cashWtd, 5000);
+});
+
+test("sets per hour needs 15 minutes of logged-in time; nothing recorded is not zero", () => {
+  assert.deepEqual(setsPerHour(1, 4), { value: null, why: "Under 15 min logged in: too little time for an hourly rate" });
+  assert.equal(setsPerHour(1, 0).value, null);
+  assert.equal(setsPerHour(1, null).why, "Nothing recorded");
+  assert.deepEqual(setsPerHour(3, 2 * 3600), { value: 1.5, why: null });
+  assert.deepEqual(setsPerHour(0, 15 * 60), { value: 0, why: null });
 });
