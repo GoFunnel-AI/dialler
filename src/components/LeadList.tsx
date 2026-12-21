@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
-import { ChevronDown, CircleSlash, Mail, MessageSquare, Phone } from "lucide-react";
+import { ChevronDown, CircleSlash, Mail, MessageSquare, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
 import { useLockAwareNavigate } from "../lib/navigationLock";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import {
@@ -36,6 +36,7 @@ import {
   timeOfBookingFor,
   tzOffsetLabel,
 } from "../lib/listFormat";
+import { isMissedInbound } from "../lib/callLabels";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
 type SortKey =
@@ -81,7 +82,7 @@ interface ColumnDef {
 function kindLabel(activity: Activity): string {
   if (activity.kind === "sms") return "SMS";
   if (activity.kind === "email") return "Email";
-  if (activity.kind === "call") return "Call";
+  if (activity.kind === "call") return isMissedInbound(activity) ? "Missed call" : activity.direction === "inbound" ? "Inbound call" : "Call";
   if (activity.kind === "task") return "Task";
   if (activity.kind === "note") return "Note";
   if (activity.kind === "meeting") return "Meeting";
@@ -577,7 +578,7 @@ function colChannel(): ColumnDef {
       }
       const channel = latestInboundChannel(lead.id, state);
       if (channel === "email") return <ChannelPill kind="email" />;
-      if (channel === "sms") return <ChannelPill kind="sms" />;
+      if (channel === "call" || channel === "missed") return <ChannelPill kind={channel} />;
       return <ChannelPill kind="sms" />;
     },
   };
@@ -783,7 +784,19 @@ function DetailPill({ lead }: { lead: Lead }) {
  * Positive EM/TXT Channel pill: label on the LEFT, icon on the RIGHT, per
  * Raff's spec. Message uses MessageSquare (teal); Email uses Mail (sky).
  */
-function ChannelPill({ kind }: { kind: "sms" | "email" }) {
+function ChannelPill({ kind }: { kind: "sms" | "email" | "call" | "missed" }) {
+  if (kind === "call" || kind === "missed") {
+    const Icon = kind === "missed" ? PhoneMissed : PhoneIncoming;
+    return (
+      <span
+        className={`${PILL_BASE} ${pillToneClass(kind === "missed" ? "amber" : "violet")} inline-flex items-center gap-1.5`}
+        title={kind === "missed" ? "They called and nobody picked up" : "Latest came in as a call"}
+      >
+        {kind === "missed" ? "Missed call" : "Call"}
+        <Icon size={11} className="shrink-0" aria-hidden />
+      </span>
+    );
+  }
   if (kind === "email") {
     return (
       <span
