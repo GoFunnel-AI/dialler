@@ -9,6 +9,7 @@ import { TasksPage } from "./components/TasksPage";
 import { CalendarPage } from "./components/CalendarPage";
 import { PowerDialerPage } from "./components/PowerDialerPage";
 import { SignIn } from "./components/SignIn";
+import { NewVersionBar } from "./components/NewVersionBar";
 import { CrmProvider, useCrm } from "./state/CrmContext";
 import { TeamProvider } from "./state/TeamContext";
 
@@ -73,6 +74,7 @@ export function App() {
         <TeamProvider>
           <AppError>
             <Gate />
+            <NewVersionBar />
           </AppError>
         </TeamProvider>
       </CrmProvider>
