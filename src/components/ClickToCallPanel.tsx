@@ -12,6 +12,7 @@ import {
   type DialerFrameState,
 } from "../lib/clickToCall";
 import {
+  getSnapshot,
   isCallLive,
   patchCall,
   setAutoSmsNotice,
@@ -236,12 +237,13 @@ function useCallLogger(session: ActiveSession | null) {
     else if (call.mark === "answered") flash("Picked Up logged");
 
     if (call.mark !== "answered") {
-      // First-dial auto SMS + 30-min lock on brand-new leads with no prior outbound.
+      // 30-min lock on brand-new leads with no prior outbound, plus the first-dial
+      // text while texting is switched on. The notice shows only for a text that went out.
       if (!priorOutbound && lead) {
-        sendFirstDialSms(lead.id);
-        const first = lead.name.split(/\s+/)[0] ?? lead.name;
-        const resource = lead.optInResource || "the resource";
-        setAutoSmsNotice(`Hey ${first}, saw you just opted in for ${resource}. I'll give you a call within the next 30 minutes.`);
+        void sendFirstDialSms(lead.id).then((sent) => {
+          const now = getSnapshot();
+          if (sent && now && now.leadIds[now.index] === lead.id) setAutoSmsNotice(sent);
+        });
       }
       setPhase("countdown");
     }
