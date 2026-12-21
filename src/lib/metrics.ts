@@ -134,6 +134,9 @@ export interface WeeklyHeatmap {
   /** Pickup rate per cell as an integer 0-100. Aggregated across setters via
    *  total_pickups / total_dials, not an average of per-setter rates. */
   pickupRate: number[][];
+  /** Resource opt-ins (new leads from lead-magnet / opt-in traffic) per cell.
+   *  Attributed to each setter's book so team-wide = sum of setter cells. */
+  optIns: number[][];
 }
 
 export type HeatmapSetterKey = "All Setters" | string;
@@ -165,51 +168,65 @@ const HEAT_SETTER_WEIGHT: Record<string, number> = {
 };
 const HEAT_BASE_DIALS_PER_HOUR = 38;
 
+// Opt-ins come from marketing traffic, not setter dials, so they follow a
+// different shape: twin peaks around lunch and evening on weekdays, muted on
+// weekends. Base tuned so a 5-setter team peaks around ~8-12 opt-ins/hour.
+const OPT_IN_HOUR_WEIGHT = [0.5, 0.7, 0.9, 1.0, 1.15, 1.1, 1.0, 0.95, 0.9, 1.0, 1.15, 1.2];
+const OPT_IN_DAY_WEIGHT = [0.5, 1.15, 1.2, 1.1, 1.05, 0.95, 0.55];
+const OPT_IN_BASE_PER_HOUR = 2.1;
+
 function buildSetterHeatmap(setter: string, salt: number): WeeklyHeatmap {
   const setterMult = HEAT_SETTER_WEIGHT[setter] ?? 1;
   const dials: number[][] = [];
   const pickups: number[][] = [];
   const bookings: number[][] = [];
   const pickupRate: number[][] = [];
+  const optIns: number[][] = [];
   for (let d = 0; d < 7; d++) {
     const dialRow: number[] = [];
     const pickupRow: number[] = [];
     const bookingRow: number[] = [];
     const rateRow: number[] = [];
+    const optInRow: number[] = [];
     for (let h = 0; h < 12; h++) {
       const noiseD = 0.82 + seededNoise(d, h, salt, 1) * 0.36;
       const rawDials = HEAT_BASE_DIALS_PER_HOUR * HEAT_HOUR_WEIGHT[h]! * HEAT_DAY_WEIGHT[d]! * setterMult * noiseD;
       const dialCount = Math.max(0, Math.round(rawDials));
-      // Hour/day-shaped pickup rate between ~15% and ~40%.
       const rateBase = 0.15 + seededNoise(d, h, salt, 2) * 0.25;
       const pickupCount = Math.max(0, Math.round(dialCount * rateBase));
-      // Booking rate tuned so team-wide bookings per cell stay roughly 0-4
-      // across 5 setters, matching the realistic sample spec.
       const bookingRate = 0.01 + seededNoise(d, h, salt, 3) * 0.055;
       const bookingCount = Math.max(0, Math.round(pickupCount * bookingRate));
+      // Opt-ins ride their own marketing-traffic shape, independent of dials.
+      const noiseO = 0.75 + seededNoise(d, h, salt, 4) * 0.5;
+      const rawOpts = OPT_IN_BASE_PER_HOUR * OPT_IN_HOUR_WEIGHT[h]! * OPT_IN_DAY_WEIGHT[d]! * setterMult * noiseO;
+      const optCount = Math.max(0, Math.round(rawOpts));
       dialRow.push(dialCount);
       pickupRow.push(pickupCount);
       bookingRow.push(bookingCount);
       rateRow.push(dialCount > 0 ? Math.round((pickupCount / dialCount) * 100) : 0);
+      optInRow.push(optCount);
     }
     dials.push(dialRow);
     pickups.push(pickupRow);
     bookings.push(bookingRow);
     pickupRate.push(rateRow);
+    optIns.push(optInRow);
   }
-  return { dials, pickups, bookings, pickupRate };
+  return { dials, pickups, bookings, pickupRate, optIns };
 }
 
 function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
   const dials: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
   const pickups: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
   const bookings: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
+  const optIns: number[][] = Array.from({ length: 7 }, () => Array<number>(12).fill(0));
   for (const m of maps) {
     for (let d = 0; d < 7; d++) {
       for (let h = 0; h < 12; h++) {
         dials[d]![h]! += m.dials[d]![h]!;
         pickups[d]![h]! += m.pickups[d]![h]!;
         bookings[d]![h]! += m.bookings[d]![h]!;
+        optIns[d]![h]! += m.optIns[d]![h]!;
       }
     }
   }
@@ -221,10 +238,13 @@ function sumHeatmaps(maps: WeeklyHeatmap[]): WeeklyHeatmap {
       pickupRate[d]![h] = dd > 0 ? Math.round((pickups[d]![h]! / dd) * 100) : 0;
     }
   }
-  return { dials, pickups, bookings, pickupRate };
+  return { dials, pickups, bookings, pickupRate, optIns };
 }
 
-export function heatmapMax(map: WeeklyHeatmap, metric: "dials" | "pickups" | "bookings" | "pickupRate"): number {
+export function heatmapMax(
+  map: WeeklyHeatmap,
+  metric: "dials" | "pickups" | "bookings" | "pickupRate" | "optIns",
+): number {
   return Math.max(0, ...map[metric].flat());
 }
 

@@ -94,7 +94,7 @@ type HeatPalette = {
   gradient: string;
 };
 
-const HEAT_PALETTES: Record<"dials" | "bookings" | "pickups", HeatPalette> = {
+const HEAT_PALETTES: Record<"dials" | "bookings" | "pickups" | "optIns", HeatPalette> = {
   dials: {
     dot: "#38bdf8",
     tint: "rgba(10,132,255,0.22)",
@@ -137,6 +137,20 @@ const HEAT_PALETTES: Record<"dials" | "bookings" | "pickups", HeatPalette> = {
     ],
     gradient: "linear-gradient(90deg,#1a1230,#2a1b4a,#4a2b8a,#6b3fd6,#8b5cf6)",
   },
+  optIns: {
+    dot: "#fbbf24",
+    tint: "rgba(245,158,11,0.22)",
+    border: "rgba(245,158,11,0.6)",
+    empty: "rgba(255,255,255,0.035)",
+    steps: [
+      { bg: "#2a1a05", fg: "#f7d8a4" },
+      { bg: "#4a2a08", fg: "#fde6b6" },
+      { bg: "#7a4310", fg: "#ffffff" },
+      { bg: "#c07a1e", fg: "#1a0f03" },
+      { bg: "#f59e0b", fg: "#1a0f03" },
+    ],
+    gradient: "linear-gradient(90deg,#2a1a05,#4a2a08,#7a4310,#c07a1e,#f59e0b)",
+  },
 };
 
 function heatStyle(
@@ -162,7 +176,7 @@ export function Reports() {
   const { state } = useCrm();
   const [range, setRange] = useState<RangeKey>("today");
   const [rateKey, setRateKey] = useState<RateKey>("dialsPerHour");
-  const [heatMetric, setHeatMetric] = useState<"dials" | "pickups" | "bookings">("dials");
+  const [heatMetric, setHeatMetric] = useState<HeatMetric>("dials");
   const [heatSetter, setHeatSetter] = useState<HeatmapSetterKey>("All Setters");
   const now = new Date();
   const dash = buildDashboard(state, range, now);
@@ -389,7 +403,7 @@ function paceBarColor(pace: Pace): string {
 
 const RATE_OPTIONS: RateKey[] = ["dialsPerHour", "pickupsPerHour", "bookingsPerHour"];
 
-type HeatMetric = "dials" | "bookings" | "pickups";
+type HeatMetric = "dials" | "bookings" | "pickups" | "optIns";
 const HEAT_METRIC_LABEL: Record<
   HeatMetric,
   { title: string; nounMore: string; cellUnit: "count" | "percent"; subtitle: string }
@@ -412,12 +426,19 @@ const HEAT_METRIC_LABEL: Record<
     cellUnit: "percent",
     subtitle: "Pickup rate by hour · darker = higher",
   },
+  optIns: {
+    title: "Opt-Ins",
+    nounMore: "opt-ins",
+    cellUnit: "count",
+    subtitle: "Opt-ins per hour · brighter = more",
+  },
 };
-const HEAT_METRIC_ORDER: HeatMetric[] = ["dials", "bookings", "pickups"];
-const HEAT_GRID_KEY: Record<HeatMetric, "dials" | "bookings" | "pickupRate"> = {
+const HEAT_METRIC_ORDER: HeatMetric[] = ["dials", "bookings", "pickups", "optIns"];
+const HEAT_GRID_KEY: Record<HeatMetric, "dials" | "bookings" | "pickupRate" | "optIns"> = {
   dials: "dials",
   bookings: "bookings",
   pickups: "pickupRate",
+  optIns: "optIns",
 };
 
 function HeatmapCard({
@@ -597,8 +618,8 @@ function MetricSegmented({
       <span
         className="pointer-events-none absolute top-0.5 bottom-0.5 rounded-full transition-[left] duration-200 ease-out"
         style={{
-          width: "calc((100% - 4px) / 3)",
-          left: `calc(2px + ${activeIdx} * ((100% - 4px) / 3))`,
+          width: `calc((100% - 4px) / ${HEAT_METRIC_ORDER.length})`,
+          left: `calc(2px + ${activeIdx} * ((100% - 4px) / ${HEAT_METRIC_ORDER.length}))`,
           background: palette.tint,
           boxShadow: `inset 0 0 0 1px ${palette.border}`,
         }}
@@ -614,7 +635,7 @@ function MetricSegmented({
             role="tab"
             aria-selected={active}
             onClick={() => onPick(m)}
-            className="relative z-10 flex h-7 min-w-[100px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-semibold transition-colors"
+            className="relative z-10 flex h-7 min-w-[92px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[12px] font-semibold transition-colors"
             style={{ color: active ? "#ffffff" : "rgba(226,232,240,0.55)" }}
           >
             <span
