@@ -16,6 +16,8 @@ import type {
   Task,
 } from "../types";
 import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
+import { supabase } from "../lib/supabase";
+import { serverApi } from "../lib/serverApi";
 import { firstName } from "../lib/format";
 import {
   findPostCallDisposition,
@@ -65,7 +67,8 @@ interface CrmApi {
   reset: () => void;
 
   // --- Setter dashboard additions ---
-  signIn: (email: string, password: string) => SignInResult;
+  /** Real sign-in (Supabase Auth). Resolves once the profile is loaded. */
+  signIn: (email: string, password: string) => Promise<SignInResult>;
   signOut: (reason?: string) => void;
   touchDial: () => void;
   setOnCall: (active: boolean) => void;
@@ -117,6 +120,19 @@ interface CrmApi {
 
 
 const CrmContext = createContext<CrmApi | null>(null);
+
+/** localStorage key holding the last click/key/visible time across all tabs. */
+const LAST_ACTIVITY_KEY = "ls-crm-last-activity";
+
+function sharedLastActivity(): number {
+  try {
+    const at = localStorage.getItem(LAST_ACTIVITY_KEY);
+    const ms = at ? new Date(at).getTime() : 0;
+    return Number.isFinite(ms) ? ms : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function nid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -249,18 +265,30 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   }, [flash]);
 
   const signIn = useCallback<CrmApi["signIn"]>(
-    (email, password) => {
+    async (email, password) => {
       const trimmed = email.trim().toLowerCase();
       if (!trimmed || !password) return { ok: false, reason: "Enter your work email and password." };
       if (!trimmed.endsWith(`@${COMPANY_DOMAIN}`)) {
         return { ok: false, reason: `Only @${COMPANY_DOMAIN} accounts can sign in.` };
+      }
+      const { error } = await supabase.auth.signInWithPassword({ email: trimmed, password });
+      if (error) {
+        const wrong = /invalid login credentials/i.test(error.message);
+        return { ok: false, reason: wrong ? "Wrong email or password." : error.message };
+      }
+      let profile: { displayName: string };
+      try {
+        profile = await serverApi<{ displayName: string }>("/api/me");
+      } catch (err) {
+        await supabase.auth.signOut({ scope: "local" });
+        return { ok: false, reason: (err as Error).message };
       }
       const nowIso = new Date().toISOString();
       setState((current) => ({
         ...current,
         session: {
           ...current.session,
-          signedInAs: CURRENT_USER,
+          signedInAs: profile.displayName,
           email: trimmed,
           sessionStart: nowIso,
           lastDialAt: nowIso,
@@ -275,6 +303,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback<CrmApi["signOut"]>(
     (reason) => {
+      void supabase.auth.signOut({ scope: "local" });
       setState((current) => ({
         ...current,
         session: { ...current.session, signedInAs: null, email: null, sessionStart: null, lastDialAt: null },
@@ -285,8 +314,35 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [flash],
   );
 
+  // The CRM's own "signed in" flag follows the real Supabase session: if the
+  // session is gone (expired, signed out in another tab, never existed), the
+  // sign-in screen shows. The idle 10-min sign-out above still applies.
+  useEffect(() => {
+    const clearIfSignedOut = (hasSession: boolean) => {
+      if (hasSession) return;
+      if (!stateRef.current.session.signedInAs) return;
+      setState((current) => ({
+        ...current,
+        session: { ...current.session, signedInAs: null, email: null, sessionStart: null, lastDialAt: null },
+      }));
+    };
+    void supabase.auth.getSession().then(({ data }) => clearIfSignedOut(Boolean(data.session)));
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") clearIfSignedOut(Boolean(session));
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
   const touchDial = useCallback(() => {
-    setState((current) => ({ ...current, session: { ...current.session, lastDialAt: new Date().toISOString() } }));
+    const nowIso = new Date().toISOString();
+    // Shared by every tab: the Supabase session is shared too, so a tab left
+    // in the background must not sign out a tab the person is working in.
+    try {
+      localStorage.setItem(LAST_ACTIVITY_KEY, nowIso);
+    } catch {
+      // storage full or blocked: this tab's own timer still works
+    }
+    setState((current) => ({ ...current, session: { ...current.session, lastDialAt: nowIso } }));
   }, []);
 
   // A setter on a call (ringing or connected) never counts as idle, however
@@ -615,7 +671,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       if (onCallRef.current) return;
       const current = stateRef.current;
       if (!current.session.signedInAs || !current.session.lastDialAt) return;
-      const idleMs = Date.now() - new Date(current.session.lastDialAt).getTime();
+      const lastActive = Math.max(new Date(current.session.lastDialAt).getTime(), sharedLastActivity());
+      const idleMs = Date.now() - lastActive;
       if (idleMs >= IDLE_SIGNOUT_SECONDS * 1000) {
         signOut("idle");
       }

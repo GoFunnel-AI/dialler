@@ -4,12 +4,15 @@ Short on purpose. When the owner corrects something that applies to every task, 
 
 ## This project
 
-- What it is: **License & Scale CRM**, a browser-only placeholder for the sales workspace Raff Talbot's team uses. React + Vite + TypeScript + Tailwind. All records are example data; a user's edits live only in their browser's `localStorage`. There is no server, no customer data and no live integrations.
-- Main branch: `main` (current work on `cursor/license-scale-crm-328a` until it merges).
-- Start it locally: `npm install`, then `npm run dev` (serves on http://127.0.0.1:5173).
+- What it is: **License & Scale CRM**, the sales workspace Raff Talbot's team uses, white-labelling GoFunnel's dialer. React + Vite + TypeScript + Tailwind, plus Vercel Functions under `api/`. Sign-in is real (Supabase Auth). Calls are real: they happen only inside the GoFunnel dialer iframe (`src/components/DialerFrame.tsx`), and call stats come from GoFunnel's API. Everything else (leads, sets, tasks, calendar, chat) is still example data kept in the browser's `localStorage`.
+- Main branch: `main`.
+- Start it locally: `npm install`, copy `.env` in (see `.env.example`), then `npx vite --host 127.0.0.1 --port <your port> --strictPort`. `/api/*` runs locally through the dev server (`vite.config.ts` `devApi`), the same files Vercel deploys.
 - Checks: `npx tsc --noEmit` (type check), `npm run build` (prod build, runs the type check), `npm run diagnose` (seed and dashboard sanity).
-- Outside services: **none today**. The only "data source" is `src/data/seed.ts`; a real CRM client is meant to swap in there later. Before anything that would reach a real person — a call, a text, an email, Slack, a payment — add a `C` line to `.claude/risk-classes.txt` for its SDK and wrapper, and update this section.
-- Deploys: this repo is published through Cursor's app host (`vercel.json` holds the SPA rewrite). Treat the host config as class C.
+- Outside services:
+  - **GoFunnel dialer API** (`server/gofunnel.ts`, key `GOFUNNEL_API_KEY`, server-side only). REST under `/api/v1/dialer`, call stats from the dialer MCP `report` tool. Guide: `app/docs/dialer-api/guide.html` in the gofunnel repo. Click-to-call sends `"test": true` while `GOFUNNEL_TEST_CALLS` is not `0` (every check runs, no phone rings). The iframe needs this site listed in the dialer under Settings → Developers → Websites.
+  - **Supabase** project `eczmgnyspekdqfrxzctw` (eu-west-1): Auth + `public.profiles` (display name, role, `dialer_agent` = the GoFunnel agent email/id a person dials as). Migrations in `supabase/migrations/`. The direct DB host is IPv6-only: use the pooler (`aws-1-eu-west-1.pooler.supabase.com`). Add people in the Supabase dashboard (Authentication → Add user); a trigger creates their profile as a `setter` with no dialer seat, then an admin sets `display_name` (must be the exact name the CRM screens use for that person, e.g. a setter name), `role` and `dialer_agent` in the `profiles` table. Public sign-ups must stay off (Authentication → Sign In / Providers).
+  - Anything new that would reach a real person — a text, an email, Slack, a payment — first gets a `C` line in `.claude/risk-classes.txt` for its SDK and wrapper, and a line here.
+- Deploys: GoFunnel's Vercel (`vercel.json`: SPA rewrite that leaves `/api/` to the functions). Set the same env vars there (Production + Preview). Treat the host config as class C.
 - Status file: `.agents/NEXT.md` in the main folder. From a worktree, the main folder is the first line of `git worktree list`.
 - Prompts for new chats: `.agents/prompts/` in the main folder, next to the status file. Never inside a worktree: it is deleted with it.
 

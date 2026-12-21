@@ -1,0 +1,110 @@
+/**
+ * The only place that talks to GoFunnel. Server-side only: the API key acts
+ * for every agent in the workspace, so it must never reach a browser.
+ *
+ * - `gofunnelRest` calls the public dialer REST API (/api/v1/dialer/...).
+ *   Docs: https://app.gofunnel.ai/docs/dialer-api (Click-to-call, Auto-dial in your app).
+ * - `gofunnelTool` calls a tool on the dialer MCP endpoint (/api/mcp/dialer).
+ *   The call stats (dials, connects, connect rate) live only there, in `report`.
+ */
+
+import { randomUUID } from "node:crypto";
+import { env, HttpError } from "./http.js";
+
+function config() {
+  const key = env("GOFUNNEL_API_KEY");
+  if (!key) throw new HttpError(503, "dialer_not_configured", "The dialer is not connected yet (no GoFunnel API key on the server).");
+  return { key, base: (env("GOFUNNEL_BASE_URL") ?? "https://app.gofunnel.ai").replace(/\/$/, "") };
+}
+
+/** True when click-to-call should send `test: true` (every check runs, no phone rings). */
+export function testCallsOn(): boolean {
+  return env("GOFUNNEL_TEST_CALLS") !== "0";
+}
+
+export interface GofunnelAnswer<T> {
+  status: number;
+  /** The parsed JSON body (success shape, or `{ error: { code, message, about } }`). */
+  body: T;
+}
+
+/**
+ * One REST call. Writes (POST) get a fresh Idempotency-Key. Returns the status
+ * and body as GoFunnel sent them, so callers can branch on 200 / 202 / 409.
+ * Any non-2xx answer has `body.error` ({ code, message, about? }). Network
+ * failures, 5xx and a refused key (401) become an HttpError 502.
+ */
+export async function gofunnelRest<T = unknown>(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<GofunnelAnswer<T>> {
+  const { key, base } = config();
+  const headers: Record<string, string> = { Authorization: `Bearer ${key}`, Accept: "application/json" };
+  if (method === "POST") {
+    headers["Content-Type"] = "application/json";
+    headers["Idempotency-Key"] = randomUUID();
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/v1/dialer${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    console.error("[gofunnel] network error", path, (err as Error).message);
+    throw new HttpError(502, "dialer_unreachable", "Could not reach the dialer. Try again in a moment.");
+  }
+  const parsed = (await res.json().catch(() => ({}))) as T & { error?: { code?: string; message?: string; about?: string } };
+  if (res.status >= 500) {
+    console.error("[gofunnel] server error", path, res.status);
+    throw new HttpError(502, "dialer_error", "The dialer had a problem. Try again in a moment.");
+  }
+  if (res.status === 401) {
+    console.error("[gofunnel] key refused", path, parsed.error?.code);
+    throw new HttpError(502, "dialer_key_refused", "The dialer refused this server's key. Check GOFUNNEL_API_KEY.");
+  }
+  if (res.status >= 300 && !parsed.error) {
+    // Every GoFunnel error carries { error: { code, message } }; give one to a body that didn't.
+    (parsed as { error?: unknown }).error = {
+      code: res.status === 429 ? "rate_limited" : "dialer_error",
+      message: res.status === 429 ? "The dialer is busy. Try again in a minute." : `The dialer answered ${res.status}.`,
+    };
+  }
+  return { status: res.status, body: parsed };
+}
+
+/**
+ * One tool on the dialer MCP endpoint. Returns the tool's JSON answer.
+ * A refusal (isError) becomes an HttpError 409 carrying the dialer's own words.
+ */
+export async function gofunnelTool<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {
+  const { key, base } = config();
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/mcp/dialer`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: randomUUID(), method: "tools/call", params: { name, arguments: args } }),
+    });
+  } catch (err) {
+    console.error("[gofunnel] mcp network error", name, (err as Error).message);
+    throw new HttpError(502, "dialer_unreachable", "Could not reach the dialer. Try again in a moment.");
+  }
+  const rpc = (await res.json().catch(() => null)) as {
+    result?: { content?: { type: string; text: string }[]; isError?: boolean };
+    error?: { code: number; message: string };
+  } | null;
+  if (!res.ok || !rpc || rpc.error) {
+    console.error("[gofunnel] mcp error", name, res.status, rpc?.error?.message);
+    throw new HttpError(502, "dialer_error", rpc?.error?.message ?? "The dialer had a problem. Try again in a moment.");
+  }
+  const text = rpc.result?.content?.find((c) => c.type === "text")?.text ?? "";
+  if (rpc.result?.isError) throw new HttpError(409, "dialer_refused", text || "The dialer turned this down.");
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new HttpError(502, "dialer_error", "The dialer sent an answer we could not read.");
+  }
+}
