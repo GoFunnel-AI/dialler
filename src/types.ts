@@ -67,15 +67,6 @@ export type SourceLabel = (typeof SOURCE_LABELS)[number];
 
 export type LeadChannel = "organic" | "paid";
 
-export const SERVICES = [
-  "BizOps Offer",
-  "License Partnership",
-  "Scale Accelerator",
-  "Ops Install",
-  "White Label License",
-] as const;
-export type ServiceName = (typeof SERVICES)[number];
-
 export const LOST_REASONS = [
   "",
   "No budget",
@@ -333,30 +324,6 @@ export interface Notification {
   callAt?: string;
 }
 
-export interface SummitState {
-  /** Daily sets target each climber is racing toward. */
-  dailyTarget: number;
-  /** YYYY-MM-DD ET of the day the counts belong to. */
-  anchor: string;
-  /** Sets booked today per setter. */
-  counts: Record<string, number>;
-  /** Last booking ISO timestamp per setter, used for streak + animation triggers. */
-  lastAt: Record<string, string>;
-  /** Count of back-to-back bookings in the current rolling 60-min window. */
-  streak: Record<string, number>;
-  /** Monotonic bookings log for the ticker/overtake detection. */
-  log: SummitBooking[];
-  /** Seeded example dialer hours today per setter. Rate metrics = count ÷ this. */
-  dialerHours: Record<string, number>;
-}
-
-export interface SummitBooking {
-  id: string;
-  setter: string;
-  at: string;
-  leadName?: string;
-}
-
 export interface SessionState {
   signedInAs: string | null;
   email: string | null;
@@ -452,7 +419,6 @@ export interface CrmState {
   chat: ChatMessage[];
   notifications: Notification[];
   session: SessionState;
-  summit: SummitState;
   settings: AppSettings;
 }
 
