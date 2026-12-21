@@ -20,6 +20,7 @@ import {
   type ActiveSession,
   type LiveCall,
 } from "../lib/powerDialerStore";
+import { dialerCallToMerge } from "../lib/dialerCallLog";
 
 /** Until the frame reports its own height (custom looks), the call card gets this much room. */
 const FRAME_HEIGHT = 520;
@@ -223,8 +224,10 @@ function useCallLogger(session: ActiveSession | null) {
     patchCall(call.id, { logged: true });
 
     const lead = state.leads.find((l) => l.id === call.leadId);
+    // The dialer's own record of THIS call (its webhook may be here already) isn't a prior dial.
+    const thisCall = dialerCallToMerge(state.activities, call.leadId, call.startedAtMs, Date.now());
     const priorOutbound = state.activities.some(
-      (a) => a.leadId === call.leadId && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
+      (a) => a.leadId === call.leadId && a.id !== thisCall?.id && (a.kind === "sms" || (a.kind === "call" && a.direction === "outbound")),
     );
     const result = logDial({
       leadId: call.leadId,
@@ -232,6 +235,7 @@ function useCallLogger(session: ActiveSession | null) {
       durationSec: callDurationSec(call),
       mode: session.mode,
       voicemailDrop: call.mark === "voicemail" || undefined,
+      clickToCall: { requestId: call.requestId, startedAtMs: call.startedAtMs },
     });
     if (!result.ok) flash(`Call not logged in the CRM: ${result.reason ?? "unknown reason"}`);
     else if (call.mark === "answered") flash("Picked Up logged");

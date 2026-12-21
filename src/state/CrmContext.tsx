@@ -24,6 +24,7 @@ import {
   findPostCallDisposition,
   findPreCallDisposition,
 } from "../lib/dispositions";
+import { dialerCallToMerge, setterLogOnto } from "../lib/dialerCallLog";
 
 export const COOLDOWN_SECONDS = 300;
 // A setter is signed out after 10 minutes with no user input anywhere in the
@@ -79,7 +80,8 @@ interface CrmApi {
   postChat: (body: string, conversationId?: string) => void;
   dismissNotification: (id: string) => void;
   pushNotification: (notification: Omit<Notification, "id" | "at">) => void;
-  logDial: (args: { leadId: string; outcome: Activity["outcome"]; durationSec: number; mode?: CallMode; fromMole?: boolean; voicemailDrop?: boolean }) => { ok: boolean; reason?: string };
+  /** `clickToCall`: the call was placed through the dialer (its webhook record, if already here, gets this log instead of a second entry). */
+  logDial: (args: { leadId: string; outcome: Activity["outcome"]; durationSec: number; mode?: CallMode; fromMole?: boolean; voicemailDrop?: boolean; clickToCall?: { requestId: string | null; startedAtMs: number | null } }) => { ok: boolean; reason?: string };
   sendWhisperflow: (leadId: string) => void;
   cooldownRemaining: (leadId: string) => number;
   needsReauth: boolean;
@@ -487,7 +489,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   );
 
   const logDial = useCallback<CrmApi["logDial"]>(
-    ({ leadId, outcome, durationSec, mode, fromMole, voicemailDrop }) => {
+    ({ leadId, outcome, durationSec, mode, fromMole, voicemailDrop, clickToCall }) => {
       const current = stateRef.current;
       const lead = current.leads.find((item) => item.id === leadId);
       if (!lead) return { ok: false, reason: "Lead not found." };
@@ -502,26 +504,26 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const contact = current.contacts.find((item) => item.leadId === leadId);
       const me = current.session.signedInAs ?? "";
       const until = new Date(Date.now() + COOLDOWN_SECONDS * 1000).toISOString();
-      const activityId = nid("act");
+      const log = { user: me, outcome, durationSec, mode: resolvedMode, fromMole: !!fromMole, voicemailDrop: voicemailDrop || undefined };
+      const target = clickToCall ? dialerCallToMerge(current.activities, leadId, clickToCall.startedAtMs, Date.now()) : null;
+      const activityId = target?.id ?? nid("act");
       setState((prev) => ({
         ...prev,
-        activities: [
-          {
-            id: activityId,
-            leadId,
-            contactId: contact?.id ?? "",
-            kind: "call",
-            at: nowIso,
-            user: me,
-            direction: "outbound",
-            outcome,
-            durationSec,
-            mode: resolvedMode,
-            fromMole: !!fromMole,
-            voicemailDrop: voicemailDrop || undefined,
-          },
-          ...prev.activities,
-        ],
+        activities: target
+          ? prev.activities.map((a) => (a.id === target.id ? setterLogOnto(a, log, clickToCall?.requestId ?? null) : a))
+          : [
+              {
+                id: activityId,
+                leadId,
+                contactId: contact?.id ?? "",
+                kind: "call",
+                at: nowIso,
+                direction: "outbound",
+                ...log,
+                ...(clickToCall ? { dialer: { fromCrm: true, ...(clickToCall.requestId ? { requestId: clickToCall.requestId } : {}) } } : {}),
+              },
+              ...prev.activities,
+            ],
         session: {
           ...prev.session,
           lastDialAt: nowIso,

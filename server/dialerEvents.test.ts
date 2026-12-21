@@ -163,7 +163,7 @@ function parsed(body: unknown): DialerEvent {
 function written(event: DialerEvent, context: EventContext) {
   const r = applyDialerEvent(event, context);
   assert.equal(r.skipped, undefined, `skipped: ${r.skipped}`);
-  return r as { leads: Lead[]; contacts: Contact[]; activities: Activity[] };
+  return r as import("../server/dialerEvents.js").EventWrites;
 }
 
 // ---------------------------------------------------------------------------
@@ -377,6 +377,35 @@ test("the setter's click-to-call log gets the dialer's facts, keeping their outc
   // Already tied to another dialer call: not merged.
   const taken = { ...log, dialer: { ...log.dialer, callId: "call-0" } };
   assert.equal(written(parsed(callEnvelope("call.ended")), ctx({ calls: [taken] })).activities[0]!.id, "gf-call-call-1");
+});
+
+test("a setter's log that crossed the dialer's record is folded into it, and deleted", () => {
+  // Both were saved before either saw the other: the dialer's record and the setter's log.
+  const record = written(parsed(callEnvelope("call.ended")), ctx()).activities[0]!;
+  const log: Activity = {
+    id: "act-browser-2",
+    leadId: "lead-dana",
+    contactId: "contact-dana",
+    kind: "call",
+    at: "2026-12-22T14:03:30.000Z",
+    user: "Dana Setter",
+    direction: "outbound",
+    outcome: "attempted",
+    durationSec: 0,
+    mode: "triage",
+    fromMole: false,
+    dialer: { fromCrm: true, requestId: "req-2" },
+  };
+  const next = parsed({ ...callEnvelope("call.recording_ready", { recording: { url: "https://rec.example/2" } }), created_at: "2026-12-22T14:09:00.000Z" });
+  const r = written(next, ctx({ existing: record, calls: [record, log] }));
+  assert.deepEqual(r.deleteActivities, ["act-browser-2"]);
+  const a = r.activities[0]!;
+  assert.deepEqual(
+    [a.id, a.user, a.outcome, a.durationSec, a.dialer?.fromCrm, a.dialer?.requestId, a.dialer?.recording],
+    ["gf-call-call-1", "Dana Setter", "attempted", 95, true, "req-2", true],
+  );
+  // Nothing to fold: nothing deleted.
+  assert.deepEqual(written(next, ctx({ existing: record, calls: [record] })).deleteActivities, []);
 });
 
 // ---------------------------------------------------------------------------

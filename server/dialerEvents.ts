@@ -327,6 +327,8 @@ export interface EventWrites {
   leads: Lead[];
   contacts: Contact[];
   activities: Activity[];
+  /** Activities folded into another record (a setter's log that crossed the webhook), to delete. */
+  deleteActivities: string[];
 }
 
 export type EventResult = ({ skipped?: undefined } & EventWrites) | { skipped: string };
@@ -435,6 +437,20 @@ export function findClickLog(calls: Activity[], leadId: string, call: Pick<CallF
   return candidates[0] ?? null;
 }
 
+/** The setter's click-to-call log put onto the dialer's record: their outcome and name win. */
+export function foldClickLog(record: Activity, log: Activity): Activity {
+  return clean({
+    ...record,
+    user: log.user,
+    outcome: log.outcome,
+    durationSec: record.durationSec || log.durationSec,
+    mode: log.mode,
+    fromMole: log.fromMole,
+    voicemailDrop: log.voicemailDrop,
+    dialer: clean({ ...record.dialer, fromCrm: true, requestId: log.dialer?.requestId }),
+  });
+}
+
 function callMode(lead: Lead | null, occurredAt: string): CallMode {
   if (!lead) return "outbound";
   const ageHours = (Date.parse(occurredAt) - Date.parse(lead.createdAt)) / 3600_000;
@@ -444,7 +460,7 @@ function callMode(lead: Lead | null, occurredAt: string): CallMode {
 function applyCall(event: EventBase & { call: CallFacts }, ctx: EventContext): EventResult {
   const { call } = event;
   let prev = ctx.existing;
-  const writes: EventWrites = { leads: [], contacts: [], activities: [] };
+  const writes: EventWrites = { leads: [], contacts: [], activities: [], deleteActivities: [] };
 
   let lead: Lead | null = prev ? ctx.leads.find((l) => l.id === prev!.leadId) ?? null : null;
   if (!prev) {
@@ -466,6 +482,15 @@ function applyCall(event: EventBase & { call: CallFacts }, ctx: EventContext): E
       ctx = { ...ctx, contacts: [...ctx.contacts, made.contact] };
     } else if (call.direction === "outbound") {
       prev = findClickLog(ctx.calls, lead.id, call);
+    }
+  } else if (!prev.dialer?.fromCrm && call.direction === "outbound") {
+    // The setter's log and the dialer's record crossed (each saved before it saw the other):
+    // fold the log into this record and delete it, so the call has one entry.
+    const current = prev;
+    const log = findClickLog(ctx.calls.filter((a) => a.id !== current.id), current.leadId, call);
+    if (log) {
+      prev = foldClickLog(current, log);
+      writes.deleteActivities.push(log.id);
     }
   }
 
@@ -523,7 +548,7 @@ function applyCall(event: EventBase & { call: CallFacts }, ctx: EventContext): E
 function applyText(event: EventBase & { text: TextFacts }, ctx: EventContext): EventResult {
   const { text } = event;
   const prev = ctx.existing;
-  const writes: EventWrites = { leads: [], contacts: [], activities: [] };
+  const writes: EventWrites = { leads: [], contacts: [], activities: [], deleteActivities: [] };
   let lead: Lead | null = prev ? ctx.leads.find((l) => l.id === prev.leadId) ?? null : null;
   if (!prev) {
     lead = pickLead(ctx, text.phone10, null, text.dialerLeadId);

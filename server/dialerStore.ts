@@ -32,7 +32,7 @@ import { gofunnelRest } from "./gofunnel.js";
 export type SaveResult =
   | { duplicate: true }
   | { skipped: string }
-  | { saved: string[] };
+  | { saved: string[]; deleted?: string[] };
 
 type Tx = postgres.TransactionSql;
 type Row<T> = { id: string; data: T };
@@ -171,9 +171,12 @@ export async function saveDialerEvent(event: DialerEvent): Promise<SaveResult> {
       await upsert(tx, "crm_leads", result.leads);
       await upsert(tx, "crm_contacts", result.contacts);
       await upsert(tx, "crm_activities", result.activities);
+      if (result.deleteActivities.length) {
+        await tx`delete from crm_activities where id = any(${result.deleteActivities}::text[])`;
+      }
       const saved = [...result.leads, ...result.contacts, ...result.activities].map((r) => r.id);
       await tx`update crm_dialer_events set record_ids = ${saved}::text[] where id = ${event.eventId}`;
-      return { saved };
+      return result.deleteActivities.length ? { saved, deleted: result.deleteActivities } : { saved };
     });
   } catch (err) {
     // Rolled back: the event id is not remembered, so a later replay can still save it.
