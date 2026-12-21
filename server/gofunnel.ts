@@ -41,7 +41,8 @@ export interface GofunnelAnswer<T> {
 }
 
 /**
- * One REST call. Writes (POST) get a fresh Idempotency-Key. Returns the status
+ * One REST call. Writes (POST) send an Idempotency-Key: the caller's, when it
+ * retries a request whose answer it never got, else a fresh one. Returns the status
  * and body as GoFunnel sent them, so callers can branch on 200 / 202 / 409.
  * Any non-2xx answer has `body.error` ({ code, message, about? }). Network
  * failures, 5xx and a refused key (401) become an HttpError 502.
@@ -50,12 +51,13 @@ export async function gofunnelRest<T = unknown>(
   method: "GET" | "POST",
   path: string,
   body?: unknown,
+  options: { idempotencyKey?: string } = {},
 ): Promise<GofunnelAnswer<T>> {
   const { key, base } = config();
   const headers: Record<string, string> = { Authorization: `Bearer ${key}`, Accept: "application/json" };
   if (method === "POST") {
     headers["Content-Type"] = "application/json";
-    headers["Idempotency-Key"] = randomUUID();
+    headers["Idempotency-Key"] = options.idempotencyKey ?? randomUUID();
   }
   let res: Response;
   try {
