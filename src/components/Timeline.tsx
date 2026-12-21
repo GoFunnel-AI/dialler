@@ -6,13 +6,13 @@ import type { Activity, ActivityKind, Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { Avatar } from "./ui";
 import { LeadJourneyTab } from "./LeadJourneyTab";
+import { isMessageOpened } from "../lib/messageStatus";
 import { dialerOutcomeLabel, isDialerText, isMissedInbound, isOurAttempt, textDelivery } from "../lib/callLabels";
 import { serverApi } from "../lib/serverApi";
 
 // Tabs per Raff's 18 Dec walkthrough: All | Calls | Emails | SMS |
-// Lead Journey. The Lead Journey tab renders the formatted Buyer Journey
-// auto-note (Close + Hyros + Trakyo + Slack) and hides the activity
-// keyword search + filter dropdowns since it's not an activity list.
+// Lead Journey. The Lead Journey tab hides the activity keyword search
+// since it's not an activity list.
 const TABS = [
   { id: "all", label: "All" },
   { id: "calls", label: "Calls" },
@@ -26,20 +26,6 @@ function tabOk(activity: Activity, tab: string): boolean {
   if (tab === "emails") return activity.kind === "email";
   if (tab === "sms") return activity.kind === "sms";
   return true;
-}
-
-/** Deterministic "opened" flag for the lead timeline. Outbound emails /
- *  SMS appear opened ~60% of the time, based on a stable hash of the
- *  activity id — so the same message always shows the same state across
- *  re-renders. Inbound messages are always "opened" by definition. */
-export function isMessageOpened(activity: Activity): boolean {
-  if (activity.kind !== "email" && activity.kind !== "sms") return false;
-  if (activity.direction !== "outbound") return true;
-  if (isDialerText(activity)) return textDelivery(activity) === "Delivered";
-  if (activity.signal === "email-open") return true;
-  let h = 0;
-  for (let i = 0; i < activity.id.length; i++) h = (h * 31 + activity.id.charCodeAt(i)) | 0;
-  return (((h % 10) + 10) % 10) < 6;
 }
 
 function teammate(items: Activity[], lead: Lead): string {
@@ -62,9 +48,8 @@ function callCopy(activity: Activity, leadName: string): string {
   return `Attempted Call · ${leadName}`;
 }
 
-/** Explicit Opened / Unopened pill for outbound emails + SMS. Glowing
- *  emerald when the recipient has opened / read the message, muted slate
- *  otherwise. Per Raff's 17 Dec Push 1 — the colour alone wasn't loud
+/** Opened pill for outbound emails + SMS, glowing emerald, only when an
+ *  open was recorded. Per Raff's 17 Dec Push 1 — the colour alone wasn't loud
  *  enough on the icon, so we add a plain-English pill too. */
 export function OpenedPill({ opened, kind }: { opened: boolean; kind: "email" | "sms" }) {
   if (opened) {
@@ -78,15 +63,8 @@ export function OpenedPill({ opened, kind }: { opened: boolean; kind: "email" | 
       </span>
     );
   }
-  return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-[1px] text-[10px] font-semibold uppercase tracking-wide text-slate-400"
-      title={kind === "email" ? "Email sent, no open yet" : "SMS sent, no read receipt yet"}
-    >
-      <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-      Unopened
-    </span>
-  );
+  // Nothing recorded: no pill (the CRM doesn't track opens, so it can't say "unopened").
+  return null;
 }
 
 function CallIcon({ activity }: { activity: Activity }) {
