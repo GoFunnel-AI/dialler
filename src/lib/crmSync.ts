@@ -68,6 +68,14 @@ export interface CrmSyncHandlers {
   /** Merge another person's change into the state (`rec` null = deleted). */
   apply: (key: SyncedKey, id: string, rec: Rec | null) => void;
   status: (status: SyncStatus, detail?: string) => void;
+  /** The database refused a change (a rule, not a network problem): it has
+   *  been undone here, and `message` says why. */
+  refused: (message: string) => void;
+}
+
+/** A refusal by the database's own rules: retrying would not help. */
+function isRefusal(error: { code?: string } | null): boolean {
+  return Boolean(error?.code && /^(P0001|42501|23\d{3}|22\d{3})$/.test(error.code));
 }
 
 export class CrmSync {
@@ -129,12 +137,27 @@ export class CrmSync {
         const rows = items.filter((p) => p.rec).map((p) => ({ id: p.rec!.id, data: p.rec, writer: TAB_ID }));
         const gone = items.filter((p) => !p.rec).map((p) => p.id);
         for (let i = 0; i < rows.length; i += 500) {
-          const { error } = await supabase.from(table).upsert(rows.slice(i, i + 500));
-          if (error) throw new Error(error.message);
+          const chunk = rows.slice(i, i + 500);
+          const { error } = await supabase.from(table).upsert(chunk);
+          if (!error) continue;
+          if (!isRefusal(error)) throw new Error(error.message);
+          // One record was refused: save the rest one by one, undo the refused.
+          for (const row of chunk) {
+            const one = await supabase.from(table).upsert(row);
+            if (!one.error) continue;
+            if (!isRefusal(one.error)) throw new Error(one.error.message);
+            await this.undo(key, row.id);
+            this.handlers.refused(one.error.message);
+          }
         }
         if (gone.length) {
-          const { error } = await supabase.from(table).delete().in("id", gone);
-          if (error) throw new Error(error.message);
+          const { data, error } = await supabase.from(table).delete().in("id", gone).select("id");
+          if (error && !isRefusal(error)) throw new Error(error.message);
+          // Rows the rules kept (only admins delete most records) come back.
+          const deleted = new Set((data ?? []).map((r: { id: string }) => r.id));
+          const kept = gone.filter((id) => !deleted.has(id));
+          for (const id of kept) await this.undo(key, id);
+          if (kept.length) this.handlers.refused("Only an admin can delete that.");
         }
       }
       // Saved: drop what was sent, unless it changed again meanwhile.
@@ -148,6 +171,17 @@ export class CrmSync {
       this.flushing = false;
     }
     if (this.pending.size && !this.stopped) this.schedule(this.backoff || FLUSH_DELAY_MS);
+  }
+
+  /** Put back the database's copy of one record after a refused change. */
+  private async undo(key: SyncedKey, id: string) {
+    const { data, error } = await supabase.from(SYNCED_TABLES[key]).select("id, data").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    const known = this.known.get(key)!;
+    const rec: Rec | null = data ? { ...(data.data as object), id } : null;
+    if (rec) known.set(id, rec);
+    else known.delete(id);
+    this.handlers.apply(key, id, rec);
   }
 
   private subscribe() {
