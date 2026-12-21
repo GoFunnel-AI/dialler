@@ -75,7 +75,9 @@ interface CrmApi {
   signOut: (reason?: string) => void;
   touchDial: () => void;
   setOnCall: (active: boolean) => void;
-  claimLead: (leadId: string, startedFromMole?: boolean) => Lead | undefined;
+  /** Claims the lead for the signed-in person; resolves once the database has
+   *  the claim (undefined if it was refused, e.g. someone else holds the lead). */
+  claimLead: (leadId: string, startedFromMole?: boolean) => Promise<Lead | undefined>;
   postChat: (body: string, conversationId?: string) => void;
   dismissNotification: (id: string) => void;
   pushNotification: (notification: Omit<Notification, "id" | "at">) => void;
@@ -442,7 +444,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const claimLead = useCallback<CrmApi["claimLead"]>(
-    (leadId) => {
+    async (leadId) => {
       const current = stateRef.current;
       const lead = current.leads.find((item) => item.id === leadId);
       if (!lead) return undefined;
@@ -453,17 +455,22 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         flash(`${holder} is holding this lead right now`);
         return undefined;
       }
+      const claimed = { ...lead, owner: me, setter: me };
+      // Wait for the database before dialing: two people can click at once, and
+      // its rules (crm_guard_lead_claim) decide who gets the lead.
+      const saved = syncRef.current ? syncRef.current.saveNow("leads", claimed) : Promise.resolve(true);
       setState((prev) => ({
         ...prev,
-        leads: prev.leads.map((item) => (item.id === leadId ? { ...item, owner: me, setter: me } : item)),
+        leads: prev.leads.map((item) => (item.id === leadId ? claimed : item)),
         notifications: prev.notifications.filter((n) => n.leadId !== leadId),
         session: {
           ...prev.session,
           claimQueue: prev.session.claimQueue.filter((id) => id !== leadId),
         },
       }));
+      if (!(await saved)) return undefined;
       flash("Lead claimed · dialing now");
-      return { ...lead, owner: me, setter: me };
+      return claimed;
     },
     [flash],
   );

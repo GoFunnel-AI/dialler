@@ -79,7 +79,7 @@ export function Notifications() {
     </div>
   );
 
-  function claimAndDial(notification: Ntf) {
+  async function claimAndDial(notification: Ntf) {
     if (!notification.leadId) return;
     if (hasLiveCall()) {
       flash("Finish the call in the dialer first");
@@ -97,7 +97,7 @@ export function Notifications() {
       navigate(to);
       return;
     }
-    const lead = claimLead(notification.leadId);
+    const lead = await claimLead(notification.leadId);
     if (!lead) return;
     // A one-lead dial session: the lead page places the real call through
     // the dialer and logs it (Triage) when it ends.
