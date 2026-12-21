@@ -54,8 +54,10 @@ export interface LeadSyncResult {
   added: number;
   /** Existing leads or contacts that took a dialer change. */
   updated: number;
-  /** New dialer leads whose phone was already on a CRM lead. */
+  /** New dialer leads with the phone of a lead the sync made earlier (linked, not added). */
   duplicates: number;
+  /** Dialer rows left out because their id or createdAt was unusable. */
+  skipped: number;
   cards: number;
   /** False when the time budget ran out before the window was read: the cursor stays put. */
   complete: boolean;
@@ -63,20 +65,26 @@ export interface LeadSyncResult {
 }
 
 /** The dialer's leads created at or after `since`, newest first, as far as the budget allows. */
-async function readDialerLeads(since: number, firstRun: boolean): Promise<{ leads: DialerLead[]; complete: boolean }> {
+async function readDialerLeads(
+  since: number,
+  firstRun: boolean,
+): Promise<{ leads: DialerLead[]; complete: boolean; skipped: number }> {
   const started = Date.now();
   const pageSize = firstRun ? 100 : 25;
   const max = firstRun ? BACKFILL_MAX_LEADS : MAX_LEADS_PER_RUN;
   const found = new Map<string, DialerLead>();
+  let skipped = 0;
+  const done = (complete: boolean) => ({ leads: [...found.values()], complete, skipped });
   for (let page = 1; ; page++) {
-    if (found.size >= max) return { leads: [...found.values()], complete: firstRun };
-    if (Date.now() - started > READ_BUDGET_MS) return { leads: [...found.values()], complete: false };
-    const { leads, morePages } = readLeadPage(await gofunnelTool("list", { entity: "lead", pageSize, page }));
-    for (const lead of leads) {
+    if (found.size >= max) return done(firstRun);
+    if (Date.now() - started > READ_BUDGET_MS) return done(false);
+    const read = readLeadPage(await gofunnelTool("list", { entity: "lead", pageSize, page }));
+    skipped += read.skipped;
+    for (const lead of read.leads) {
       if (Date.parse(lead.createdAt) >= since && found.size < max) found.set(lead.id, lead);
     }
-    const oldest = leads.at(-1);
-    if (!morePages || !oldest || Date.parse(oldest.createdAt) < since) return { leads: [...found.values()], complete: true };
+    const oldest = read.leads.at(-1);
+    if (!read.morePages || !oldest || Date.parse(oldest.createdAt) < since) return done(true);
   }
 }
 
@@ -113,7 +121,7 @@ export async function syncLeads(): Promise<LeadSyncResult> {
   return db.begin(async (tx) => {
     const [lock] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${LOCK_KEY}) as locked`;
     if (!lock?.locked) {
-      return { at, ran: false, firstRun: false, read: 0, added: 0, updated: 0, duplicates: 0, cards: 0, complete: false, cursor: null };
+      return { at, ran: false, firstRun: false, read: 0, added: 0, updated: 0, duplicates: 0, skipped: 0, cards: 0, complete: false, cursor: null };
     }
 
     const [stateRow] = await tx<{ data: SyncState }[]>`select data from crm_sync_state where name = ${STATE_NAME}`;
@@ -122,7 +130,8 @@ export async function syncLeads(): Promise<LeadSyncResult> {
     const mark = state.cursor ?? state.backfilledAt;
     const since = firstRun || !mark ? Date.now() - BACKFILL_MS : Date.parse(mark) - OVERLAP_MS;
 
-    const { leads, complete } = await readDialerLeads(since, firstRun);
+    const { leads, complete, skipped } = await readDialerLeads(since, firstRun);
+    if (skipped) console.warn("[lead-sync] skipped dialer rows with an unusable id or createdAt:", skipped);
     const ids = leads.map((l) => l.id);
 
     const seenRows = ids.length
@@ -132,16 +141,23 @@ export async function syncLeads(): Promise<LeadSyncResult> {
     const seen = new Map<string, SeenLead>(seenRows.map((r) => [r.dialer_lead_id, { leadId: r.lead_id, synced: r.synced }]));
 
     const phones = [...new Set(leads.filter((l) => !seen.has(l.id)).map((l) => phone10(l.phone)).filter((p): p is string => !!p))];
+    // Who may own a phone: only a lead this sync made itself (crm_dialer_leads is server-only) and
+    // that is still in the CRM. Contacts anyone saved only mark a new lead as a possible duplicate.
     const ownerRows = phones.length
       ? await tx<{ phone10: string; lead_id: string }[]>`
-          select phone10, lead_id from crm_contacts
-          where phone10 = any(${phones}::text[]) and lead_id is not null
-          order by updated_at, id`
+          select d.phone10, d.lead_id from crm_dialer_leads d
+          join crm_leads l on l.id = d.lead_id
+          where d.phone10 = any(${phones}::text[]) and d.lead_id = 'gf-lead-' || d.dialer_lead_id
+          order by d.dialer_created_at, d.dialer_lead_id`
       : [];
     const phoneOwners = new Map<string, string>();
     for (const r of ownerRows) if (!phoneOwners.has(r.phone10)) phoneOwners.set(r.phone10, r.lead_id);
+    const crmPhoneRows = phones.length
+      ? await tx<{ phone10: string }[]>`select distinct phone10 from crm_contacts where phone10 = any(${phones}::text[])`
+      : [];
+    const phonesInCrm = new Set(crmPhoneRows.map((r) => r.phone10));
 
-    const plan = planSync({ leads, seen, phoneOwners, cards: !firstRun, now: new Date() });
+    const plan = planSync({ leads, seen, phoneOwners, phonesInCrm, cards: !firstRun, now: new Date() });
 
     const addedLeads = await insertNew(tx, "crm_leads", plan.leads);
     await insertNew(tx, "crm_contacts", plan.contacts.filter((c) => addedLeads.has(c.leadId)));
@@ -175,6 +191,7 @@ export async function syncLeads(): Promise<LeadSyncResult> {
       added: addedLeads.size,
       updated,
       duplicates: plan.duplicates.length,
+      skipped,
       cards: cards.size,
       complete,
       cursor,

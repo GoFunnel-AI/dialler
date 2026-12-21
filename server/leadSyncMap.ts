@@ -60,30 +60,54 @@ export interface DialerSnapshot {
 export const leadIdFor = (dialerLeadId: string) => `gf-lead-${dialerLeadId}`;
 export const contactIdFor = (dialerLeadId: string) => `gf-contact-${dialerLeadId}`;
 
-const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
-const unique = (values: (string | null)[]): string[] => [...new Set(values.filter((v): v is string => v !== null))];
+/** A dialer id the CRM can use in its own ids (the dialer's are UUIDs). */
+const DIALER_ID = /^[A-Za-z0-9_-]{1,90}$/;
+/** Longest name / email / list name kept, in characters; at most this many lists and campaigns. */
+const MAX_TEXT = 120;
+const MAX_PHONE = 40;
+const MAX_PLACES = 10;
+// The database refuses a NUL in JSON and a half surrogate pair: one such value would stop every run.
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
-/** Reads one page of the tool's answer. Rows without an id or a readable createdAt are left out. */
-export function readLeadPage(answer: unknown): { leads: DialerLead[]; morePages: boolean } {
+/** A dialer value the database will always take: trimmed, control characters out, at most `max` characters. */
+function text(v: unknown, max = MAX_TEXT): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.replace(CONTROL, " ").replace(LONE_SURROGATE, "\uFFFD").trim();
+  return s ? Array.from(s).slice(0, max).join("").trim() : null;
+}
+const unique = (values: (string | null)[]): string[] =>
+  [...new Set(values.filter((v): v is string => v !== null))].slice(0, MAX_PLACES);
+
+/**
+ * Reads one page of the tool's answer. A row without a usable id or a readable
+ * createdAt is skipped (and counted), never sent on: one bad row must not
+ * stop the sync.
+ */
+export function readLeadPage(answer: unknown): { leads: DialerLead[]; morePages: boolean; skipped: number } {
   const a = (answer ?? {}) as { leads?: unknown; morePages?: unknown };
   const rows = Array.isArray(a.leads) ? (a.leads as Record<string, unknown>[]) : [];
   const leads: DialerLead[] = [];
+  let skipped = 0;
   for (const r of rows) {
-    const id = text(r?.id);
+    const id = typeof r?.id === "string" && DIALER_ID.test(r.id) ? r.id : null;
     const createdAt = text(r?.createdAt);
-    if (!id || !createdAt || !Number.isFinite(Date.parse(createdAt))) continue;
+    if (!id || !createdAt || !Number.isFinite(Date.parse(createdAt))) {
+      skipped++;
+      continue;
+    }
     const dialer = Array.isArray(r.dialer) ? (r.dialer as Record<string, unknown>[]) : [];
     leads.push({
       id,
       name: text(r.name),
-      phone: text(r.phone),
+      phone: text(r.phone, MAX_PHONE),
       email: text(r.email),
       createdAt: new Date(createdAt).toISOString(),
       lists: unique(dialer.map((p) => text(p?.list))),
       campaigns: unique(dialer.map((p) => text(p?.campaign))),
     });
   }
-  return { leads, morePages: a.morePages === true };
+  return { leads, morePages: a.morePages === true, skipped };
 }
 
 export function snapshotOf(d: DialerLead): DialerSnapshot {
@@ -197,9 +221,12 @@ export function newLeadCard(lead: Lead, dialerLeadId: string, now: Date): Notifi
   };
 }
 
+/** On a new lead whose phone a contact made in the CRM already has. */
+export const POSSIBLE_DUPLICATE = "Possible duplicate: another lead in the CRM has this phone number.";
+
 /** A dialer lead the sync has seen before. */
 export interface SeenLead {
-  /** The CRM lead it maps to: `gf-lead-<id>`, or the lead that already had its phone. */
+  /** The CRM lead it maps to: `gf-lead-<id>`, or the sync's earlier lead with the same phone. */
   leadId: string;
   synced: DialerSnapshot;
 }
@@ -215,7 +242,7 @@ export interface SyncPlan {
   contactChanges: { id: string; changes: Partial<Contact> }[];
   /** Rows for crm_dialer_leads: every new dialer lead, and every snapshot that changed. */
   seen: { dialerLeadId: string; leadId: string; synced: DialerSnapshot; createdAt: string }[];
-  /** Dialer leads whose phone already belongs to another CRM lead: no second lead is made. */
+  /** Dialer leads with the phone of a lead the sync made earlier: no second lead is made. */
   duplicates: { dialerLeadId: string; leadId: string }[];
 }
 
@@ -223,10 +250,15 @@ export interface SyncPlan {
  * What one run does with the dialer leads it read.
  *
  * - A dialer lead seen before: its dialer fields that changed are merged in.
- * - A new dialer lead whose phone is already on a CRM contact: one person, one
- *   lead. It is linked to that lead and nothing is added.
+ * - A new dialer lead with the phone of a lead this sync made for an earlier
+ *   dialer lead: one person, one lead. It is linked to that lead and nothing
+ *   is added. Only the sync's own leads count (`phoneOwners`, from
+ *   crm_dialer_leads, which only the server writes): a contact anyone on the
+ *   team saved must not be able to catch a lead before it arrives.
  * - Any other new one: a lead and contact are added, and, when `cards` is on and
- *   it came in within the last 10 minutes, a New Lead (or New Opt-In) card.
+ *   it came in within the last 10 minutes, a New Lead (or New Opt-In) card. If
+ *   its phone is already on a contact made in the CRM, its description says it
+ *   may be a duplicate, for the team to check.
  *
  * Leads are handled oldest first, so of two new dialer leads with the same
  * phone the older one becomes the CRM lead.
@@ -234,8 +266,10 @@ export interface SyncPlan {
 export function planSync(input: {
   leads: DialerLead[];
   seen: Map<string, SeenLead>;
-  /** phone10 → the CRM lead whose contact has that phone. */
+  /** phone10 → the lead the sync made for an earlier dialer lead with that phone (still in the CRM). */
   phoneOwners: Map<string, string>;
+  /** Phones (last 10 digits) on any CRM contact. */
+  phonesInCrm: Set<string>;
   cards: boolean;
   now: Date;
 }): SyncPlan {
@@ -270,6 +304,7 @@ export function planSync(input: {
     }
 
     const { lead, contact } = newRecords(d);
+    if (p10 && input.phonesInCrm.has(p10)) lead.description = POSSIBLE_DUPLICATE;
     plan.leads.push(lead);
     plan.contacts.push(contact);
     plan.seen.push({ dialerLeadId: d.id, leadId: lead.id, synced: snapshot, createdAt: d.createdAt });
