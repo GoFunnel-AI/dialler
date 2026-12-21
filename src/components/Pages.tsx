@@ -101,8 +101,7 @@ export function AllViewsPage() {
 }
 
 export function SettingsPage() {
-  const { state, reset } = useCrm();
-  const [confirm, setConfirm] = useState(false);
+  const { state } = useCrm();
   const me = state.session.signedInAs ?? CURRENT_USER;
   const location = useLocation();
   // Jump straight to a card when deep-linked (e.g. #voicemail-drop from the
@@ -168,23 +167,8 @@ export function SettingsPage() {
           <p className="text-[12px] text-slate-500">Every clock time in this CRM is shown in that zone.</p>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
-          <h2 className="font-semibold">Example Data</h2>
-          <p className="mt-1 text-slate-600">Edits stay in this browser. Reset puts the original example records back.</p>
-          {!confirm ? (
-            <button type="button" onClick={() => setConfirm(true)} className="mt-3 rounded-lg border border-slate-300 px-3 py-1.5 text-[13px] font-medium">
-              Reset example data
-            </button>
-          ) : (
-            <div className="mt-3 flex items-center gap-2">
-              <span className="text-slate-700">Replace your edits with the original example data?</span>
-              <button type="button" onClick={() => { reset(); setConfirm(false); }} className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white">
-                Reset
-              </button>
-              <button type="button" onClick={() => setConfirm(false)} className="rounded-lg px-3 py-1.5 text-[13px] text-slate-600">
-                Cancel
-              </button>
-            </div>
-          )}
+          <h2 className="font-semibold">Your data</h2>
+          <p className="mt-1 text-slate-600">Leads, contacts, sets, tasks, activity, chat and notifications are saved to the team's database and show up for everyone signed in, live.</p>
         </section>
       </div>
     </div>
@@ -733,7 +717,7 @@ export function HelpPage() {
         <p>
           License & Scale CRM is Raff Talbot's sales workspace. Calls are real: they happen in the dialer, and the call numbers come from it. The people, sets, tasks, calendar and timelines are still example data kept in this browser.
         </p>
-        <p>Open a lead from the Inbox, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Consecutive unanswered call attempts collapse into one line (e.g. "4x attempted to call — Natalie Borovska") so the feed stays clean. Status, fields, and tasks stay in this browser until you reset them in Settings.</p>
+        <p>Open a lead from the Inbox, Leads, or a pinned smart list. The arrows step through that list. Log a call, SMS, email, note, meeting, or task and it shows up on the timeline. Consecutive unanswered call attempts collapse into one line (e.g. "4x attempted to call — Natalie Borovska") so the feed stays clean. Status, fields, and tasks are saved for the whole team.</p>
         <p>Lead page header: the source block (e.g. Resource Opt-In: Agency Pricing Playbook) sits at the very top, with phone, email, time zone and the lead's live local time always visible under it. Opt-in form fields and secondary contacts live in the collapsible details line.</p>
         <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost. Booking Type is one of Direct, Triage, Outbound, or DM Setter (each has its own pastel pill). Sources: Organic (YouTube), Organic (Instagram), DM Setter Lead, LI/X Lead, Webinar Opt-In, Resource Opt-In, Referral, FB Ads.</p>
         <p>Reports shows the dialer's own numbers for today, this week and this month (US Eastern): dials, pickups (people reached, each person once), connect rate (people reached ÷ people dialed) and conversations, plus each agent's row on the Setter Leaderboard. Anything tagged Example (sets, show rate, opt-ins) is example data. A dash means the dialer recorded nothing, which is not the same as zero.</p>

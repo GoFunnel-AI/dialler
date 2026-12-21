@@ -1,35 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCrm } from "../state/CrmContext";
-import { partsET } from "../lib/format";
+import { tickerCounts } from "../lib/metrics";
 import { CURRENT_USER, SETTERS } from "../data/seed";
 import { useMyDialsToday, type MyDialsState } from "../lib/dialerReport";
 import { isObserved } from "../lib/dialerReportShape";
-
-// Pro-rated base sizes used to seed the WTD / MTD values so they read
-// plausibly at any time of day. There are no delta pills in the 5th-pass
-// ticker, so these targets are only used to compute the initial seeds.
-const MONTHLY_CASH_TARGET = 1_830_000;
-const WEEKLY_CASH_TARGET = MONTHLY_CASH_TARGET / 4.33;
-
-const WEEKLY_SHOW_TARGET = 25;
-const MONTHLY_SHOW_TARGET = 100;
-
-const DAILY_BOOKING_TARGET = 15;
-const WEEKLY_BOOKING_TARGET = 75;
-const MONTHLY_BOOKING_TARGET = 330;
-
-// Seeded initial multipliers so values read plausibly at any time of day.
-const INITIAL_DELTA = {
-  cashToday: 0.96,
-  cashWtd: 1.08,
-  cashMtd: 0.94,
-  showedToday: 1.2,
-  showedWtd: 0.92,
-  showedMtd: 1.05,
-  bookedToday: 1.02,
-  bookedWtd: 0.97,
-  bookedMtd: 1.03,
-};
 
 type TickerId =
   | "outboundSetsToday"
@@ -59,33 +33,6 @@ function fmtMoney(n: number): string {
 }
 function fmtCount(n: number): string {
   return String(Math.round(n));
-}
-
-function workdayElapsedPct(now: Date): number {
-  const p = partsET(now);
-  const mins = p.hour * 60 + p.minute;
-  const startMin = 9 * 60;
-  const endMin = 18 * 60;
-  const frac = (mins - startMin) / (endMin - startMin);
-  return Math.min(1, Math.max(0.05, frac));
-}
-
-function weekElapsedPct(now: Date): number {
-  const monIdx = (partsETWeekdayIdx(now) + 6) % 7;
-  if (monIdx > 4) return 1;
-  const dayElapsed = workdayElapsedPct(now);
-  return Math.min(1, Math.max(0.05, (monIdx + dayElapsed) / 5));
-}
-
-function monthElapsedPct(now: Date): number {
-  const p = partsET(now);
-  const daysInMonth = new Date(p.y, p.m, 0).getDate();
-  return Math.min(1, Math.max(0.02, (p.d - 1 + workdayElapsedPct(now)) / daysInMonth));
-}
-
-function partsETWeekdayIdx(now: Date): number {
-  const p = partsET(now);
-  return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
 }
 
 interface MetricView {
@@ -132,34 +79,26 @@ const PERIOD_TAG: Record<PeriodId, { text: string; from: string; to: string; sha
 export function TopTicker() {
   const { state } = useCrm();
 
-  const [cashWtd, setCashWtd] = useState(() =>
-    Math.max(2500, Math.round(WEEKLY_CASH_TARGET * weekElapsedPct(new Date()) * INITIAL_DELTA.cashWtd)),
-  );
-  const [cashMtd, setCashMtd] = useState(() =>
-    Math.max(10_000, Math.round(MONTHLY_CASH_TARGET * monthElapsedPct(new Date()) * INITIAL_DELTA.cashMtd)),
-  );
-  const [showedWtd, setShowedWtd] = useState(() =>
-    Math.max(2, Math.round(WEEKLY_SHOW_TARGET * weekElapsedPct(new Date()) * INITIAL_DELTA.showedWtd)),
-  );
-  const [showedMtd, setShowedMtd] = useState(() =>
-    Math.max(5, Math.round(MONTHLY_SHOW_TARGET * monthElapsedPct(new Date()) * INITIAL_DELTA.showedMtd)),
-  );
-  const [bookedToday, setBookedToday] = useState(() =>
-    Math.max(4, Math.round(DAILY_BOOKING_TARGET * workdayElapsedPct(new Date()) * INITIAL_DELTA.bookedToday)),
-  );
-  const [bookedWtd, setBookedWtd] = useState(() =>
-    Math.max(2, Math.round(WEEKLY_BOOKING_TARGET * weekElapsedPct(new Date()) * INITIAL_DELTA.bookedWtd)),
-  );
-  const [bookedMtd, setBookedMtd] = useState(() =>
-    Math.max(10, Math.round(MONTHLY_BOOKING_TARGET * monthElapsedPct(new Date()) * INITIAL_DELTA.bookedMtd)),
-  );
-  // Outbound sets today: roughly 40% of total sets (what the setter booked
-  // from outbound dials vs inbound opt-ins / warm callbacks).
-  const [outboundSetsToday, setOutboundSetsToday] = useState(() =>
-    Math.max(2, Math.round(Math.max(4, Math.round(DAILY_BOOKING_TARGET * workdayElapsedPct(new Date()) * INITIAL_DELTA.bookedToday)) * 0.4)),
-  );
+  // Every number below comes from the saved sets (see tickerCounts), and
+  // moves when anyone on the team books, marks a show or wins a deal.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const counts = useMemo(() => tickerCounts(state, now), [state, now]);
+  const {
+    setsToday: bookedToday,
+    outboundSetsToday,
+    setsWtd: bookedWtd,
+    setsMtd: bookedMtd,
+    showedWtd,
+    showedMtd,
+    cashWtd,
+    cashMtd,
+  } = counts;
   // Dials today: the signed-in person's real dials from the GoFunnel dialer
-  // (every other number in the bar is example data). "—" until it is known.
+  // (the sets, shows and cash are from the CRM). "—" until it is known.
   const myDials = useMyDialsToday();
   const dialsToday =
     myDials.status === "ready" && isObserved(myDials.me.dials) ? Math.round(myDials.me.dials) : null;
@@ -185,50 +124,25 @@ export function TopTicker() {
     }, 1200);
   }
 
-  // Cash — bumps WTD and MTD by small plausible deals.
+  // Flash a number when it goes up (not on first load).
+  const lastCountsRef = useRef<typeof counts | null>(null);
   useEffect(() => {
-    const cashAmounts = [12_500, 18_000, 7_500, 24_000, 9_750];
-    let i = 0;
-    const t = window.setInterval(() => {
-      const amount = cashAmounts[i % cashAmounts.length]!;
-      i += 1;
-      setCashWtd((v) => v + amount);
-      setCashMtd((v) => v + amount);
-      flash("cashWtd");
-      flash("cashMtd");
-    }, 38_000);
-    return () => window.clearInterval(t);
-  }, []);
-
-  // Shows — one new 'showed' every ~42s during preview.
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setShowedWtd((v) => v + 1);
-      setShowedMtd((v) => v + 1);
-      flash("showedWtd");
-      flash("showedMtd");
-    }, 42_000);
-    return () => window.clearInterval(t);
-  }, []);
-
-  // Sets — one new booked call every ~55s, drops into total + outbound +
-  // WTD / MTD at the usual mix.
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setBookedToday((v) => v + 1);
-      setBookedWtd((v) => v + 1);
-      setBookedMtd((v) => v + 1);
-      // Every other new set is outbound-sourced.
-      if (Math.random() < 0.45) {
-        setOutboundSetsToday((v) => v + 1);
-        flash("outboundSetsToday");
-      }
-      flash("totalSetsToday");
-      flash("setsWtd");
-      flash("setsMtd");
-    }, 55_000);
-    return () => window.clearInterval(t);
-  }, []);
+    const prev = lastCountsRef.current;
+    lastCountsRef.current = counts;
+    if (!prev) return;
+    const pairs: [TickerId, number, number][] = [
+      ["outboundSetsToday", prev.outboundSetsToday, counts.outboundSetsToday],
+      ["totalSetsToday", prev.setsToday, counts.setsToday],
+      ["setsWtd", prev.setsWtd, counts.setsWtd],
+      ["setsMtd", prev.setsMtd, counts.setsMtd],
+      ["showedWtd", prev.showedWtd, counts.showedWtd],
+      ["showedMtd", prev.showedMtd, counts.showedMtd],
+      ["cashWtd", prev.cashWtd, counts.cashWtd],
+      ["cashMtd", prev.cashMtd, counts.cashMtd],
+    ];
+    for (const [id, before, after] of pairs) if (after > before) flash(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [counts]);
 
   // Dials — flash once when the dialer's number goes up (not on first load).
   const lastDialsRef = useRef<number | null>(null);
@@ -242,14 +156,12 @@ export function TopTicker() {
   const me = state.session.signedInAs ?? CURRENT_USER;
   const totalSetters = SETTERS.length;
   const { rank, myCount } = useMemo(() => {
-    const counts: Record<string, number> = state.summit.counts ?? {};
-    const sorted = [...SETTERS].sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0));
+    const bySetter = counts.setsTodayBySetter;
+    const sorted = [...SETTERS].sort((a, b) => (bySetter[b] ?? 0) - (bySetter[a] ?? 0));
     const idx = (sorted as readonly string[]).indexOf(me);
-    if (idx < 0) {
-      return { rank: 2, myCount: counts[sorted[1] ?? ""] ?? 0 };
-    }
-    return { rank: idx + 1, myCount: counts[me] ?? 0 };
-  }, [state.summit.counts, me]);
+    if (idx < 0) return { rank: null, myCount: 0 };
+    return { rank: idx + 1, myCount: bySetter[me] ?? 0 };
+  }, [counts, me]);
 
   useEffect(() => {
     prevRankRef.current = rank;
@@ -348,7 +260,7 @@ export function TopTicker() {
   return (
     <div
       ref={outerRef}
-      aria-label="Team performance ticker (Dials from the dialer; the rest is example data)"
+      aria-label="Team performance ticker"
       className="relative flex min-w-0 flex-1 items-stretch overflow-hidden rounded-full border border-white/10 bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
       style={{ height: "var(--toolbar-h, 44px)" }}
     >
@@ -360,7 +272,7 @@ export function TopTicker() {
           hasLeftDivider={i > 0}
         />
       ))}
-      <TrophyBadge rank={rank} total={totalSetters} me={me} flashing={flashes.rankToday} />
+      {rank !== null && <TrophyBadge rank={rank} total={totalSetters} me={me} flashing={flashes.rankToday} />}
     </div>
   );
 }
@@ -522,7 +434,7 @@ function TrophyBadge({
     <div
       className="flex shrink-0 items-center justify-center pl-2.5 pr-3"
       style={{ borderLeft: "1px solid rgba(255,255,255,0.08)" }}
-      title={`Rank #${rank} of ${total} (MTD cash) · ${me}`}
+      title={`Rank #${rank} of ${total} setters by sets today · ${me}`}
     >
       <div
         className={`relative flex items-center justify-center rounded-full transition-transform duration-200 hover:scale-[1.05] ${

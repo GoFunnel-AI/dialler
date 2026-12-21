@@ -1,108 +1,78 @@
-import { createSeed } from "../data/seed";
-import { anchorToday, diffCivil, shiftISO } from "./format";
-import { CRM_VERSION, DEFAULT_FIRST_DIAL_TEMPLATE, type Activity, type CrmState, type Lead, type Opportunity, type Task } from "../types";
+/**
+ * What this browser keeps for itself: who is signed in on this tab, the
+ * person's own settings and leaderboard state. The CRM's records (leads,
+ * contacts, sets, tasks, activity, chat, notifications) are NOT kept here: they
+ * live in Supabase and are loaded at sign-in (see ./crmSync.ts).
+ */
 
-export const STORAGE_KEY = "license-scale-crm-v1";
+import { anchorToday } from "./format";
+import { emptyEntities } from "./crmRecords";
+import { CRM_VERSION, DEFAULT_FIRST_DIAL_TEMPLATE, type CrmState } from "../types";
 
-function shiftActivity(activity: Activity, days: number): Activity {
-  return { ...activity, at: shiftISO(activity.at, days) };
-}
+/** A new key: the old one held the whole example dataset. */
+export const STORAGE_KEY = "license-scale-crm-local-v2";
+const OLD_KEY = "license-scale-crm-v1";
 
-function shiftLead(lead: Lead, days: number): Lead {
+type LocalPart = Pick<CrmState, "version" | "anchor" | "session" | "settings" | "summit">;
+
+function freshLocal(): LocalPart {
   return {
-    ...lead,
-    createdAt: shiftISO(lead.createdAt, days),
-    files: lead.files.map((file) => ({ ...file, addedAt: shiftISO(file.addedAt, days) })),
+    version: CRM_VERSION,
+    anchor: anchorToday(),
+    session: {
+      signedInAs: null,
+      email: null,
+      sessionStart: null,
+      lastDialAt: null,
+      cooldowns: {},
+      claimQueue: [],
+      dismissedNotifications: [],
+    },
+    settings: { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE },
+    summit: {
+      dailyTarget: 10,
+      anchor: anchorToday(),
+      counts: {},
+      lastAt: {},
+      streak: {},
+      log: [],
+      dialerHours: {},
+    },
   };
 }
 
-function shiftTask(task: Task, days: number): Task {
-  return {
-    ...task,
-    dueAt: shiftISO(task.dueAt, days),
-    completedAt: task.completedAt ? shiftISO(task.completedAt, days) : undefined,
-  };
-}
-
-function shiftOpp(opp: Opportunity, days: number): Opportunity {
-  return { ...opp, setAt: shiftISO(opp.setAt, days), demoAt: shiftISO(opp.demoAt, days) };
-}
-
-function realign(state: CrmState, now = new Date()): CrmState {
-  const today = anchorToday(now);
-  const days = diffCivil(state.anchor || today, today);
-  if (!days) return { ...state, anchor: today };
-  return {
-    ...state,
-    anchor: today,
-    leads: state.leads.map((lead) => shiftLead(lead, days)),
-    activities: state.activities.map((activity) => shiftActivity(activity, days)),
-    tasks: state.tasks.map((task) => shiftTask(task, days)),
-    opportunities: state.opportunities.map((opp) => shiftOpp(opp, days)),
-  };
-}
-
+/** This browser's part, with no CRM records yet (they load at sign-in). */
 export function loadState(): CrmState {
+  const fresh = freshLocal();
   try {
-    if (typeof localStorage === "undefined") return createSeed();
+    if (typeof localStorage === "undefined") return { ...fresh, ...emptyEntities() };
+    localStorage.removeItem(OLD_KEY);
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as CrmState;
-      if (parsed?.version === CRM_VERSION && Array.isArray(parsed.leads) && parsed.leads.length > 0) {
-        const hydrated: CrmState = {
-          ...parsed,
-          settings: parsed.settings ?? { firstDialTemplate: DEFAULT_FIRST_DIAL_TEMPLATE },
-          conversations: Array.isArray(parsed.conversations) && parsed.conversations.length > 0
-            ? parsed.conversations
-            : [
-                { id: "chan-general", kind: "channel", name: "#general" },
-                { id: "chan-setters", kind: "channel", name: "#setters" },
-                { id: "chan-closers", kind: "channel", name: "#closers" },
-                { id: "chan-wins", kind: "channel", name: "#wins" },
-              ],
-          summit: parsed.summit ?? {
-            dailyTarget: 10,
-            anchor: parsed.anchor ?? anchorToday(),
-            counts: { "James Boon": 6, "Natalie Borovska": 5, "Junior Samuels": 3, "David Pedzai": 4, Hamza: 7 },
-            lastAt: {},
-            streak: {},
-            log: [],
-            dialerHours: {
-              "James Boon": 0.4,
-              "Natalie Borovska": 0.3,
-              "Junior Samuels": 0.25,
-              "David Pedzai": 0.2,
-              Hamza: 0.35,
-            },
-          },
-        };
-        if (!hydrated.summit.dialerHours) {
-          hydrated.summit = {
-            ...hydrated.summit,
-            dialerHours: {
-              "James Boon": 0.4,
-              "Natalie Borovska": 0.3,
-              "Junior Samuels": 0.25,
-              "David Pedzai": 0.2,
-              Hamza: 0.35,
-            },
-          };
-        }
-        return realign(hydrated);
-      }
+    const saved = raw ? (JSON.parse(raw) as Partial<LocalPart>) : null;
+    if (saved?.version === CRM_VERSION) {
+      return {
+        ...fresh,
+        ...saved,
+        session: { ...fresh.session, ...saved.session },
+        settings: { ...fresh.settings, ...saved.settings },
+        summit: { ...fresh.summit, ...saved.summit },
+        ...emptyEntities(),
+      };
     }
   } catch {
-    /* fall through to a fresh example dataset */
+    /* a fresh start */
   }
-  return createSeed();
+  return { ...fresh, ...emptyEntities() };
 }
 
 export function saveState(state: CrmState) {
   if (typeof localStorage === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-}
-
-export function freshState(): CrmState {
-  if (typeof localStorage !== "undefined") localStorage.removeItem(STORAGE_KEY);
-  return createSeed();
+  const local: LocalPart = {
+    version: state.version,
+    anchor: state.anchor,
+    session: state.session,
+    settings: state.settings,
+    summit: state.summit,
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(local));
 }
