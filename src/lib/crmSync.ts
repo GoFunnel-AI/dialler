@@ -173,6 +173,38 @@ export class CrmSync {
     if (this.pending.size && !this.stopped) this.schedule(this.backoff || FLUSH_DELAY_MS);
   }
 
+  /**
+   * Save one record right away and wait for the database's answer, for steps
+   * that must not go ahead on a change the rules refuse (claiming a lead before
+   * dialing it). true: saved, or queued to retry after a network problem.
+   * false: refused; the database's copy is put back and `refused` reported.
+   * Call it before putting `rec` into the state, so the state's change isn't
+   * queued a second time.
+   */
+  async saveNow(key: SyncedKey, rec: Rec): Promise<boolean> {
+    if (this.stopped) return false;
+    const k = `${key}:${rec.id}`;
+    this.known.get(key)!.set(rec.id, rec);
+    this.pending.delete(k);
+    // A batch already on its way may hold an older copy: let it land first.
+    for (let i = 0; this.flushing && i < 200; i++) await new Promise((r) => setTimeout(r, 25));
+    const { error } = await supabase.from(SYNCED_TABLES[key]).upsert({ id: rec.id, data: rec, writer: TAB_ID });
+    if (!error) return true;
+    if (isRefusal(error)) {
+      try {
+        await this.undo(key, rec.id);
+      } catch {
+        /* the next load shows the database's copy */
+      }
+      this.handlers.refused(error.message);
+      return false;
+    }
+    if (!this.pending.has(k)) this.pending.set(k, { key, id: rec.id, rec });
+    this.handlers.status("error", error.message);
+    this.schedule(this.backoff || FLUSH_DELAY_MS);
+    return true;
+  }
+
   /** Put back the database's copy of one record after a refused change. */
   private async undo(key: SyncedKey, id: string) {
     const { data, error } = await supabase.from(SYNCED_TABLES[key]).select("id, data").eq("id", id).maybeSingle();
