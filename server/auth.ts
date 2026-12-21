@@ -47,6 +47,9 @@ export async function requireUser(request: Request): Promise<CrmUser> {
   if (!email.endsWith(`@${COMPANY_DOMAIN}`)) {
     throw new HttpError(403, "wrong_domain", `Only @${COMPANY_DOMAIN} accounts can use this CRM.`);
   }
+  if (!auth.user.email_confirmed_at) {
+    throw new HttpError(403, "email_not_confirmed", "Confirm your email address before signing in.");
+  }
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
