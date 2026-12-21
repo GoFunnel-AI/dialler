@@ -1,11 +1,13 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, CircleCheck, Mail, MessageSquare, PhoneIncoming, PhoneMissed, PhoneOutgoing, StickyNote, Video, Voicemail } from "lucide-react";
+import { ChevronDown, CircleCheck, Mail, MessageSquare, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, StickyNote, Video, Voicemail } from "lucide-react";
 import { formatDayYear, formatDuration, formatRowWhen, formatTime, sameETDay } from "../lib/format";
 import type { Activity, ActivityKind, Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { Avatar } from "./ui";
 import { LeadJourneyTab } from "./LeadJourneyTab";
+import { dialerOutcomeLabel, isDialerText, isMissedInbound, isOurAttempt, textDelivery } from "../lib/callLabels";
+import { serverApi } from "../lib/serverApi";
 
 // Tabs per Raff's 18 Dec walkthrough: All | Calls | Emails | SMS |
 // Lead Journey. The Lead Journey tab renders the formatted Buyer Journey
@@ -33,6 +35,7 @@ function tabOk(activity: Activity, tab: string): boolean {
 export function isMessageOpened(activity: Activity): boolean {
   if (activity.kind !== "email" && activity.kind !== "sms") return false;
   if (activity.direction !== "outbound") return true;
+  if (isDialerText(activity)) return textDelivery(activity) === "Delivered";
   if (activity.signal === "email-open") return true;
   let h = 0;
   for (let i = 0; i < activity.id.length; i++) h = (h * 31 + activity.id.charCodeAt(i)) | 0;
@@ -47,6 +50,9 @@ function teammate(items: Activity[], lead: Lead): string {
 function callCopy(activity: Activity, leadName: string): string {
   // Raff (17 Dec Push 1): never label a no-pickup as "Triage call". The rep's
   // full name lives in the adjacent avatar pill; the title stays the outcome.
+  if (isMissedInbound(activity)) {
+    return activity.outcome === "voicemail" ? `Missed Call from ${leadName} · Left a Voicemail` : `Missed Call from ${leadName}`;
+  }
   if (activity.voicemailDrop) return `Attempted Call · No Pickup (Left Voicemail) · ${leadName}`;
   if (activity.outcome === "voicemail") return `Attempted Call · Voicemail · ${leadName}`;
   if (activity.outcome === "attempted") return `Attempted Call · No Pickup · ${leadName}`;
@@ -84,6 +90,9 @@ export function OpenedPill({ opened, kind }: { opened: boolean; kind: "email" | 
 }
 
 function CallIcon({ activity }: { activity: Activity }) {
+  if (isMissedInbound(activity)) {
+    return activity.outcome === "voicemail" ? <Voicemail size={16} className="text-amber-400" /> : <PhoneMissed size={16} className="text-amber-400" />;
+  }
   if (activity.voicemailDrop) return <Voicemail size={16} className="text-indigo-400" />;
   if (activity.outcome === "voicemail") return <Voicemail size={16} className="text-slate-500" />;
   if (activity.outcome === "answered" && activity.direction === "inbound") return <PhoneIncoming size={16} className="text-emerald-600" />;
@@ -128,13 +137,13 @@ export function ActivityFeed({
   // Build the call rollup summary for the All and Calls tabs.
   const showCallSummary = Boolean(toolbar && lead && (tab === "all" || tab === "calls"));
   const callActs = showCallSummary ? filtered.filter((a) => a.kind === "call") : [];
-  const attemptedActs = callActs.filter((a) => a.outcome === "attempted" || a.outcome === "voicemail");
+  const attemptedActs = callActs.filter(isOurAttempt);
   const hasCallSummary = showCallSummary && callActs.length > 0;
   // When the summary is collapsed, hide attempted / voicemail calls from the
   // main feed below so the list stays "connected calls + meetings + demos +
   // notes + emails + SMS" (Raff, Dec 2026). Expanding brings them back.
   const feedSource = hasCallSummary && !attemptsOpen
-    ? filtered.filter((a) => !(a.kind === "call" && (a.outcome === "attempted" || a.outcome === "voicemail")))
+    ? filtered.filter((a) => !isOurAttempt(a))
     : filtered;
 
   const rows = toolbar && lead ? groupSms(feedSource, lead) : collapseAttempts(feedSource.map((activity) => ({ type: "item" as const, at: activity.at, activity })), lead);
@@ -183,7 +192,10 @@ export function ActivityFeed({
             {hasCallSummary && (
               <CallRollupSummary
                 mostRecent={callActs[0]!}
+                who={callActs[0]!.user || lead?.name || ""}
                 attemptedCount={attemptedActs.length}
+                connectedCount={callActs.filter((a) => a.outcome === "answered").length}
+                missedCount={callActs.filter(isMissedInbound).length}
                 totalCount={callActs.length}
                 open={attemptsOpen}
                 onToggle={() => setAttemptsOpen((v) => !v)}
@@ -272,7 +284,7 @@ function collapseAttempts(rows: FeedRow[], lead?: Lead): FeedRow[] {
 }
 
 function isAttempt(a: Activity): boolean {
-  return a.kind === "call" && (a.outcome === "attempted" || a.outcome === "voicemail");
+  return isOurAttempt(a);
 }
 
 function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; highlight: boolean }) {
@@ -294,7 +306,7 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
         <p className="min-w-0 flex-1 truncate font-medium text-slate-900">
           SMS with {who} and {lead.name}
         </p>
-        {latest.direction === "outbound" && <OpenedPill opened={latestOpened} kind="sms" />}
+        {latest.direction === "outbound" && <TextStatePill activity={latest} opened={latestOpened} />}
         <Avatar name={who} size={22} />
         <time className="w-[4.8rem] shrink-0 whitespace-nowrap text-right text-[11px] text-slate-500" dateTime={latest.at} title={`${formatDayYear(latest.at)} ${formatTime(latest.at)}`}>
           {formatRowWhen(latest.at)}
@@ -310,7 +322,8 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
             <div key={item.id} className="rounded-lg bg-slate-50 px-3 py-2">
               <div className="flex items-center gap-2 text-[12px] text-slate-500">
                 <span>{speaker} · {formatTime(item.at)}</span>
-                {!inbound && <OpenedPill opened={opened} kind="sms" />}
+                {!inbound && <TextStatePill activity={item} opened={opened} />}
+                {item.dialer?.consent && <ConsentPill consent={item.dialer.consent} />}
               </div>
               <p className="mt-1 whitespace-pre-wrap text-[13px] leading-5 text-slate-800">{item.body}</p>
             </div>
@@ -330,18 +343,24 @@ function SmsCard({ lead, items, highlight }: { lead: Lead; items: Activity[]; hi
  */
 function CallRollupSummary({
   mostRecent,
+  who,
   attemptedCount,
+  connectedCount,
+  missedCount,
   totalCount,
   open,
   onToggle,
 }: {
   mostRecent: Activity;
+  /** Who the most recent call was with on our side (the lead's name for a missed call). */
+  who: string;
   attemptedCount: number;
+  connectedCount: number;
+  missedCount: number;
   totalCount: number;
   open: boolean;
   onToggle: () => void;
 }) {
-  const connectedCount = totalCount - attemptedCount;
   const outcomeLabel = callOutcomeShortLabel(mostRecent);
   const outcomeTone = callOutcomeToneClass(mostRecent);
   return (
@@ -354,14 +373,14 @@ function CallRollupSummary({
           <div className="flex items-baseline gap-2 text-[13px]">
             <span className="shrink-0 font-semibold text-white/85">Most Recent Call</span>
             <span className="shrink-0 text-white/40">·</span>
-            <span className="truncate font-medium text-white/80">{mostRecent.user}</span>
+            <span className="truncate font-medium text-white/80">{who}</span>
             <span className="shrink-0 text-white/40">·</span>
             <span className={`shrink-0 rounded-full px-2 py-[1px] text-[11px] font-medium ${outcomeTone}`}>
               {outcomeLabel}
             </span>
           </div>
         </div>
-        <Avatar name={mostRecent.user} size={22} />
+        <Avatar name={who} size={22} />
         <time
           className="w-[4.8rem] shrink-0 whitespace-nowrap text-right text-[11px] tabular-nums text-white/60"
           dateTime={mostRecent.at}
@@ -394,6 +413,12 @@ function CallRollupSummary({
               <span className="tabular-nums text-emerald-300/90">{connectedCount} connected</span>
             </>
           )}
+          {missedCount > 0 && (
+            <>
+              <span className="text-white/40"> · </span>
+              <span className="tabular-nums text-amber-300/90">{missedCount} missed</span>
+            </>
+          )}
         </span>
         <span className="shrink-0 text-[11px] font-medium text-white/50">
           {open ? "Hide" : "Show"}
@@ -405,6 +430,7 @@ function CallRollupSummary({
 
 function callOutcomeShortLabel(a: Activity): string {
   if (a.kind !== "call") return a.kind;
+  if (isMissedInbound(a)) return a.outcome === "voicemail" ? "Missed · Voicemail" : "Missed";
   if (a.voicemailDrop) return "Left Voicemail";
   if (a.outcome === "voicemail") return "Voicemail";
   if (a.outcome === "attempted") return "No Pickup";
@@ -415,6 +441,7 @@ function callOutcomeShortLabel(a: Activity): string {
 
 function callOutcomeToneClass(a: Activity): string {
   if (a.kind !== "call") return "bg-white/[0.08] text-white/80";
+  if (isMissedInbound(a)) return "bg-amber-500/15 text-amber-200 border border-amber-400/30";
   if (a.outcome === "answered") return "bg-emerald-500/15 text-emerald-200 border border-emerald-400/30";
   if (a.outcome === "voicemail") return "bg-indigo-500/15 text-indigo-200 border border-indigo-400/30";
   if (a.outcome === "attempted") return "bg-rose-500/15 text-rose-200 border border-rose-400/30";
@@ -490,7 +517,12 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
     );
     title = activity.direction === "inbound" ? `SMS from ${leadName}` : `SMS to ${leadName}`;
     preview = activity.body || "";
-    openedPill = activity.direction === "outbound" ? <OpenedPill opened={opened} kind="sms" /> : null;
+    openedPill = (
+      <>
+        {activity.direction === "outbound" && <TextStatePill activity={activity} opened={opened} />}
+        {activity.dialer?.consent && <ConsentPill consent={activity.dialer.consent} />}
+      </>
+    );
   } else if (activity.kind === "task") {
     icon = <CircleCheck size={16} className="text-orange-500" />;
     title = `Task completed: ${activity.title || "Follow up"}`;
@@ -546,8 +578,16 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
               mole
             </span>
           )}
+          {activity.kind === "call" && dialerOutcomeLabel(activity) && (
+            <span className="shrink-0 rounded-full border border-white/10 px-1.5 text-[11px] text-white/70" title="Outcome picked in the dialer">
+              {dialerOutcomeLabel(activity)}
+            </span>
+          )}
           {activity.kind === "call" && preview && <span className="shrink-0 text-slate-500">· {preview}</span>}
         </div>
+        {activity.kind === "call" && activity.dialer?.recording && activity.dialer.callId && (
+          <CallRecording callId={activity.dialer.callId} />
+        )}
         {activity.kind !== "call" && preview && <p className="truncate text-slate-500">{preview}</p>}
         {showLead && <p className="truncate text-[12px] text-slate-400">{leadName}</p>}
       </div>
@@ -559,3 +599,76 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
   );
 }
 
+
+/** A text sent through the dialer shows what the carrier said; anything else keeps the Opened pill. */
+function TextStatePill({ activity, opened }: { activity: Activity; opened: boolean }) {
+  if (!isDialerText(activity)) return <OpenedPill opened={opened} kind="sms" />;
+  const state = textDelivery(activity);
+  const tone =
+    state === "Delivered"
+      ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+      : state === "Failed"
+        ? "border-rose-400/40 bg-rose-500/15 text-rose-200"
+        : "border-white/10 bg-white/[0.06] text-white/60";
+  const title = state === "Failed" ? "The carrier couldn't deliver this text" : state === "Delivered" ? "The carrier delivered this text" : "Sent; no delivery report yet";
+  return (
+    <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-[1px] text-[10px] font-semibold uppercase tracking-wide ${tone}`} title={title}>
+      {state}
+    </span>
+  );
+}
+
+function ConsentPill({ consent }: { consent: "opted_out" | "opted_in" }) {
+  return consent === "opted_out" ? (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-rose-400/40 bg-rose-500/15 px-2 py-[1px] text-[10px] font-semibold uppercase tracking-wide text-rose-200" title="This person asked not to be texted">
+      Opted out
+    </span>
+  ) : (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-[1px] text-[10px] font-semibold uppercase tracking-wide text-emerald-200" title="This person agreed to texts again">
+      Opted in
+    </span>
+  );
+}
+
+/** Play button for a dialer call's recording; asks for a fresh link each time (they last about an hour). */
+function CallRecording({ callId }: { callId: string }) {
+  const [state, setState] = useState<{ url?: string; error?: string; loading?: boolean }>({});
+  const load = async () => {
+    setState({ loading: true });
+    try {
+      const { url } = await serverApi<{ url: string }>(`/api/dialer/recording?callId=${encodeURIComponent(callId)}`);
+      setState({ url });
+    } catch (err) {
+      setState({ error: err instanceof Error ? err.message : "The recording couldn't be opened." });
+    }
+  };
+  if (state.url) {
+    return (
+      <audio
+        controls
+        autoPlay
+        src={state.url}
+        className="mt-1 h-8 w-full max-w-sm"
+        onClick={(event) => event.stopPropagation()}
+        onError={() => setState({ error: "The recording couldn't be played. Try again." })}
+      />
+    );
+  }
+  return (
+    <div className="mt-1 flex items-center gap-2 text-[12px]">
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          void load();
+        }}
+        disabled={state.loading}
+        className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-[1px] text-white/75 hover:bg-white/[0.06] disabled:opacity-60"
+      >
+        <Play size={11} aria-hidden />
+        {state.loading ? "Opening…" : "Play recording"}
+      </button>
+      {state.error && <span className="text-rose-300">{state.error}</span>}
+    </div>
+  );
+}

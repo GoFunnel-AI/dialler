@@ -125,3 +125,33 @@ export async function gofunnelTool<T = unknown>(name: string, args: Record<strin
     throw new HttpError(502, "dialer_error", "The dialer sent an answer we could not read.");
   }
 }
+
+/**
+ * A fresh link to a call's recording (GoFunnel answers
+ * GET /calls/{id}/recording with a 302 to a link that works for about an
+ * hour), or null while the dialer has no saved recording for the call.
+ */
+export async function gofunnelRecordingUrl(callId: string): Promise<string | null> {
+  const { key, base } = config();
+  const path = `/calls/${encodeURIComponent(callId)}/recording`;
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/v1/dialer${path}`, {
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    throw networkError(err, path);
+  }
+  const location = res.headers.get("location");
+  if (res.status >= 300 && res.status < 400 && location?.startsWith("https://")) return location;
+  if (res.status === 404) return null;
+  if (res.status === 401) {
+    console.error("[gofunnel] key refused (check GOFUNNEL_API_KEY)", path);
+    throw new HttpError(502, "dialer_key_refused", "The dialer isn't accepting this CRM's connection. Ask an admin.");
+  }
+  if (res.status === 429) throw new HttpError(429, "rate_limited", "The dialer is busy. Try again in a minute.");
+  console.error("[gofunnel] recording answer", path, res.status);
+  throw new HttpError(502, "dialer_error", "The dialer had a problem. Try again in a moment.");
+}
