@@ -425,3 +425,58 @@ export function scaledTarget(scale: number, setters: number = SETTERS.length) {
 export function oppInPlay(opp: Opportunity): boolean {
   return opp.status !== "Won" && opp.status !== "Lost";
 }
+
+export interface TickerCounts {
+  setsToday: number;
+  outboundSetsToday: number;
+  setsWtd: number;
+  setsMtd: number;
+  showedWtd: number;
+  showedMtd: number;
+  cashWtd: number;
+  cashMtd: number;
+  /** Sets booked today, per setter (the lead's setter). */
+  setsTodayBySetter: Record<string, number>;
+}
+
+const OUTBOUND_VIA = new Set<Opportunity["bookedVia"]>([undefined, "setter", "outbound"]);
+
+/**
+ * The top bar's numbers, all from the saved sets: a set counts on the day it
+ * was booked (setAt), a show and cash on the day the call was held (demoAt).
+ * Cash is the value of deals marked Won.
+ */
+export function tickerCounts(state: CrmState, now = new Date()): TickerCounts {
+  const today = rangeBounds("today", now);
+  const wtd = rangeBounds("wtd", now);
+  const mtd = rangeBounds("mtd", now);
+  const out: TickerCounts = {
+    setsToday: 0,
+    outboundSetsToday: 0,
+    setsWtd: 0,
+    setsMtd: 0,
+    showedWtd: 0,
+    showedMtd: 0,
+    cashWtd: 0,
+    cashMtd: 0,
+    setsTodayBySetter: {},
+  };
+  const setterOf = new Map(state.leads.map((l) => [l.id, l.setter ?? ""]));
+  for (const opp of state.opportunities) {
+    if (inRange(opp.setAt, today.start, today.end)) {
+      out.setsToday += 1;
+      if (OUTBOUND_VIA.has(opp.bookedVia)) out.outboundSetsToday += 1;
+      const setter = setterOf.get(opp.leadId) ?? "";
+      if (setter) out.setsTodayBySetter[setter] = (out.setsTodayBySetter[setter] ?? 0) + 1;
+    }
+    if (inRange(opp.setAt, wtd.start, wtd.end)) out.setsWtd += 1;
+    if (inRange(opp.setAt, mtd.start, mtd.end)) out.setsMtd += 1;
+    const showed = opp.status === "Demo Completed" || opp.status === "Won";
+    if (showed && inRange(opp.demoAt, wtd.start, wtd.end)) out.showedWtd += 1;
+    if (showed && inRange(opp.demoAt, mtd.start, mtd.end)) out.showedMtd += 1;
+    const cash = opp.status === "Won" && Number.isFinite(opp.value) ? opp.value : 0;
+    if (cash && inRange(opp.demoAt, wtd.start, wtd.end)) out.cashWtd += cash;
+    if (cash && inRange(opp.demoAt, mtd.start, mtd.end)) out.cashMtd += cash;
+  }
+  return out;
+}

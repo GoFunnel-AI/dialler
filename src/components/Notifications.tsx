@@ -1,28 +1,16 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarClock, Download, Flame, Phone, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { getSnapshot, hasLiveCall, startSession } from "../lib/powerDialerStore";
 import { isNavigationLocked, useLockAwareNavigate } from "../lib/navigationLock";
 import { formatRowWhen, formatTime } from "../lib/format";
 import { play as playSound, unlockOnFirstInteraction } from "../lib/notificationSounds";
-import type { FunnelType, Lead, Notification as Ntf, Opportunity } from "../types";
+import type { FunnelType, Lead, Notification as Ntf } from "../types";
 
-/** Interval between demo notifications (ms). */
-const DEMO_TICK_MS = 30_000;
-/** Drop notifications older than this to keep the stack from growing without bound. */
+/** A card leaves the stack this long after it arrived. */
 const MAX_AGE_MS = 2 * 60 * 1000;
 /** Visible cap for the stack (newest first). */
 const VISIBLE = 4;
-
-type DemoKind = "new-lead" | "new-opt-in" | "new-direct-booking";
-
-const RESOURCE_TITLES = [
-  "License & Scale Scorecard",
-  "Agency Pricing Playbook",
-  "Owner Operator Checklist",
-  "7-Figure Offer Template",
-  "Discovery Call Deck",
-];
 
 const FUNNEL_LABEL: Record<FunnelType, string> = {
   offer: "Offer",
@@ -36,15 +24,11 @@ export function Notifications() {
     state,
     claimLead,
     dismissNotification,
-    pushNotification,
     touchDial,
-    updateLead,
     flash,
   } = useCrm();
   // Lock-aware: a live call or a running Power Dialer shift keeps the person where they are.
   const navigate = useLockAwareNavigate();
-  const generatedRef = useRef(false);
-  const tickRef = useRef(0);
   const playedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -62,154 +46,23 @@ export function Notifications() {
     }
   }, [state.notifications]);
 
-  // Webinar only ever lands as a Direct Booking — exclude it from Lead and Opt-In rotations.
-  const freshLeads = useMemo(
-    () =>
-      [...state.leads]
-        .filter((lead) => lead.funnelType !== "webinar")
-        .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
-        .slice(0, 20),
-    [state.leads],
-  );
-
-  const optInLeads = useMemo(
-    () => state.leads.filter((lead) => lead.leadMagnet && lead.funnelType !== "webinar").slice(0, 16),
-    [state.leads],
-  );
-
-  const directBookings = useMemo(() => {
-    const items: { lead: Lead; opp: Opportunity }[] = [];
-    for (const opp of state.opportunities) {
-      if (opp.bookedVia !== "direct") continue;
-      const lead = state.leads.find((l) => l.id === opp.leadId);
-      if (!lead) continue;
-      // Only offer + webinar funnels produce direct bookings; resource leads just download.
-      if (lead.funnelType === "resource") continue;
-      const hasCall = state.activities.some(
-        (activity) => activity.leadId === lead.id && activity.kind === "call",
-      );
-      if (hasCall) continue;
-      items.push({ lead, opp });
-      if (items.length >= 10) break;
-    }
-    return items;
-  }, [state.leads, state.opportunities, state.activities]);
-
+  // Cards are real: the server adds one when a lead or booking comes in.
+  // Each person hides a card for themselves only; it leaves the stack after 2 min.
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (generatedRef.current) return;
-    generatedRef.current = true;
-    const kinds = new Set(state.notifications.map((n) => n.kind));
-    if (!kinds.has("new-lead")) {
-      const lead = freshLeads[0];
-      if (lead) {
-        pushNotification({
-          kind: "new-lead",
-          leadId: lead.id,
-          title: makeTitle("new-lead", lead.funnelType),
-        });
-      }
-    }
-    if (!kinds.has("new-opt-in")) {
-      const lead = optInLeads[0];
-      if (lead) {
-        pushNotification({
-          kind: "new-opt-in",
-          leadId: lead.id,
-          title: makeTitle("new-opt-in", lead.funnelType),
-          resource: RESOURCE_TITLES[0],
-        });
-      }
-    }
-    if (!kinds.has("new-direct-booking")) {
-      const pick = directBookings[0];
-      if (pick) {
-        pushNotification({
-          kind: "new-direct-booking",
-          leadId: pick.lead.id,
-          title: makeTitle("new-direct-booking", pick.lead.funnelType),
-          closerName: pick.lead.closer,
-          callAt: pick.opp.demoAt,
-        });
-      }
-    }
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      const nowMs = Date.now();
-      for (const n of state.notifications) {
-        if (nowMs - new Date(n.at).getTime() > MAX_AGE_MS) dismissNotification(n.id);
-      }
-
-      const order: DemoKind[] = ["new-lead", "new-opt-in", "new-direct-booking"];
-      const kind = order[tickRef.current % order.length]!;
-      tickRef.current += 1;
-
-      if (kind === "new-lead") {
-        const lead = freshLeads[tickRef.current % Math.max(1, freshLeads.length)];
-        if (lead) {
-          pushNotification({
-            kind: "new-lead",
-            leadId: lead.id,
-            title: makeTitle("new-lead", lead.funnelType),
-          });
-        }
-        return;
-      }
-      if (kind === "new-opt-in") {
-        const lead = optInLeads[tickRef.current % Math.max(1, optInLeads.length)];
-        if (!lead) return;
-        const resource = RESOURCE_TITLES[tickRef.current % RESOURCE_TITLES.length]!;
-        pushNotification({
-          kind: "new-opt-in",
-          leadId: lead.id,
-          title: makeTitle("new-opt-in", lead.funnelType),
-          resource,
-        });
-        return;
-      }
-      const pick = directBookings[tickRef.current % Math.max(1, directBookings.length)];
-      if (!pick) return;
-      pushNotification({
-        kind: "new-direct-booking",
-        leadId: pick.lead.id,
-        title: makeTitle("new-direct-booking", pick.lead.funnelType),
-        closerName: pick.lead.closer,
-        callAt: pick.opp.demoAt,
-      });
-    }, DEMO_TICK_MS);
-    return () => window.clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freshLeads, optInLeads, directBookings, state.notifications]);
-
-  // Urgent Dials (3m) refresher: every 45s, pick an undialed lead that currently
-  // sits outside the 3-min window and bump its createdAt back in, so the list
-  // stays populated across the demo.
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      const nowMs = Date.now();
-      const candidates = state.leads.filter((lead) => {
-        const hasCall = state.activities.some(
-          (a) => a.leadId === lead.id && a.kind === "call",
-        );
-        if (hasCall) return false;
-        return nowMs - new Date(lead.createdAt).getTime() > 150_000;
-      });
-      if (candidates.length === 0) return;
-      const pool = candidates.slice(-20);
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      if (!pick) return;
-      const offsetSec = 15 + Math.floor(Math.random() * 90);
-      updateLead(pick.id, {
-        createdAt: new Date(nowMs - offsetSec * 1000).toISOString(),
-      });
-    }, 45_000);
+    const t = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(t);
-  }, [state.leads, state.activities, updateLead]);
+  }, []);
+  const hidden = useMemo(
+    () => new Set(state.session.dismissedNotifications ?? []),
+    [state.session.dismissedNotifications],
+  );
+  const live = useMemo(
+    () => state.notifications.filter((n) => !hidden.has(n.id) && now - new Date(n.at).getTime() < MAX_AGE_MS),
+    [state.notifications, hidden, now],
+  );
 
-  const visible = state.notifications.slice(0, VISIBLE);
+  const visible = live.slice(0, VISIBLE);
   if (!visible.length) return null;
 
   return (
@@ -260,7 +113,7 @@ export function Notifications() {
   }
 }
 
-function makeTitle(kind: DemoKind, funnel: FunnelType, name?: string): string {
+function makeTitle(kind: Ntf["kind"], funnel: FunnelType, name?: string): string {
   const funnelLabel = FUNNEL_LABEL[funnel];
   const base =
     kind === "new-lead"
@@ -339,7 +192,7 @@ function Card({
   const isPaid = (lead?.channel ?? "paid") === "paid";
   const channelLabel = isPaid ? "Paid" : "Organic";
   const sourceDetail = lead?.sourceDetail ?? (lead?.source ? toTitle(lead.source) : "Unknown");
-  const title = lead ? makeTitle(notification.kind as DemoKind, funnel, lead.name) : notification.title;
+  const title = lead ? makeTitle(notification.kind, funnel, lead.name) : notification.title;
   const callTime = notification.callAt ? formatTime(notification.callAt) : "";
   const timeLabel = formatRowWhen(notification.at);
 

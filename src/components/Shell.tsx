@@ -25,6 +25,7 @@ import { CURRENT_USER } from "../data/seed";
 import { useActiveSession } from "../hooks/useActiveSession";
 import { GROUPS, SMART_VIEWS, unreadCount, viewCount, type DotKind, type ViewGroup } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
+import type { SyncStatus } from "../lib/crmSync";
 import { Avatar, Menu, MenuItem, StatusDot } from "./ui";
 import { Notifications } from "./Notifications";
 import { TopTicker } from "./TopTicker";
@@ -59,7 +60,7 @@ function GuardedNavLink(props: GuardedNavLinkProps) {
 }
 
 export function Shell() {
-  const { state, toast, reset } = useCrm();
+  const { state, toast, syncStatus, syncError } = useCrm();
   const { pathname, search } = useLocation();
   // Force a re-render every second so urgent counters (sidebar badge) stay live.
   const [, setTick] = useState(0);
@@ -221,13 +222,8 @@ export function Shell() {
         <div className="border-t border-white/10 px-2 py-2">
           <SideLink to="/settings" active={active === "settings"} icon={<Settings size={16} />} label="Settings" />
           <SideLink to="/help" active={active === "help"} icon={<CircleHelp size={16} />} label="Help" />
-          <UserMenu onReset={reset} />
-          <p
-            title="These records are example data, not a live CRM."
-            className="px-2 pt-2 text-[10px] tracking-wide text-white/25"
-          >
-            Sample data
-          </p>
+          <UserMenu />
+          <SyncNote status={syncStatus} error={syncError} />
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -325,7 +321,29 @@ function OrgSwitcher() {
   );
 }
 
-function UserMenu({ onReset }: { onReset: () => void }) {
+/** Whether the team database has this browser's changes. */
+function SyncNote({ status, error }: { status: SyncStatus; error: string | null }) {
+  if (status === "idle") return null;
+  const text =
+    status === "loading"
+      ? "Loading the CRM…"
+      : status === "saving"
+        ? "Saving…"
+        : status === "error"
+          ? "Not saved yet · retrying"
+          : "All changes saved";
+  return (
+    <p
+      role="status"
+      title={status === "error" && error ? `Couldn't reach the CRM database: ${error}` : undefined}
+      className={`px-2 pt-2 text-[10px] tracking-wide ${status === "error" ? "text-amber-300" : "text-white/30"}`}
+    >
+      {text}
+    </p>
+  );
+}
+
+function UserMenu() {
   const { state, signOut } = useCrm();
   const [open, setOpen] = useState(false);
   const navigate = useLockAwareNavigate();
@@ -350,14 +368,6 @@ function UserMenu({ onReset }: { onReset: () => void }) {
             }}
           >
             Settings
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setOpen(false);
-              onReset();
-            }}
-          >
-            Reset example data
           </MenuItem>
           <MenuItem
             onClick={() => {

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CURRENT_USER } from "../data/seed";
-import { freshState, loadState, saveState } from "../lib/storage";
+import { loadState, saveState } from "../lib/storage";
+import { CrmSync, emptyEntities, loadEntities, sortEntity, type SyncStatus, type SyncedKey } from "../lib/crmSync";
 import type {
   Activity,
   AppSettings,
@@ -18,7 +19,6 @@ import type {
 import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
 import { supabase } from "../lib/supabase";
 import { serverApi } from "../lib/serverApi";
-import { firstName } from "../lib/format";
 import {
   findPostCallDisposition,
   findPreCallDisposition,
@@ -64,7 +64,9 @@ interface CrmApi {
   addOpportunity: (opp: Omit<Opportunity, "id">) => void;
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
   addFile: (leadId: string, name: string) => void;
-  reset: () => void;
+  /** Saving to the shared database: loading, saving, saved, or error (retrying). */
+  syncStatus: SyncStatus;
+  syncError: string | null;
 
   // --- Setter dashboard additions ---
   /** Real sign-in (Supabase Auth). Resolves once the profile is loaded. */
@@ -134,6 +136,13 @@ function sharedLastActivity(): number {
   }
 }
 
+/** Merge one record someone else saved (null = they deleted it). */
+function applyRemote(prev: CrmState, key: SyncedKey, id: string, rec: { id: string } | null): CrmState {
+  const without = (prev[key] as { id: string }[]).filter((r) => r.id !== id);
+  const next = rec ? sortEntity(key, [...without, rec] as never) : without;
+  return { ...prev, [key]: next };
+}
+
 function nid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -148,9 +157,49 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const [needsReauth, setNeedsReauth] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const syncRef = useRef<CrmSync | null>(null);
+  const signedInAs = state.session.signedInAs;
+
+  // Signed in: load the team's records from the database, then keep them in
+  // step both ways. Signed out: drop them from this browser.
+  useEffect(() => {
+    if (!signedInAs) return;
+    let cancelled = false;
+    const sync = new CrmSync({
+      apply: (key, id, rec) => setState((prev) => applyRemote(prev, key, id, rec)),
+      status: (status, detail) => {
+        setSyncStatus(status);
+        setSyncError(status === "error" ? (detail ?? "Could not save") : null);
+      },
+    });
+    setSyncStatus("loading");
+    loadEntities().then(
+      (entities) => {
+        if (cancelled) return;
+        setState((prev) => ({ ...prev, ...entities }));
+        sync.seed(entities);
+        syncRef.current = sync;
+      },
+      (err: unknown) => {
+        if (cancelled) return;
+        setSyncStatus("error");
+        setSyncError(err instanceof Error ? err.message : "Could not load the CRM");
+      },
+    );
+    return () => {
+      cancelled = true;
+      sync.stop();
+      if (syncRef.current === sync) syncRef.current = null;
+      setSyncStatus("idle");
+      setState((prev) => ({ ...prev, ...emptyEntities() }));
+    };
+  }, [signedInAs]);
 
   useEffect(() => {
     saveState(state);
+    syncRef.current?.push(state);
   }, [state]);
 
   const flash = useCallback((message: string) => {
@@ -257,12 +306,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       ),
     }));
   }, []);
-
-  const reset = useCallback(() => {
-    setState(freshState());
-    setNeedsReauth(false);
-    flash("Example data restored");
-  }, [flash]);
 
   const signIn = useCallback<CrmApi["signIn"]>(
     async (email, password) => {
@@ -372,9 +415,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const dismissNotification = useCallback<CrmApi["dismissNotification"]>((id) => {
     setState((current) => ({
       ...current,
-      notifications: current.notifications.filter((item) => item.id !== id),
       session: {
         ...current.session,
+        dismissedNotifications: [...(current.session.dismissedNotifications ?? []).slice(-300), id],
         claimQueue: current.session.claimQueue.filter((leadId) => {
           const ntf = current.notifications.find((n) => n.id === id);
           return !ntf || ntf.leadId !== leadId;
@@ -417,7 +460,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         body: trimmed,
         conversationId: convId,
       };
-      setState((current) => ({ ...current, chat: [...current.chat.slice(-999), message] }));
+      setState((current) => ({ ...current, chat: [...current.chat, message] }));
     },
     [],
   );
@@ -591,49 +634,25 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [flash, updateOpportunity],
   );
 
+  // The first dial takes the 30-min first-dial lock. The automatic first-dial
+  // text is not connected to a texting service yet, so nothing is sent and no
+  // text is logged (a texting change turns it on, with the owner's OK).
   const sendFirstDialSms = useCallback<CrmApi["sendFirstDialSms"]>(
     (leadId) => {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return;
-      const contact = current.contacts.find((c) => c.leadId === leadId);
       const me = current.session.signedInAs ?? CURRENT_USER;
-      const first = firstName(lead.name);
-      const resource = lead.optInResource || "the resource";
-      const template = (current.settings?.firstDialTemplate ?? DEFAULT_FIRST_DIAL_TEMPLATE)
-        .replaceAll("{FirstName}", first)
-        .replaceAll("{Resource}", resource)
-        .replaceAll("{User}", firstName(me));
-      const nowIso = new Date().toISOString();
       const until = new Date(Date.now() + EXCLUSIVE_HOLD_MS).toISOString();
-      const id = nid("act");
       setState((prev) => ({
         ...prev,
-        activities: [
-          {
-            id,
-            leadId,
-            contactId: contact?.id ?? "",
-            kind: "sms",
-            at: nowIso,
-            user: me,
-            direction: "outbound",
-            body: template,
-            syncedFrom: "twilio",
-            auto: true,
-          },
-          ...prev.activities,
-        ],
         leads: prev.leads.map((l) =>
-          l.id === leadId
-            ? { ...l, firstDialBy: me, firstDialUntil: until, firstDialSmsAt: nowIso, owner: me, setter: me }
-            : l,
+          l.id === leadId ? { ...l, firstDialBy: me, firstDialUntil: until, owner: me, setter: me } : l,
         ),
       }));
-      mark(id);
-      flash("Auto SMS sent · 30-min first-dial lock");
+      flash("30-min first-dial lock is yours");
     },
-    [flash, mark],
+    [flash],
   );
 
   const canClaimNow = useCallback<CrmApi["canClaimNow"]>(
@@ -875,7 +894,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       addOpportunity,
       updateOpportunity,
       addFile,
-      reset,
+      syncStatus,
+      syncError,
       signIn,
       signOut,
       touchDial,
@@ -914,7 +934,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       addOpportunity,
       updateOpportunity,
       addFile,
-      reset,
+      syncStatus,
+      syncError,
       signIn,
       signOut,
       touchDial,

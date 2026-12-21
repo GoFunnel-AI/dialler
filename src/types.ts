@@ -322,6 +322,8 @@ export interface SessionState {
   lastDialAt: string | null;
   cooldowns: Record<string, string>;
   claimQueue: string[];
+  /** Notifications this person closed ("Later"): hidden for them only. */
+  dismissedNotifications?: string[];
 }
 
 export interface AppSettings {

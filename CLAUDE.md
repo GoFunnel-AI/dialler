@@ -4,7 +4,7 @@ Short on purpose. When the owner corrects something that applies to every task, 
 
 ## This project
 
-- What it is: **License & Scale CRM**, the sales workspace Raff Talbot's team uses, white-labelling GoFunnel's dialer. React + Vite + TypeScript + Tailwind, plus Vercel Functions under `api/`. Sign-in is real (Supabase Auth). Calls are real: they happen only inside the GoFunnel dialer iframe (`src/components/DialerFrame.tsx`), and call stats come from GoFunnel's API. Everything else (leads, sets, tasks, calendar, chat) is still example data kept in the browser's `localStorage`.
+- What it is: **License & Scale CRM**, the sales workspace Raff Talbot's team uses, white-labelling GoFunnel's dialer. React + Vite + TypeScript + Tailwind, plus Vercel Functions under `api/`. Sign-in is real (Supabase Auth). Calls are real: they happen only inside the GoFunnel dialer iframe (`src/components/DialerFrame.tsx`), and call stats come from GoFunnel's API. Leads, contacts, sets, tasks, activity, chat and notifications are saved in Supabase (`crm_*` tables, one JSON record per row, team-only access, live updates over Realtime: `src/lib/crmSync.ts`); the browser keeps only the person's own session and settings.
 - Main branch: `main`.
 - Start it locally: `npm install`, copy `.env` in (see `.env.example`), then `npx vite --host 127.0.0.1 --port <your port> --strictPort`. `/api/*` runs locally through the dev server (`vite.config.ts` `devApi`), the same files Vercel deploys.
 - Checks: `npx tsc --noEmit` (type check), `npm run build` (prod build, runs the type check), `npm test` (unit tests).
