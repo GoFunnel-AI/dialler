@@ -47,7 +47,7 @@ function teammate(items: Activity[], lead: Lead): string {
 function callCopy(activity: Activity, leadName: string): string {
   // Raff (17 Dec Push 1): never label a no-pickup as "Triage call". The rep's
   // full name lives in the adjacent avatar pill; the title stays the outcome.
-  if (activity.voicemailDrop) return `Attempted Call · No Pickup (Voicemail Drop) · ${leadName}`;
+  if (activity.voicemailDrop) return `Attempted Call · No Pickup (Left Voicemail) · ${leadName}`;
   if (activity.outcome === "voicemail") return `Attempted Call · Voicemail · ${leadName}`;
   if (activity.outcome === "attempted") return `Attempted Call · No Pickup · ${leadName}`;
   if (activity.outcome === "answered" && activity.direction === "inbound") return `Inbound Call from ${leadName}`;
@@ -405,7 +405,7 @@ function CallRollupSummary({
 
 function callOutcomeShortLabel(a: Activity): string {
   if (a.kind !== "call") return a.kind;
-  if (a.voicemailDrop) return "Voicemail Drop";
+  if (a.voicemailDrop) return "Left Voicemail";
   if (a.outcome === "voicemail") return "Voicemail";
   if (a.outcome === "attempted") return "No Pickup";
   if (a.outcome === "answered" && a.direction === "inbound") return "Inbound · Connected";

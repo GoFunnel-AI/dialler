@@ -1,21 +1,18 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
-  ChevronDown,
   Clock,
   Lock,
   Pause,
   Phone,
   PhoneOff,
   Play,
-  Settings as SettingsIcon,
   SkipForward,
   Voicemail,
   X,
 } from "lucide-react";
-import { useDismiss } from "./ui";
 import { useCrm } from "../state/CrmContext";
 import { useActiveSession } from "../hooks/useActiveSession";
 import {
@@ -52,14 +49,6 @@ import {
   preCallPillClass,
   type PreCallDisposition,
 } from "../lib/dispositions";
-import { useVoicemailDrop } from "../lib/voicemailDrops";
-import {
-  resolveCallerIdForLead,
-  setCallerIdOverride,
-  useCallerIdSettings,
-  type CallerIdNumber,
-  type PhoneCountry,
-} from "../lib/callerIdPools";
 
 const COUNTDOWN_MS = 3000;
 const SKIP_MS = 1500;
@@ -97,25 +86,8 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
   // until Pickup / No Pickup is marked.
   const mustStay = live || (session?.phase === "ringing" && !!call && canMark(call) && (call.untracked || call.status === "ended"));
 
-  const me = state.session.signedInAs ?? "Raff Talbot";
   const currentLeadId = session?.leadIds[session.index];
   const isCurrent = session && currentLeadId === leadIdInView;
-
-  // Voicemail Drop state for the current ringing lead. The button in the
-  // ringing row opens one of three compact banners:
-  //   "missing"  → rep has NOT saved a drop → nudge them into Settings
-  //   "confirm"  → ask before dropping the recording into the call
-  //   "dropped"  → briefly show "Voicemail dropped" while countdown advances
-  // Resets back to "closed" whenever the ringing phase leaves or the current
-  // lead changes so the next call starts with no banner.
-  const myVoicemailDrop = useVoicemailDrop(me);
-  const [vmDropPrompt, setVmDropPrompt] = useState<"closed" | "missing" | "confirm" | "dropped">("closed");
-  // Reset the banner when the session or current lead changes — but NOT on
-  // phase change, so the "Voicemail dropped" success flash stays visible
-  // through the 3-second countdown and the setter can see what happened.
-  useEffect(() => {
-    setVmDropPrompt("closed");
-  }, [session?.id, session?.index]);
 
   // Hide the bar if the viewer is on a different lead than the session points to —
   // they can still hit the sidebar Power Dialer link to jump back.
@@ -337,30 +309,11 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     touchDial();
   }
 
+  // The dialer plays any voicemail drop itself; the CRM only records that the
+  // call went to voicemail (logged as No Pickup · voicemail when it ends).
   function onVoicemailDropClick() {
     if (!lead) return;
-    if (!myVoicemailDrop) {
-      setVmDropPrompt("missing");
-      return;
-    }
-    setVmDropPrompt("confirm");
-  }
-
-  function onConfirmVoicemailDrop() {
-    if (!lead || !myVoicemailDrop) return;
-    // Best-effort playback so the drop *feels* like it plays into the call.
-    // Autoplay can be blocked by the browser; the flow still logs cleanly.
-    try {
-      const audio = new Audio(myVoicemailDrop.dataUrl);
-      audio.volume = 0.55;
-      void audio.play().catch(() => {});
-    } catch {
-      /* ignore */
-    }
-    // Logged as No Pickup (Voicemail Drop) when the call ends, with the
-    // first-dial auto SMS on brand-new leads, same as No Pickup.
     markCall("voicemail");
-    setVmDropPrompt("dropped");
     touchDial();
   }
 
@@ -399,11 +352,6 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       {/* Row 1: left meta + centre state + right controls */}
       <div className="flex items-center gap-3">
         <SessionChip title={session.listTitle} position={`${session.index + 1} of ${total}`} />
-        {/* 17 Dec Push 8: auto-matched outbound Caller ID pill — picks the
-            primary active +44 (UK) or +1 (US) number based on the lead's
-            phone country prefix. Reps can pop the dropdown and pin a
-            manual override per call. */}
-        <CallerIdPill leadId={lead.id} leadPhone={contact?.phone} />
         {/* 17 Dec Push 7: hide the state pill entirely during the wrap phase
             (post-Pickup disposition selection) — the Pre-Call Disposition
             buttons in row 2 already communicate what the setter needs to do. */}
@@ -490,15 +438,6 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
         ) : null}
       </div>
 
-      {(session.phase === "ringing" || session.phase === "connected" || session.phase === "countdown") && vmDropPrompt !== "closed" && (
-        <VoicemailDropPrompt
-          state={vmDropPrompt}
-          dropLength={myVoicemailDrop?.durationSec}
-          onConfirm={onConfirmVoicemailDrop}
-          onDismiss={() => setVmDropPrompt("closed")}
-        />
-      )}
-
       {session.autoSmsNotice && (
         <div className="mt-2 flex items-start gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[12px] text-sky-100">
           <Check size={13} className="mt-0.5 text-sky-300" />
@@ -533,182 +472,6 @@ function SessionChip({ title, position }: { title: string; position: string }) {
       <span className="truncate font-semibold text-white">{title}</span>
       <span className="text-[11px] tabular-nums text-slate-400">· {position}</span>
     </div>
-  );
-}
-
-/** Compact flag + number pill that surfaces the outbound Caller ID the
- *  dialer will use for the current lead. Click opens a popover with an
- *  "Auto-match" reset + the active UK (+44) and US (+1) numbers so the rep
- *  can pin a manual override per call. */
-function CallerIdPill({ leadId, leadPhone }: { leadId: string; leadPhone: string | undefined }) {
-  const settings = useCallerIdSettings();
-  const resolved = useMemo(
-    () => resolveCallerIdForLead(settings, leadId, leadPhone),
-    [settings, leadId, leadPhone],
-  );
-  const [open, setOpen] = useState(false);
-  const closeMenu = () => setOpen(false);
-  const autoCountry = resolved.autoCountry;
-  const number = resolved.number;
-  const flag = number?.country === "UK" ? "🇬🇧" : "🇺🇸";
-  const trailingLabel = resolved.isManual
-    ? "Manual"
-    : settings.autoMatch
-      ? "Auto Change Number"
-      : "Default";
-  const toneClass = resolved.isManual
-    ? "border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20"
-    : "border-sky-400/30 bg-sky-500/10 text-sky-100 hover:bg-sky-500/20";
-  const labelToneClass = resolved.isManual ? "text-amber-200/90" : "text-sky-200/90";
-  const ukPool = settings.numbers.filter((n) => n.country === "UK" && n.active);
-  const usPool = settings.numbers.filter((n) => n.country === "US" && n.active);
-  return (
-    <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        title={number ? `Dialling from ${number.display} · ${number.label}` : "No Caller ID configured"}
-        aria-label="Outbound Caller ID"
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${toneClass}`}
-      >
-        <span className="text-[12px] leading-none">{flag}</span>
-        <span className="tabular-nums">{number?.display ?? "No Caller ID"}</span>
-        <span className={`text-[9px] font-semibold uppercase tracking-[0.1em] ${labelToneClass}`}>
-          {trailingLabel}
-        </span>
-        <ChevronDown size={11} className="opacity-80" />
-      </button>
-      {open && (
-        <CallerIdDropdown
-          leadId={leadId}
-          selectedId={number?.id}
-          isManual={resolved.isManual}
-          autoCountry={autoCountry}
-          autoMatch={settings.autoMatch}
-          ukPool={ukPool}
-          usPool={usPool}
-          onClose={closeMenu}
-        />
-      )}
-    </div>
-  );
-}
-
-function CallerIdDropdown({
-  leadId,
-  selectedId,
-  isManual,
-  autoCountry,
-  autoMatch,
-  ukPool,
-  usPool,
-  onClose,
-}: {
-  leadId: string;
-  selectedId: string | undefined;
-  isManual: boolean;
-  autoCountry: PhoneCountry;
-  autoMatch: boolean;
-  ukPool: CallerIdNumber[];
-  usPool: CallerIdNumber[];
-  onClose: () => void;
-}) {
-  // Click-outside + Escape dismisses the popover without leaking a global
-  // listener.
-  const ref = useDismiss(true, onClose);
-  return (
-    <div
-      ref={ref}
-      className="glass-menu absolute left-0 top-full z-40 mt-1 min-w-[280px] rounded-2xl p-1.5"
-    >
-      <button
-        type="button"
-        onClick={() => {
-          setCallerIdOverride(leadId, null);
-          onClose();
-        }}
-        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] ${
-          !isManual ? "bg-sky-500/15 text-sky-100" : "text-slate-200 hover:bg-white/5"
-        }`}
-      >
-        <span className="text-[13px] leading-none">{autoCountry === "UK" ? "🇬🇧" : "🇺🇸"}</span>
-        <span className="flex-1">
-          Auto-match by lead country
-          <span className="ml-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-sky-300/80">
-            {autoMatch ? `Auto ${autoCountry}` : "Default"}
-          </span>
-        </span>
-        {!isManual && <Check size={12} className="text-sky-300" />}
-      </button>
-      {ukPool.length > 0 && (
-        <>
-          <div className="mt-1.5 px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-            UK · +44
-          </div>
-          {ukPool.map((n) => (
-            <CallerIdDropdownRow
-              key={n.id}
-              number={n}
-              selected={isManual && selectedId === n.id}
-              onPick={() => {
-                setCallerIdOverride(leadId, n.id);
-                onClose();
-              }}
-            />
-          ))}
-        </>
-      )}
-      {usPool.length > 0 && (
-        <>
-          <div className="mt-1.5 px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-            US · +1
-          </div>
-          {usPool.map((n) => (
-            <CallerIdDropdownRow
-              key={n.id}
-              number={n}
-              selected={isManual && selectedId === n.id}
-              onPick={() => {
-                setCallerIdOverride(leadId, n.id);
-                onClose();
-              }}
-            />
-          ))}
-        </>
-      )}
-    </div>
-  );
-}
-
-function CallerIdDropdownRow({
-  number,
-  selected,
-  onPick,
-}: {
-  number: CallerIdNumber;
-  selected: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onPick}
-      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] ${
-        selected ? "bg-amber-500/15 text-amber-100" : "text-slate-200 hover:bg-white/5"
-      }`}
-    >
-      <span className="text-[13px] leading-none">{number.country === "UK" ? "🇬🇧" : "🇺🇸"}</span>
-      <span className="flex-1 truncate">
-        <span className="tabular-nums">{number.display}</span>
-        <span className="ml-2 text-[11px] text-slate-400">{number.label}</span>
-        {number.primary && (
-          <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-emerald-300/90">
-            Primary
-          </span>
-        )}
-      </span>
-      {selected && <Check size={12} className="text-amber-300" />}
-    </button>
   );
 }
 
@@ -843,7 +606,7 @@ function CallRow({
   if (call.mark && !call.logged) {
     return (
       <div className="flex items-center gap-2 text-[12px] text-slate-200">
-        {call.mark === "voicemail" ? "Voicemail Drop marked" : "No Pickup marked"} · hang up in the dialer to log it and move on
+        {call.mark === "voicemail" ? "Left Voicemail marked" : "No Pickup marked"} · hang up in the dialer to log it and move on
       </div>
     );
   }
@@ -893,93 +656,11 @@ function RingingRow({
         type="button"
         onClick={onVoicemailDrop}
         className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/40 bg-indigo-500/10 px-3.5 py-1.5 text-[12px] font-semibold text-indigo-100 hover:bg-indigo-500/20"
-        title="Drop your saved voicemail script into the call"
+        title="The call went to voicemail (drop it from the dialer if you use drops)"
       >
-        <Voicemail size={13} /> Voicemail Drop
+        <Voicemail size={13} /> Left Voicemail
       </button>
       <span className="ml-auto text-[11px] font-medium text-amber-200">{hint}</span>
-    </div>
-  );
-}
-
-/**
- * Compact banner shown beneath the ringing row when the setter clicks
- * `Voicemail Drop`. Three-state micro-flow:
- *   - "missing"   → rep has no saved drop; link straight to Settings.
- *   - "confirm"   → "Drop Voicemail" / "No Drop" choice (safe default; one
- *                   accidental click won't play a message to the lead).
- *   - "dropped"   → brief "Voicemail dropped" success flash while the
- *                   3-second auto-advance runs its course.
- */
-function VoicemailDropPrompt({
-  state,
-  dropLength,
-  onConfirm,
-  onDismiss,
-}: {
-  state: "missing" | "confirm" | "dropped";
-  dropLength?: number;
-  onConfirm: () => void;
-  onDismiss: () => void;
-}) {
-  if (state === "missing") {
-    return (
-      <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-100">
-        <Voicemail size={13} className="mt-0.5 text-amber-200" />
-        <span className="flex-1">
-          <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-amber-200">No Voicemail Drop Saved</span>
-          Go into settings and make one, then you can drop it here on the next ring that goes to voicemail.
-        </span>
-        <Link
-          to="/settings#voicemail-drop"
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300/60 bg-amber-400/15 px-2.5 py-1 text-[11px] font-semibold text-amber-50 hover:bg-amber-400/25"
-          onClick={onDismiss}
-        >
-          <SettingsIcon size={11} /> Open Settings
-        </Link>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="shrink-0 text-amber-200/70 hover:text-white"
-          aria-label="Dismiss"
-        >
-          <X size={13} />
-        </button>
-      </div>
-    );
-  }
-  if (state === "confirm") {
-    return (
-      <div className="mt-2 flex items-start gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/10 px-3 py-2 text-[12px] text-indigo-100">
-        <Voicemail size={13} className="mt-0.5 text-indigo-200" />
-        <span className="flex-1">
-          <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-200">Drop Voicemail?</span>
-          Play your saved voicemail script{typeof dropLength === "number" ? ` (${dropLength.toFixed(1)}s)` : ""} into the call and log it as a no-pickup drop.
-        </span>
-        <button
-          type="button"
-          onClick={onConfirm}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-500/80 px-3 py-1 text-[11px] font-semibold text-indigo-50 hover:bg-indigo-500"
-        >
-          <Voicemail size={11} /> Drop Voicemail
-        </button>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-slate-100 hover:border-white/25"
-        >
-          No Drop
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="mt-2 flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-100">
-      <Check size={13} className="text-emerald-300" />
-      <span className="flex-1">
-        <span className="mr-2 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">Voicemail Dropped</span>
-        Logged as No Pickup (Voicemail Drop) when the call ends, then the next lead comes up.
-      </span>
     </div>
   );
 }
