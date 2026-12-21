@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import {
   NOT_OBSERVED,
   leaderboardRows,
+  myDials,
   ratio,
   sumFigures,
   teamDialsPerHour,
@@ -160,4 +161,47 @@ test("leaderboard: agents joined to example setters by name, idle last, unmatche
 test("a timezone the browser can't format drops the window instead of breaking the page", () => {
   const bad = { ...overview, provenance: { ...overview.provenance, window: { ...overview.provenance.window, timezone: "EST5EDT " } } };
   assert.equal(trimReport("today", bad, {}).window, null);
+});
+
+// The dialer's directory as `GET /api/v1/dialer/agents` sends it (gofunnel-test, 2026-12-21), trimmed.
+const directory = [
+  { id: "35484d57-2d37-45f8-89cf-bc85c4c9398b", name: "eyad shawky", email: "es+agent@gofunnel.ai" },
+  { id: "0408212f-a1a8-4b2f-9771-1d3d11fa6908", name: "Eyad Shawky", email: "es@gofunnel.ai" },
+  { id: "04c1dd4c-0cf8-47d3-9608-87b03aad7726", name: "Kareem", email: "ka@gofunnel.ai" },
+  { id: "ce699c96-32ec-4df1-966b-5c9f8ba189e2", name: "QA-Agent-2", email: null },
+  { id: "65998ada-88c4-4450-8c94-1d64eeace4a9", name: "QA-Agent-2", email: null },
+];
+
+test("myDials: the caller's own row, by their seat's id or email, never by display name", () => {
+  const r = trimReport("today", overview, agents);
+  assert.deepEqual(myDials(r.agents, directory, "35484d57-2d37-45f8-89cf-bc85c4c9398b"), { dials: 2.6, why: null });
+  assert.deepEqual(myDials(r.agents, directory, " ES+Agent@gofunnel.ai "), { dials: 2.6, why: null });
+  assert.deepEqual(myDials(r.agents, directory, "35484D57-2D37-45F8-89CF-BC85C4C9398B"), { dials: 2.6, why: null });
+});
+
+test("myDials: an idle agent is a recorded 0, matched by the dialer's exact, unique name", () => {
+  const r = trimReport("today", overview, agents);
+  assert.deepEqual(myDials(r.agents, directory, "ka@gofunnel.ai"), { dials: 0, why: null });
+  // "Eyad Shawky" is not in the report; "eyad shawky" (another agent) is. Case counts: no number.
+  const eyadAdmin = myDials(r.agents, directory, "es@gofunnel.ai");
+  assert.equal(eyadAdmin.dials, NOT_OBSERVED);
+  assert.match(eyadAdmin.why ?? "", /no row/);
+  // Two agents share the idle name "QA-Agent-2": we can't tell which one is idle.
+  assert.equal(myDials(r.agents, directory, "ce699c96-32ec-4df1-966b-5c9f8ba189e2").dials, NOT_OBSERVED);
+});
+
+test("myDials: absent is not zero (no seat, unknown seat, a dial count the dialer did not record)", () => {
+  const r = trimReport("today", overview, agents);
+  assert.deepEqual(myDials(r.agents, directory, null), { dials: NOT_OBSERVED, why: "No dialer seat yet." });
+  assert.equal(myDials(r.agents, directory, "  ").why, "No dialer seat yet.");
+  const unknown = myDials(r.agents, directory, "nobody@licenseandscale.com");
+  assert.equal(unknown.dials, NOT_OBSERVED);
+  assert.match(unknown.why ?? "", /not found/);
+  const notCounted = trimReport("today", overview, {
+    ...agents,
+    rows: [{ ...agents.rows[0], agentDials: "not_observed" }],
+  });
+  const eyad = myDials(notCounted.agents, directory, "es+agent@gofunnel.ai");
+  assert.equal(eyad.dials, NOT_OBSERVED);
+  assert.match(eyad.why ?? "", /not counted/);
 });
