@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
-import { ChevronDown, CircleSlash, Mail, MessageSquare, Phone, UserPlus } from "lucide-react";
-import { AddReferralModal } from "./AddReferralModal";
+import { ChevronDown, CircleSlash, Mail, MessageSquare, Phone } from "lucide-react";
 import { useLockAwareNavigate } from "../lib/navigationLock";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import {
@@ -110,7 +109,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [phoneMenu, setPhoneMenu] = useState(false);
-  const [referralFrom, setReferralFrom] = useState<{ id: string; name: string } | null>(null);
 
   const defaultSort: { key: SortKey; dir: "asc" | "desc" } = view
     ? {
@@ -343,21 +341,12 @@ export function LeadList({ listKey }: { listKey?: string }) {
                     <td
                       key={col.id}
                       className={col.cellClass ?? "px-4 py-2.5"}
-                      onClick={
-                        col.id === "add-referral" || col.id === "disposition"
-                          ? (e) => e.stopPropagation()
-                          : undefined
-                      }
+                      onClick={col.id === "disposition" ? (e) => e.stopPropagation() : undefined}
                     >
                       {col.id === "name" ? (
                         <NameCell
                           lead={lead}
                           onCall={() => startSingleLeadDialer(lead.id)}
-                        />
-                      ) : col.id === "add-referral" ? (
-                        <AddReferralCell
-                          lead={lead}
-                          onOpen={() => setReferralFrom({ id: lead.id, name: lead.name })}
                         />
                       ) : (
                         col.renderCell(ctx)
@@ -371,14 +360,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
         </table>
         {rows.length === 0 && <p className="px-6 py-10 text-slate-500">No leads in this view.</p>}
       </div>
-      {referralFrom && (
-        <AddReferralModal
-          fromLeadId={referralFrom.id}
-          fromLeadName={referralFrom.name}
-          onClose={() => setReferralFrom(null)}
-          onCreated={(leadId) => navigate(`/leads/${leadId}?list=leads`)}
-        />
-      )}
     </div>
   );
 }
@@ -618,25 +599,6 @@ function colDisposition(): ColumnDef {
   };
 }
 
-function colReferrals(): ColumnDef {
-  return {
-    id: "referrals",
-    header: "Referrals",
-    cellClass: "px-4 py-2.5 text-slate-300",
-    renderCell: ({ lead, state }) => (
-      <>{state.leads.filter((l) => l.referrerLeadId === lead.id).length || "—"}</>
-    ),
-  };
-}
-
-function colAddReferral(): ColumnDef {
-  return {
-    id: "add-referral",
-    header: "Add Referral",
-    renderCell: () => null, // Rendered via <AddReferralCell> special-case above.
-  };
-}
-
 // -------------------------------------------------------------------------
 // Per-view column lists. The rendering loop reads these directly, so
 // headers and cells stay perfectly aligned.
@@ -714,17 +676,6 @@ function columnsForView(args: { viewId: string | undefined; listKey: string }): 
 
   if (viewId === "rga-signed-clients") {
     return [colName(), colCloser(), colClosedDate(), colLastActivity()];
-  }
-
-  if (viewId === "rga-referrals") {
-    return [
-      colName(),
-      colCloser(),
-      colClosedDate(),
-      colReferrals(),
-      colAddReferral(),
-      colLastActivity(),
-    ];
   }
 
   // Inbox keeps the original channel + opp-status surface.
@@ -807,19 +758,6 @@ function NameCell({ lead, onCall }: { lead: Lead; onCall: () => void }) {
         </span>
       )}
     </span>
-  );
-}
-
-function AddReferralCell({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11.5px] font-medium text-emerald-100 hover:bg-emerald-500/25"
-      title={`Add a referral from ${lead.name} — $2,000 offer`}
-    >
-      <UserPlus size={12} /> Add Referral
-    </button>
   );
 }
 
