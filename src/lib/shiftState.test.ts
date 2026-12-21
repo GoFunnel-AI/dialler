@@ -50,6 +50,19 @@ test("an outcome saved after the line emptied still names the person", () => {
   assert.equal(s.log[0].outcomeLabel, "NA");
 });
 
+test("a call_lead that comes after the call ended fills in that call, not a new one", () => {
+  const s = run([
+    { type: "call_started", phone: "+15125550142", name: null },
+    { type: "call_ended" },
+    { type: "call_lead", phone: "+15125550142", name: "Dana Ortiz", email: "dana@ortizroofing.com", lead_id: "L1", crm_contact_id: null },
+    { type: "outcome_saved", outcome: "VM", outcome_label: "Voicemail", next: true },
+  ]);
+  assert.equal(s.calls, 1);
+  assert.equal(s.call, null);
+  assert.equal(s.lastCall?.name, "Dana Ortiz");
+  assert.equal(s.log[0].name, "Dana Ortiz");
+});
+
 test("a repeated call_started for the same person is not a second call", () => {
   const s = run([
     { type: "call_started", phone: "+15125550142", name: "Dana Ortiz" },

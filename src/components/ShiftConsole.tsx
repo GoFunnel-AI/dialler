@@ -18,7 +18,8 @@ import { Loader2, Pause, Phone, PhoneCall, Play, Power, ListChecks, X, CircleUse
 import { DialerFrame, type DialerFrameHandle, type DialerMessage } from "./DialerFrame";
 import type { ShiftCampaign, ShiftLink } from "../lib/shiftApi";
 import { SHIFT_START, shiftEndReason, shiftReducer, type ShiftState, type ShiftStatus } from "../lib/shiftState";
-import { useActivePing, useElementSize, useLeaveGuard } from "../lib/shiftHooks";
+import { useActivePing, useElementSize, useShiftLock } from "../lib/shiftHooks";
+import { useNavigationLock } from "../lib/navigationLock";
 import type { ShiftSummary } from "./ShiftPicker";
 
 /** The dialer draws its full console in a frame at least this wide. */
@@ -32,8 +33,10 @@ const FRAME_BORDER = 1;
 const END_FALLBACK_MS = 8_000;
 /** A Pause / Resume the frame did not answer with a new status stops showing as pending. */
 const COMMAND_PENDING_MS = 6_000;
-
-const LEAVE_MESSAGE = "Leaving the Power Dialer ends your shift. Leave anyway?";
+/** The frame never gets shorter than this (a short window scrolls instead). */
+const FRAME_MIN_HEIGHT = 360;
+/** How long "End the shift first" shows after a refused navigation. */
+const BLOCKED_HINT_MS = 5_000;
 
 type Command = "pause" | "resume";
 
@@ -82,16 +85,16 @@ export function ShiftConsole({
   useEffect(() => {
     if (shift.ended) finish(shift.ended.reason);
   }, [shift.ended, finish]);
-  useEffect(() => {
-    if (!ending) return;
-    const timer = window.setTimeout(() => finish(null), END_FALLBACK_MS);
-    return () => window.clearTimeout(timer);
-  }, [ending, finish]);
-
   // A Pause / Resume the frame refused (calling hours, …) says nothing back.
   // A pause during a call waits for the save, so it stays pending until then.
   const status = shift.status;
   const inCall = status === "on_call" || status === "wrap_up";
+  // Never take the frame down under a live call: wait for it to end first.
+  useEffect(() => {
+    if (!ending || inCall) return;
+    const timer = window.setTimeout(() => finish(null), END_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [ending, inCall, finish]);
   useEffect(() => {
     if (!pending || (pending === "pause" && inCall)) return;
     const timer = window.setTimeout(() => setPending(null), COMMAND_PENDING_MS);
@@ -99,7 +102,23 @@ export function ShiftConsole({
   }, [pending, inCall]);
 
   useActivePing(() => frameRef.current?.post("active"), !ending);
-  useLeaveGuard(true, LEAVE_MESSAGE);
+  useShiftLock(true);
+
+  // Somewhere in the CRM refused to leave this page: say why for a moment.
+  const { blockedAt } = useNavigationLock();
+  const [firstBlockedAt] = useState(blockedAt);
+  const [blockedHint, setBlockedHint] = useState(false);
+  useEffect(() => {
+    if (blockedAt === firstBlockedAt) return;
+    setBlockedHint(true);
+    const timer = window.setTimeout(() => setBlockedHint(false), BLOCKED_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [blockedAt, firstBlockedAt]);
+
+  // Once the frame is up it stays up whatever the page's size does: its link
+  // works once, so a frame taken down cannot come back (and that ends the shift).
+  const frameShown = useRef(false);
+  if (size.width > 0 && size.height > 0) frameShown.current = true;
 
   const send = (command: Command) => {
     frameRef.current?.post(command);
@@ -151,6 +170,11 @@ export function ShiftConsole({
         )}
       </header>
 
+      {blockedHint && (
+        <Banner tone="amber">
+          You're on a shift. Leaving the Power Dialer ends it, so press End shift first.
+        </Banner>
+      )}
       {shift.signedOut && (
         <Banner tone="amber">
           Sign in to the dialer below with your own dialer password. Your shift starts once you're signed in.
@@ -172,13 +196,13 @@ export function ShiftConsole({
             {panel}
           </aside>
         ) : null}
-        <div key="frame" className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-white/10 bg-[#141416]">
-          {size.width > 0 && frameHeight > 0 && (
+        <div key="frame" className="thin-scroll min-w-0 flex-1 overflow-y-auto overflow-x-hidden rounded-2xl border border-white/10 bg-[#141416]">
+          {frameShown.current && (
             <DialerFrame
               ref={frameRef}
               embedUrl={link.embedUrl}
               onMessage={onMessage}
-              height={frameHeight}
+              height={Math.max(frameHeight, FRAME_MIN_HEIGHT)}
               title={`Dialer shift: ${campaign.name}`}
             />
           )}

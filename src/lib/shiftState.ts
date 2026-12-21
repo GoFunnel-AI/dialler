@@ -97,6 +97,20 @@ export function shiftReducer(state: ShiftState, message: FrameMessage, now: numb
     }
     case "call_lead": {
       const phone = text(message.phone) ?? state.call?.phone ?? "";
+      // Who the last call was, read after it ended: fill that in, it is not a new call.
+      if (!state.call && state.lastCall && state.lastCall.phone === phone) {
+        const last = state.lastCall;
+        return {
+          ...state,
+          lastCall: {
+            ...last,
+            name: text(message.name) ?? last.name,
+            email: text(message.email),
+            leadId: text(message.lead_id),
+            crmContactId: text(message.crm_contact_id),
+          },
+        };
+      }
       const known = state.call && state.call.phone === phone ? state.call : null;
       const call: ShiftCall = {
         phone,
