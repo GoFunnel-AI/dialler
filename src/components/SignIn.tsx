@@ -7,10 +7,15 @@ export function SignIn({ reason }: { reason?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  function onSubmit(event: FormEvent) {
+  async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    const result = signIn(email, password);
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await signIn(email, password);
+    setBusy(false);
     if (!result.ok) setError(result.reason ?? "Sign in failed.");
   }
 
@@ -77,9 +82,10 @@ export function SignIn({ reason }: { reason?: string }) {
           {error && <p className="text-[12px] text-rose-400">{error}</p>}
           <button
             type="submit"
-            className="mt-1 rounded-xl bg-[#0a84ff] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#409cff]"
+            disabled={busy}
+            className="mt-1 rounded-xl bg-[#0a84ff] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#409cff] disabled:opacity-60"
           >
-            Sign in
+            {busy ? "Signing in…" : "Sign in"}
           </button>
           <p className="text-center text-[11px] text-slate-500">
             <UserRound size={10} className="mr-1 inline align-[-2px]" />

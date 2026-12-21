@@ -18,7 +18,22 @@
 C src/types.ts
 C src/lib/storage.ts
 
-# --- C: anything that would reach a real person. None today; keep the net up.
+# --- C: the GoFunnel dialer (places real calls) and the server functions that hold its key.
+C api/
+C server/
+C src/components/DialerFrame.tsx
+C keyword:gofunnel
+C keyword:GOFUNNEL_API_KEY
+C keyword:embed_url
+C keyword:embedUrl
+
+# --- C: sign-in (Supabase Auth) and the database
+C supabase/
+C src/lib/supabase.ts
+C src/lib/serverApi.ts
+C keyword:supabase
+
+# --- C: anything that would reach a real person. Keep the net up.
 C keyword:twilio
 C keyword:twiml
 C keyword:calls.create
