@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
-import { firstName, partsET, shiftCivil, zonedETISO } from "../lib/format";
+import { useRef, useState, type FormEvent } from "react";
+import { partsET, shiftCivil, zonedETISO } from "../lib/format";
 import type { Activity, Lead, OppStatus } from "../types";
 import { EMAIL_TEMPLATES, OPP_STATUSES, SMS_TEMPLATES } from "../types";
 import { COOLDOWN_SECONDS, TEMPLATE_WHISPERFLOW, useCrm } from "../state/CrmContext";
 import { useTeam } from "../state/TeamContext";
 import { withNames } from "../lib/team";
+import { attemptFor, fillTemplate, type TextAttempt } from "../lib/textTemplate";
+import { MAX_TEXT_CHARS, sendText, TEXTING_OFF_MESSAGE, useTextingStatus } from "../lib/texts";
 import { Modal } from "./ui";
 
 export type ComposerMode = "call" | "sms" | "email" | "note" | "meeting" | "task" | "opportunity";
@@ -66,6 +68,12 @@ export function Composer({
   const [value, setValue] = useState(18000);
   const cooldown = cooldownRemaining(lead.id);
   const callBlocked = mode === "call" && cooldown > 0;
+  const texting = useTextingStatus();
+  const textingOn = texting.state === "on";
+  const [sending, setSending] = useState(false);
+  const lastText = useRef<TextAttempt | null>(null);
+  /** Texting off (or not known yet): the SMS composer only says so, there is nothing to type into. */
+  const smsClosed = mode === "sms" && !textingOn;
 
   function chooseOutcome(next: NonNullable<Activity["outcome"]>) {
     setOutcome(next);
@@ -106,35 +114,38 @@ export function Composer({
       return;
     }
     if (mode === "sms") {
+      // Sent through the dialer; it lands on the timeline once it went out. Never logged while texting is off.
+      if (!textingOn || sending) return;
+      if (!contact) return setError("This lead has no contact to text. Add one with a phone number first.");
+      if (!body.trim()) return setError("Write the text first.");
+      const text = attemptFor(lastText.current, body.trim(), () => crypto.randomUUID());
+      lastText.current = text;
+      setError("");
+      setSending(true);
+      sendText({ leadId: lead.id, contactId: contact.id, body: text.body, idempotencyKey: text.key }).then(
+        () => {
+          flash("Text sent");
+          onClose();
+        },
+        (err: unknown) => {
+          setSending(false);
+          setError(err instanceof Error ? err.message : "The text wasn't sent. Try again.");
+        },
+      );
+      return;
+    }
+    if (mode === "email") {
+      // No email service is connected: the words can be kept as a note, never logged as a sent email.
       if (!body.trim()) return setError("Write the message first.");
       addActivity({
         leadId: lead.id,
         contactId: contact?.id ?? "",
-        kind: "sms",
+        kind: "note",
         at,
-        user,
-        direction: "outbound",
-        body: body.trim(),
-        syncedFrom: "twilio",
+        user: me,
+        body: subject.trim() ? `${subject.trim()}\n\n${body.trim()}` : body.trim(),
       });
-      flash("SMS logged");
-      onClose();
-      return;
-    }
-    if (mode === "email") {
-      if (!subject.trim() || !body.trim()) return setError("Add a subject and a message.");
-      addActivity({
-        leadId: lead.id,
-        contactId: contact?.id ?? "",
-        kind: "email",
-        at,
-        user,
-        direction: "outbound",
-        subject: subject.trim(),
-        preview: body.trim().slice(0, 160),
-        body: body.trim(),
-      });
-      flash("Email logged");
+      flash("Saved as a note. No email was sent.");
       onClose();
       return;
     }
@@ -204,8 +215,8 @@ export function Composer({
 
   const titles: Record<ComposerMode, string> = {
     call: `Log a call with ${lead.name}`,
-    sms: `Log an SMS to ${lead.name}`,
-    email: `Log an email to ${lead.name}`,
+    sms: `Text ${lead.name}`,
+    email: `Email ${lead.name}`,
     note: "Add a note",
     meeting: "Log a meeting",
     task: "Add a task",
@@ -215,7 +226,24 @@ export function Composer({
   return (
     <Modal title={titles[mode]} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3 px-4 py-4">
-        {mode !== "opportunity" && mode !== "task" && (
+        {smsClosed && (
+          <Notice>
+            {texting.state === "checking"
+              ? "Checking whether texting is switched on…"
+              : texting.state === "unknown"
+                ? `Couldn't check whether texting is switched on: ${texting.message}`
+                : TEXTING_OFF_MESSAGE}
+          </Notice>
+        )}
+        {mode === "sms" && textingOn && (
+          <p className="text-[12px] text-slate-500">
+            Sends a real text from your dialer's number to {contact?.phone || "this lead"}, as {me}.
+          </p>
+        )}
+        {mode === "email" && (
+          <Notice>Email isn't connected, so nothing is sent from here. You can save what you write as a note on this lead.</Notice>
+        )}
+        {mode !== "opportunity" && mode !== "task" && mode !== "sms" && mode !== "email" && (
           <label className="block">
             <span className={labelCls}>Logged as</span>
             <select className={inputCls} value={user} onChange={(event) => setUser(event.target.value)}>
@@ -239,19 +267,21 @@ export function Composer({
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-800">
             <p className="font-semibold">Cooldown active</p>
             <p>
-              A dial to this lead was just logged. The next dial opens in {cooldown}s (of {COOLDOWN_SECONDS}s). Send the
-              Whisperflow text instead.
+              A dial to this lead was just logged. The next dial opens in {cooldown}s (of {COOLDOWN_SECONDS}s).
+              {textingOn && " Send the Whisperflow text instead."}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                sendWhisperflow(lead.id);
-                onClose();
-              }}
-              className="mt-2 rounded-full bg-[#0a84ff] px-3 py-1 text-[12px] font-semibold text-white"
-            >
-              Send Whisperflow text
-            </button>
+            {textingOn && (
+              <button
+                type="button"
+                onClick={() => {
+                  sendWhisperflow(lead.id);
+                  onClose();
+                }}
+                className="mt-2 rounded-full bg-[#0a84ff] px-3 py-1 text-[12px] font-semibold text-white"
+              >
+                Send Whisperflow text
+              </button>
+            )}
           </div>
         )}
         {mode === "call" && (
@@ -286,17 +316,17 @@ export function Composer({
             </div>
           </>
         )}
-        {(mode === "email" || mode === "sms") && (
+        {(mode === "email" || (mode === "sms" && !smsClosed)) && (
           <TemplatesRow
             mode={mode}
             lead={lead}
             me={me}
             onPick={(t) => {
               if (mode === "email") {
-                setSubject(interpolate(t.subject ?? "", lead, me));
-                setBody(interpolate(t.body, lead, me));
+                setSubject(fillTemplate(t.subject ?? "", lead, me));
+                setBody(fillTemplate(t.body, lead, me));
               } else {
-                setBody(interpolate(t.body, lead, me));
+                setBody(fillTemplate(t.body, lead, me));
               }
             }}
           />
@@ -345,35 +375,51 @@ export function Composer({
             </label>
           </>
         )}
-        {mode !== "task" && (
+        {mode !== "task" && !smsClosed && (
           <label className="block">
             <span className={labelCls}>{mode === "call" || mode === "opportunity" ? "Note" : mode === "email" ? "Message" : "Text"}</span>
-            <textarea className={`${inputCls} min-h-28`} value={body} onChange={(event) => setBody(event.target.value)} />
+            <textarea
+              className={`${inputCls} min-h-28`}
+              value={body}
+              maxLength={mode === "sms" ? MAX_TEXT_CHARS : undefined}
+              onChange={(event) => setBody(event.target.value)}
+            />
           </label>
         )}
         {error && <p className="text-[12px] text-rose-600">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-100">
-            Cancel
+            {smsClosed ? "Close" : "Cancel"}
           </button>
-          <button
-            type="submit"
-            disabled={callBlocked}
-            className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#409cff] disabled:opacity-40"
-          >
-            {mode === "task" || mode === "opportunity" || mode === "note" ? "Save" : "Log"}
-          </button>
+          {!smsClosed && (
+            <button
+              type="submit"
+              disabled={callBlocked || sending}
+              className="rounded-lg bg-[#0a84ff] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#409cff] disabled:opacity-40"
+            >
+              {mode === "sms"
+                ? sending
+                  ? "Sending…"
+                  : "Send text"
+                : mode === "email"
+                  ? "Save as note"
+                  : mode === "task" || mode === "opportunity" || mode === "note"
+                    ? "Save"
+                    : "Log"}
+            </button>
+          )}
         </div>
       </form>
     </Modal>
   );
 }
 
-function interpolate(text: string, lead: Lead, me: string): string {
-  return text
-    .replaceAll("{FirstName}", firstName(lead.name))
-    .replaceAll("{Resource}", lead.optInResource || "the resource")
-    .replaceAll("{User}", firstName(me));
+function Notice({ children }: { children: string }) {
+  return (
+    <p role="status" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-100">
+      {children}
+    </p>
+  );
 }
 
 function TemplatesRow({
@@ -402,7 +448,7 @@ function TemplatesRow({
               setPreviewing(t.label);
             }}
             className="rounded-full border border-white/15 bg-white/[0.04] px-3 py-1 text-[12px] text-slate-200 hover:border-white/25 hover:text-white"
-            title={interpolate(t.body, lead, me)}
+            title={fillTemplate(t.body, lead, me)}
           >
             {t.label}
             {previewing === t.label && <span className="ml-1 text-emerald-300">✓</span>}

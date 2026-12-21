@@ -18,6 +18,7 @@ import type {
 import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
 import { supabase } from "../lib/supabase";
 import { serverApi } from "../lib/serverApi";
+import { sendText } from "../lib/texts";
 import {
   findPostCallDisposition,
   findPreCallDisposition,
@@ -551,24 +552,21 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // A real text through the dialer (refused while texting is off). The server
+  // logs it; it reaches the timeline live once it went out.
   const sendWhisperflow = useCallback<CrmApi["sendWhisperflow"]>(
     (leadId) => {
       const current = stateRef.current;
       const me = current.session.signedInAs ?? "";
       const contact = current.contacts.find((item) => item.leadId === leadId);
-      addActivity({
-        leadId,
-        contactId: contact?.id ?? "",
-        kind: "sms",
-        at: new Date().toISOString(),
-        user: me,
-        direction: "outbound",
-        body: TEMPLATE_WHISPERFLOW(me.split(" ")[0] ?? me),
-        syncedFrom: "twilio",
-      });
-      flash("Whisperflow text sent");
+      if (!contact) return flash("This lead has no contact to text.");
+      const body = TEMPLATE_WHISPERFLOW(me.split(" ")[0] ?? me);
+      sendText({ leadId, contactId: contact.id, body, idempotencyKey: crypto.randomUUID() }).then(
+        () => flash("Whisperflow text sent"),
+        (err: unknown) => flash(err instanceof Error ? err.message : "The Whisperflow text wasn't sent."),
+      );
     },
-    [addActivity, flash],
+    [flash],
   );
 
   const cooldownRemaining = useCallback<CrmApi["cooldownRemaining"]>(
