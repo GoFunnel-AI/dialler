@@ -120,7 +120,7 @@ export function BookPanel({
   const isCivilToday = (c: { y: number; m: number; d: number }) =>
     c.y === todayCivil.y && c.m === todayCivil.m && c.d === todayCivil.d;
 
-  const allEvents = useMemo(() => buildCalendarEvents(state, now), [state, now]);
+  const allEvents = useMemo(() => buildCalendarEvents(state), [state]);
 
   const visibleEvents = useMemo(() => {
     // Team View shows every closer's bookings + blocks + team meetings.
@@ -472,8 +472,6 @@ export function BookPanel({
                 <LegendDot colour={EVENT_KINDS["booking-triaged"].fill} label="Triage" />
                 <LegendDot colour={EVENT_KINDS["booking-outbound"].fill} label="Outbound" />
                 <LegendDot colour={EVENT_KINDS["booking-direct"].fill} label="Direct" />
-                <LegendDot colour={EVENT_KINDS["huddle"].fill} label="Team Meeting" />
-                <LegendDot colour={EVENT_KINDS["block"].fill} label="Blocked" hatch />
                 <LegendEdge colour={EDGE_COLORS["edge-confirmed"]} label="Confirmed" />
                 <LegendEdge colour={EDGE_COLORS["edge-unconfirmed"]} label="Unconfirmed" />
               </div>
