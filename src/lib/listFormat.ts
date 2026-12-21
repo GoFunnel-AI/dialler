@@ -181,11 +181,12 @@ export { findAnyDisposition };
 export function latestInboundChannel(
   leadId: string,
   state: CrmState,
-): "sms" | "email" | null {
+): "sms" | "email" | "call" | "missed" | null {
   const inbound = state.activities
-    .filter((a) => a.leadId === leadId && a.direction === "inbound" && (a.kind === "sms" || a.kind === "email"))
+    .filter((a) => a.leadId === leadId && a.direction === "inbound" && (a.kind === "sms" || a.kind === "email" || a.kind === "call"))
     .sort((a, b) => +new Date(b.at) - +new Date(a.at))[0];
   if (inbound?.kind === "sms") return "sms";
   if (inbound?.kind === "email") return "email";
+  if (inbound?.kind === "call") return inbound.outcome === "answered" ? "call" : "missed";
   return null;
 }

@@ -1,6 +1,7 @@
 import { civilInET } from "./format";
 import { tzForPhone, withinBusinessHours } from "./leadTz";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
+import { isMissedInbound } from "./callLabels";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
 export type ViewGroup =
@@ -484,8 +485,26 @@ export function revivalSignal(leadId: string, state: CrmState, now = new Date())
   return best;
 }
 
+/** How long a text, email or call from a lead keeps them in the Inbox. */
+const REACHED_OUT_MS = 48 * 3600_000;
+
+/** Leads who texted, emailed or called us (picked up or not) in the last 48 hours. */
+export function reachedOutLeadIds(activities: Activity[], now = new Date()): Set<string> {
+  const since = now.getTime() - REACHED_OUT_MS;
+  const ids = new Set<string>();
+  for (const a of activities) {
+    if (a.direction !== "inbound" || (a.kind !== "sms" && a.kind !== "email" && a.kind !== "call")) continue;
+    const t = new Date(a.at).getTime();
+    if (t >= since && t <= now.getTime()) ids.add(a.leadId);
+  }
+  return ids;
+}
+
 export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
   const latest = latestByLead(state.activities, now);
+  // Whoever texted, emailed or called in the last 48 hours is in the Inbox,
+  // whatever their status, and never pushed out by the 31-row cap.
+  const reachedOut = reachedOutLeadIds(state.activities, now);
   // Unconfirmed-set leads live at the top of the inbox as "Needs Confirming"
   // items so the setter can clear them quickly.
   const unconfirmedLeadIds = new Set<string>();
@@ -497,14 +516,14 @@ export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
     if (isUnconfirmed) unconfirmedLeadIds.add(opp.leadId);
   }
   const normal = state.leads
-    .filter((lead) => lead.status === "Potential" || lead.status === "Qualified")
+    .filter((lead) => lead.status === "Potential" || lead.status === "Qualified" || reachedOut.has(lead.id))
     .filter((lead) => !unconfirmedLeadIds.has(lead.id))
     .map((lead) => ({
       lead,
       t: latest.get(lead.id) ? new Date(latest.get(lead.id)!.at).getTime() : 0,
     }))
     .sort((a, b) => b.t - a.t || a.lead.name.localeCompare(b.lead.name))
-    .slice(0, 31)
+    .filter((row, i) => i < 31 || reachedOut.has(row.lead.id))
     .map((row) => row.lead);
   const unconfirmed = [...unconfirmedLeadIds]
     .map((id) => state.leads.find((l) => l.id === id))
@@ -524,8 +543,7 @@ export function unreadCount(state: CrmState, now = new Date()): number {
   const ids = new Set<string>();
   for (const activity of state.activities) {
     if (
-      (activity.kind === "sms" || activity.kind === "email") &&
-      activity.direction === "inbound" &&
+      (((activity.kind === "sms" || activity.kind === "email") && activity.direction === "inbound") || isMissedInbound(activity)) &&
       new Date(activity.at).getTime() >= since
     ) {
       ids.add(activity.leadId);
