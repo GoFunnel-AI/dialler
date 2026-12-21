@@ -25,7 +25,10 @@ function networkError(err: unknown, what: string): HttpError {
 
 function config() {
   const key = env("GOFUNNEL_API_KEY");
-  if (!key) throw new HttpError(503, "dialer_not_configured", "The dialer is not connected yet (no GoFunnel API key on the server).");
+  if (!key) {
+    console.error("[gofunnel] GOFUNNEL_API_KEY is not set on this server");
+    throw new HttpError(503, "dialer_not_configured", "The dialer isn't connected yet. Ask an admin.");
+  }
   return { key, base: (env("GOFUNNEL_BASE_URL") ?? "https://app.gofunnel.ai").replace(/\/$/, "") };
 }
 
@@ -76,8 +79,8 @@ export async function gofunnelRest<T = unknown>(
     throw new HttpError(502, "dialer_error", "The dialer had a problem. Try again in a moment.");
   }
   if (res.status === 401) {
-    console.error("[gofunnel] key refused", path, parsed.error?.code);
-    throw new HttpError(502, "dialer_key_refused", "The dialer refused this server's key. Check GOFUNNEL_API_KEY.");
+    console.error("[gofunnel] key refused (check GOFUNNEL_API_KEY)", path, parsed.error?.code);
+    throw new HttpError(502, "dialer_key_refused", "The dialer isn't accepting this CRM's connection. Ask an admin.");
   }
   if (res.status >= 300 && !parsed.error) {
     // Every GoFunnel error carries { error: { code, message } }; give one to a body that didn't.

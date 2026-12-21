@@ -128,7 +128,7 @@ export function ShiftPicker({
           {load.kind === "ready" && campaigns.length === 0 && (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-6 text-center text-[13px] text-slate-300">
               <div className="font-semibold text-white">No campaigns in the dialer yet</div>
-              <div className="mt-1 text-slate-400">A dialer admin creates one in GoFunnel; then press Refresh.</div>
+              <div className="mt-1 text-slate-400">A dialer admin creates one in the dialer; then press Refresh.</div>
             </div>
           )}
 
@@ -221,8 +221,8 @@ function LoadProblem({ error }: { error: ServerApiError }) {
   if (error.code === "dialer_not_configured") {
     return (
       <Problem tone="amber" icon={<PlugZap size={15} />} title="Dialer not connected yet">
-        The CRM has no GoFunnel API key on its server yet, so it can't list campaigns or start a shift. An admin adds
-        the key; then press Refresh.
+        The CRM isn't connected to the dialer yet, so it can't list campaigns or start a shift. An admin connects it;
+        then press Refresh.
       </Problem>
     );
   }
