@@ -17,9 +17,12 @@
  *
  * The answer also carries `me`: the caller's own dials in the range (the top
  * bar's "Dials"), matched here by their dialer seat (`myDials`). Finding the
- * seat needs the dialer's agent directory (REST, not a report), kept 60 s on
- * this instance too. Without a seat, or when the directory can't be read,
- * `me` has no number and says why; the report itself still comes back.
+ * seat needs the dialer's agent directory (REST, not a report). It is asked
+ * alongside the report and given up on after 10 s, and its answer, a failed
+ * one too, is kept 60 s on this instance, so a slow or broken directory never
+ * holds up the report or gets asked on every poll. Without a seat, or when the
+ * directory can't be read, `me` has no number and says why; the report itself
+ * still comes back.
  */
 
 import { requireUser } from "../../server/auth.js";
@@ -39,6 +42,7 @@ import {
 
 const FRESH_MS = 60_000;
 const GIVE_UP_MS = 50_000;
+const DIRECTORY_GIVE_UP_MS = 10_000;
 
 const cache = new Map<DialerRange, { at: number; report: DialerReport }>();
 const pending = new Map<DialerRange, Promise<DialerReport>>();
@@ -51,13 +55,13 @@ function inLine<T>(job: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** `work`, or a 504 once it has taken longer than GIVE_UP_MS. */
-function giveUpAfter<T>(work: Promise<T>): Promise<T> {
+/** `work`, or a 504 once it has taken longer than `ms`. */
+function giveUpAfter<T>(work: Promise<T>, ms = GIVE_UP_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(
       () => reject(new HttpError(504, "dialer_timeout", "The dialer took too long to answer. Try again in a moment.")),
-      GIVE_UP_MS,
+      ms,
     );
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
@@ -99,21 +103,27 @@ async function readDirectory(): Promise<DialerDirectoryAgent[]> {
   return agents;
 }
 
-/** The directory, kept FRESH_MS on this instance; a failed read is not kept. */
+/**
+ * The directory, given up on after DIRECTORY_GIVE_UP_MS. Its answer is kept
+ * FRESH_MS on this instance, a failed one too, so a broken directory is asked
+ * at most once a minute however many people are polling.
+ */
 function directoryNow(): Promise<DialerDirectoryAgent[]> {
   if (directory && Date.now() - directory.at < FRESH_MS) return directory.agents;
-  const entry = { at: Date.now(), agents: readDirectory() };
-  entry.agents.catch(() => {
-    if (directory === entry) directory = null;
-  });
-  directory = entry;
-  return entry.agents;
+  const agents = giveUpAfter(readDirectory(), DIRECTORY_GIVE_UP_MS);
+  agents.catch(() => undefined); // `meOf` reads the failure; this keeps an unread one quiet.
+  directory = { at: Date.now(), agents };
+  return agents;
 }
 
-async function meOf(dialerAgent: string | null, report: DialerReport): Promise<MyDials> {
-  if (!dialerAgent) return myDials(report.agents, [], null);
+async function meOf(
+  dialerAgent: string | null,
+  report: DialerReport,
+  seats: Promise<DialerDirectoryAgent[]> | null,
+): Promise<MyDials> {
+  if (!dialerAgent || !seats) return myDials(report.agents, [], null);
   try {
-    return myDials(report.agents, await directoryNow(), dialerAgent);
+    return myDials(report.agents, await seats, dialerAgent);
   } catch (err) {
     const why = err instanceof HttpError ? err.message : "Could not look up your dialer seat. Try again in a minute.";
     return { dials: NOT_OBSERVED, why };
@@ -149,7 +159,9 @@ function reportNow(range: DialerRange): Promise<DialerReport> {
 export const GET = handle(async (request) => {
   const user = await requireUser(request);
   const range = rangeOf(request);
+  // Asked alongside the report, so a cold report and the directory don't add up.
+  const seats = user.dialerAgent ? directoryNow() : null;
   const report = await reportNow(range);
-  const answer: DialerReportWithMe = { ...report, me: await meOf(user.dialerAgent, report) };
+  const answer: DialerReportWithMe = { ...report, me: await meOf(user.dialerAgent, report, seats) };
   return json(answer);
 });
