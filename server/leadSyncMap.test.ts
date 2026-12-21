@@ -8,6 +8,7 @@ import {
   newLeadCard,
   newRecords,
   planSync,
+  POSSIBLE_DUPLICATE,
   readLeadPage,
   snapshotOf,
   sourceFields,
@@ -65,7 +66,7 @@ test("reads the dialer's lead page and skips rows it can't use", () => {
       campaigns: ["Speed To Lead"],
     },
   ]);
-  assert.deepEqual(readLeadPage(null), { leads: [], morePages: false });
+  assert.deepEqual(readLeadPage(null), { leads: [], morePages: false, skipped: 0 });
 });
 
 test("phones are written the CRM's way", () => {
@@ -158,7 +159,7 @@ test("later runs: only what the dialer changed, never empty values", () => {
 });
 
 test("first run: leads added, no cards", () => {
-  const plan = planSync({ leads: [dialerLead()], seen: new Map(), phoneOwners: new Map(), cards: false, now: NOW });
+  const plan = planSync({ leads: [dialerLead()], seen: new Map(), phoneOwners: new Map(), phonesInCrm: new Set(), cards: false, now: NOW });
   assert.equal(plan.leads.length, 1);
   assert.equal(plan.contacts.length, 1);
   assert.equal(plan.cards.length, 0);
@@ -170,6 +171,7 @@ test("first seen and recent: a card; first seen but old: no card", () => {
     leads: [dialerLead({ id: "new" }), dialerLead({ id: "old", phone: "+12125550102", createdAt: minutesAgo(30) })],
     seen: new Map(),
     phoneOwners: new Map(),
+    phonesInCrm: new Set(),
     cards: true,
     now: NOW,
   });
@@ -183,14 +185,14 @@ test("first seen and recent: a card; first seen but old: no card", () => {
 test("a second run with nothing new in the dialer plans nothing", () => {
   const d = dialerLead();
   const seen = new Map<string, SeenLead>([[d.id, { leadId: "gf-lead-d-1", synced: snapshotOf(d) }]]);
-  const plan = planSync({ leads: [d], seen, phoneOwners: new Map([["2125550101", "gf-lead-d-1"]]), cards: true, now: NOW });
+  const plan = planSync({ leads: [d], seen, phoneOwners: new Map([["2125550101", "gf-lead-d-1"]]), phonesInCrm: new Set(), cards: true, now: NOW });
   assert.deepEqual(plan, { leads: [], contacts: [], cards: [], leadChanges: [], contactChanges: [], seen: [], duplicates: [] });
 });
 
 test("a seen lead never comes back as new (an admin deleted it) and gets no second card", () => {
   const d = dialerLead({ name: "Dana O." });
   const seen = new Map<string, SeenLead>([[d.id, { leadId: "gf-lead-d-1", synced: snapshotOf(dialerLead()) }]]);
-  const plan = planSync({ leads: [d], seen, phoneOwners: new Map(), cards: true, now: NOW });
+  const plan = planSync({ leads: [d], seen, phoneOwners: new Map(), phonesInCrm: new Set(), cards: true, now: NOW });
   assert.equal(plan.leads.length, 0);
   assert.equal(plan.cards.length, 0);
   assert.deepEqual(plan.leadChanges, [{ id: "gf-lead-d-1", changes: { name: "Dana O." } }]);
@@ -200,7 +202,7 @@ test("a seen lead never comes back as new (an admin deleted it) and gets no seco
 test("same phone on two dialer leads: one CRM lead, the older one", () => {
   const older = dialerLead({ id: "first", createdAt: minutesAgo(3) });
   const newer = dialerLead({ id: "second", name: "Dana Ortiz", createdAt: minutesAgo(1) });
-  const plan = planSync({ leads: [newer, older], seen: new Map(), phoneOwners: new Map(), cards: true, now: NOW });
+  const plan = planSync({ leads: [newer, older], seen: new Map(), phoneOwners: new Map(), phonesInCrm: new Set(), cards: true, now: NOW });
   assert.deepEqual(
     plan.leads.map((l) => l.id),
     ["gf-lead-first"],
@@ -209,17 +211,75 @@ test("same phone on two dialer leads: one CRM lead, the older one", () => {
   assert.equal(plan.cards.length, 1);
 });
 
-test("phone already on a CRM lead: linked to it, nothing added, and its details don't overwrite that lead", () => {
+test("phone of a lead the sync made earlier: linked to it, nothing added, and its details don't overwrite that lead", () => {
   const d = dialerLead({ id: "again" });
-  const owners = new Map([["2125550101", "lead-made-in-crm"]]);
-  const plan = planSync({ leads: [d], seen: new Map(), phoneOwners: owners, cards: true, now: NOW });
+  const owners = new Map([["2125550101", "gf-lead-first"]]);
+  const plan = planSync({ leads: [d], seen: new Map(), phoneOwners: owners, phonesInCrm: new Set(["2125550101"]), cards: true, now: NOW });
   assert.equal(plan.leads.length, 0);
   assert.equal(plan.cards.length, 0);
-  assert.deepEqual(plan.duplicates, [{ dialerLeadId: "again", leadId: "lead-made-in-crm" }]);
+  assert.deepEqual(plan.duplicates, [{ dialerLeadId: "again", leadId: "gf-lead-first" }]);
 
-  const seen = new Map<string, SeenLead>([["again", { leadId: "lead-made-in-crm", synced: snapshotOf(d) }]]);
-  const later = planSync({ leads: [{ ...d, name: "Someone Else" }], seen, phoneOwners: owners, cards: true, now: NOW });
+  const seen = new Map<string, SeenLead>([["again", { leadId: "gf-lead-first", synced: snapshotOf(d) }]]);
+  const later = planSync({
+    leads: [{ ...d, name: "Someone Else" }],
+    seen,
+    phoneOwners: owners,
+    phonesInCrm: new Set(),
+    cards: true,
+    now: NOW,
+  });
   assert.equal(later.leadChanges.length, 0);
   assert.equal(later.contactChanges.length, 0);
   assert.equal(later.seen.length, 1);
+});
+
+test("phone only on a contact someone saved in the CRM: the lead still comes in, with a card, flagged as a possible duplicate", () => {
+  const plan = planSync({
+    leads: [dialerLead({ id: "planted" })],
+    seen: new Map(),
+    phoneOwners: new Map(),
+    phonesInCrm: new Set(["2125550101"]),
+    cards: true,
+    now: NOW,
+  });
+  assert.deepEqual(
+    plan.leads.map((l) => [l.id, l.description]),
+    [["gf-lead-planted", POSSIBLE_DUPLICATE]],
+  );
+  assert.equal(plan.duplicates.length, 0);
+  assert.equal(plan.cards.length, 1);
+});
+
+test("a bad dialer row can't stop the sync: unusable ids skipped, long or broken text cut to what the database takes", () => {
+  const long = "x".repeat(5000);
+  const page = readLeadPage({
+    morePages: false,
+    leads: [
+      { id: "a".repeat(91), name: "Too long an id", createdAt: "2026-12-22T14:59:00.000Z", dialer: [] },
+      { id: "bad id; drop table", name: "Odd id", createdAt: "2026-12-22T14:59:00.000Z", dialer: [] },
+      { id: 42, createdAt: "2026-12-22T14:59:00.000Z" },
+      {
+        id: "d-ok",
+        name: `Dana\u0000 Ortiz \ud83d ${long}`,
+        phone: `+1 212 555 0101 ${long}`,
+        email: long,
+        createdAt: "2026-12-22T14:59:00.000Z",
+        dialer: Array.from({ length: 50 }, (_, i) => ({ list: `List ${i} ${long}`, campaign: `Campaign ${i}` })),
+      },
+    ],
+  });
+  assert.equal(page.skipped, 3);
+  assert.equal(page.leads.length, 1);
+  const d = page.leads[0];
+  assert.equal(d.id, "d-ok");
+  assert.ok(d.name!.startsWith("Dana  Ortiz \ufffd x"));
+  assert.ok(Array.from(d.name!).length <= 120);
+  assert.ok(d.phone!.length <= 40);
+  assert.ok(d.email!.length <= 120);
+  assert.equal(d.lists.length, 10);
+  assert.equal(d.campaigns.length, 10);
+  // Everything the sync stores about a lead stays well under crm_dialer_leads' 20,000-byte limit.
+  assert.ok(Buffer.byteLength(JSON.stringify(snapshotOf(d))) < 10_000);
+  // And a long-but-valid id still fits the CRM's own ids.
+  assert.equal(readLeadPage({ leads: [{ id: "a".repeat(90), createdAt: "2026-12-22T14:59:00.000Z" }] }).leads.length, 1);
 });
