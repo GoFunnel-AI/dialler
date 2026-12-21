@@ -56,8 +56,8 @@ export function leadSource(
 ): LeadSource {
   const detail = (lead.sourceDetail ?? "").toLowerCase();
 
-  // Explicit overrides from the sourceDetail field, when the setter / seed
-  // tagged a precise channel we should honour verbatim.
+  // Explicit overrides from the sourceDetail field, when the setter or the
+  // lead's source tagged a precise channel we should honour verbatim.
   if (detail.includes("google ads")) return "Google Ads";
   if (detail === "cold outbound" || detail.includes("linkedin") || detail.includes("x organic")) {
     return "Cold Outbound";
@@ -74,7 +74,7 @@ export function leadSource(
     case "youtube":
       return lead.channel === "paid" ? "YouTube Ads" : "YouTube Organic";
     case "organic":
-      // Pure organic-search leads end up here in the seed; map to YouTube
+      // Pure organic-search leads end up here; map to YouTube
       // Organic for the Title-Case family unless the detail steered us to
       // Google Ads above.
       return "YouTube Organic";
@@ -111,7 +111,7 @@ export function leadDetail(
   >,
 ): string {
   // Explicit overrides from the sourceDetail field when it already names a
-  // canonical detail label (lets the seed force an exact pair).
+  // canonical detail label (lets the lead's source force an exact pair).
   const detail = lead.sourceDetail ?? "";
   const normalized = detail.trim();
   const canonical: LeadDetail[] = [

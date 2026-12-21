@@ -1,15 +1,6 @@
+/** Pinned avatar colours; everyone else gets one from their name. */
 const TEAM: Record<string, string> = {
   "Raff Talbot": "#ea580c",
-  "Orlando Ncube": "#0f766e",
-  "David Pedzai": "#64748b",
-  "James Boon": "#1d4ed8",
-  "Natalie Borovska": "#7c3aed",
-  "Junior Samuels": "#b45309",
-  Hamza: "#0e7490",
-  "Harry Mundi": "#be123c",
-  "Peter Bennett": "#4d7c0f",
-  "Daniel Graham": "#4338ca",
-  "Kur Arob": "#0369a1",
 };
 
 const PALETTE = ["#0369a1", "#0f766e", "#7c3aed", "#b45309", "#be123c", "#1d4ed8", "#4d7c0f", "#0e7490"];

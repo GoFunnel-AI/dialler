@@ -20,7 +20,7 @@ import { tzForPhone } from "./leadTz";
 
 /**
  * Hard-US-Eastern time formatter, e.g. `"2:41 PM EST"`. Raff asked for a
- * literal "EST" label (not DST-aware "EDT") so the demo copy reads
+ * literal "EST" label (not DST-aware "EDT") so the copy reads
  * consistently in December. We render the time in `America/New_York` so
  * clock values are correct, then append the static "EST" label.
  */
@@ -66,8 +66,8 @@ export function formatClosedDate(iso: string | undefined | null): string {
 
 /**
  * Timezone label with UTC offset, e.g. `"EST (UTC-5)"`, `"PST (UTC-8)"`,
- * `"CST (UTC-6)"`, `"MST (UTC-7)"`, `"GMT (UTC+0)"`. Static labels since
- * all seeded leads use standard-time offsets for the December walkthrough.
+ * `"CST (UTC-6)"`, `"MST (UTC-7)"`, `"GMT (UTC+0)"`. Static, standard-time
+ * labels (no daylight-saving switch).
  */
 export function tzOffsetLabel(phone: string | undefined | null): string {
   const tz = tzForPhone(phone);
