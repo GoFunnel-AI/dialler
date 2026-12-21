@@ -76,6 +76,18 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.i
 const objs = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : []);
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
+/** A timezone the browser can format with (an unknown one would throw while drawing the page). */
+function knownZone(v: unknown): string | null {
+  const zone = str(v);
+  if (!zone) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
 /** A number the dialer recorded, or "not_observed" (also for anything missing or not a number). */
 export function figure(v: unknown): Figure {
   return typeof v === "number" && Number.isFinite(v) ? v : NOT_OBSERVED;
@@ -101,9 +113,10 @@ function agentRow(row: Obj): DialerAgentRow {
 }
 
 /**
- * An agent the dialer lists under `idle`: every activity figure was exactly 0
- * (no dials, no handled calls, no signed-in time), so these are recorded
- * zeros. With no hours there is no per-hour rate.
+ * An agent the dialer lists under `idle`: its dials, handled calls, talk and
+ * signed-in time were exactly 0, so those are recorded zeros. The dialer says
+ * nothing about their people counts, so those are not observed (as for any
+ * row that leaves them out). With no hours there is no per-hour rate.
  */
 function idleRow(name: string): DialerAgentRow {
   return {
@@ -111,8 +124,8 @@ function idleRow(name: string): DialerAgentRow {
     name,
     idle: true,
     agentDials: 0,
-    uniqueDials: 0,
-    uniqueConnects: 0,
+    uniqueDials: NOT_OBSERVED,
+    uniqueConnects: NOT_OBSERVED,
     conversations: 0,
     talkSecs: 0,
     loggedInSecs: 0,
@@ -147,7 +160,7 @@ export function trimReport(range: DialerRange, overview: unknown, agents: unknow
 
   const provenance = isObj(o.provenance) ? o.provenance : isObj(a.provenance) ? a.provenance : {};
   const w = isObj(provenance.window) ? provenance.window : {};
-  const timezone = str(w.timezone);
+  const timezone = knownZone(w.timezone);
   const startDay = str(w.startDay);
   const endDay = str(w.endDay);
 

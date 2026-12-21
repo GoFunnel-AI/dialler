@@ -7,7 +7,10 @@
  *
  * Each range's answer is kept for 60 s on this server instance, and reports
  * on this instance run in line, never two at once, so page loads and range
- * switches don't each start a report on the dialer.
+ * switches don't each start a report on the dialer. A report that takes
+ * longer than 50 s is given up on (504), so one hung call can't hold up the
+ * line. The line is per instance: two instances asking at once can still get
+ * the dialer's own "busy" refusal, which the page shows with a Try again.
  *
  * Ranges are the dialer's own, in the workspace's timezone: its weeks start
  * on Monday.
@@ -24,6 +27,7 @@ import {
 } from "../../src/lib/dialerReportShape.js";
 
 const FRESH_MS = 60_000;
+const GIVE_UP_MS = 50_000;
 
 const cache = new Map<DialerRange, { at: number; report: DialerReport }>();
 const pending = new Map<DialerRange, Promise<DialerReport>>();
@@ -34,6 +38,18 @@ function inLine<T>(job: () => Promise<T>): Promise<T> {
   const run = line.then(job, job);
   line = run.catch(() => undefined);
   return run;
+}
+
+/** `work`, or a 504 once it has taken longer than GIVE_UP_MS. */
+function giveUpAfter<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new HttpError(504, "dialer_timeout", "The dialer took too long to answer. Try again in a moment.")),
+      GIVE_UP_MS,
+    );
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 async function readReport(range: DialerRange): Promise<DialerReport> {
@@ -59,7 +75,7 @@ export const GET = handle(async (request) => {
 
   let job = pending.get(range);
   if (!job) {
-    job = inLine(() => readReport(range))
+    job = inLine(() => giveUpAfter(readReport(range)))
       .then((report) => {
         cache.set(range, { at: Date.now(), report });
         return report;
