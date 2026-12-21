@@ -35,7 +35,7 @@ export interface PreCallDisposition {
   shortcut?: string;
   /** Flips the lead into the 24-hr nurture lock for the current setter. */
   isNurture?: boolean;
-  /** Counts as a Set / booking in the dialer counters + logs a Summit Set. */
+  /** Counts as a set in the Power Dialer shift's own counter (the CRM counts a set once it is booked). */
   isSet?: boolean;
   /** Also toggles `lead.dnc` to true. */
   isDnc?: boolean;

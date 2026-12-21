@@ -71,22 +71,9 @@ export function zonedETISO(y: number, m: number, d: number, hour: number, minute
   return new Date(utc).toISOString();
 }
 
-export function atOffset(now: Date, offsetDays: number, hour: number, minute: number): string {
-  const c = civilInET(now, offsetDays);
-  return zonedETISO(c.y, c.m, c.d, hour, minute);
-}
-
 export function anchorToday(now = new Date()): string {
   const p = partsET(now);
   return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
-}
-
-export function diffCivil(from: string, to: string): number {
-  const [fy, fm, fd] = from.split("-").map(Number);
-  const [ty, tm, td] = to.split("-").map(Number);
-  const a = Date.UTC(fy, fm - 1, fd);
-  const b = Date.UTC(ty, tm - 1, td);
-  return Math.round((b - a) / 86400000);
 }
 
 export function shiftISO(iso: string, days: number): string {
@@ -189,9 +176,3 @@ export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
 
-export function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}

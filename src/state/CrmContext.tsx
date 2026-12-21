@@ -88,7 +88,6 @@ interface CrmApi {
   cooldownRemaining: (leadId: string) => number;
   needsReauth: boolean;
   clearReauth: () => void;
-  logSummitSet: (setter: string, leadName?: string) => void;
   /** One-click Nurture/Callback tag. Auto-fills setter=me, time=now, 24-hr lock. */
   markNurture: (leadId: string) => void;
   /** Explicit Picked Up from the dialer or lead bar. Counts as a pickup in Reports. */
@@ -543,26 +542,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [mark],
   );
 
-  const logSummitSet = useCallback<CrmApi["logSummitSet"]>((setter, leadName) => {
-    setState((prev) => {
-      const summit = prev.summit;
-      const nowIso = new Date().toISOString();
-      const lastIso = summit.lastAt[setter];
-      const withinHour = lastIso ? Date.now() - new Date(lastIso).getTime() < 60 * 60_000 : false;
-      const nextStreak = withinHour ? (summit.streak[setter] ?? 1) + 1 : 1;
-      return {
-        ...prev,
-        summit: {
-          ...summit,
-          counts: { ...summit.counts, [setter]: (summit.counts[setter] ?? 0) + 1 },
-          lastAt: { ...summit.lastAt, [setter]: nowIso },
-          streak: { ...summit.streak, [setter]: nextStreak },
-          log: [{ id: nid("summit"), setter, at: nowIso, leadName }, ...summit.log].slice(0, 30),
-        },
-      };
-    });
-  }, []);
-
   // A real text through the dialer (refused while texting is off). The server
   // logs it; it reaches the timeline live once it went out.
   const sendWhisperflow = useCallback<CrmApi["sendWhisperflow"]>(
@@ -791,11 +770,10 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         user: me,
         body: `Pre-call disposition: ${disp.label}`,
       });
-      if (disp.isSet) logSummitSet(me, lead.name);
       // Don't double-flash when markNurture already toasted.
       if (!disp.isNurture) flash(`Marked as ${disp.label}`);
     },
-    [addActivity, flash, logSummitSet, markNurture, updateLead],
+    [addActivity, flash, markNurture, updateLead],
   );
 
   const applyPostCallDisposition = useCallback<CrmApi["applyPostCallDisposition"]>(
@@ -945,7 +923,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       cooldownRemaining,
       needsReauth,
       clearReauth,
-      logSummitSet,
       markNurture,
       markPickup,
       confirmSet,
@@ -985,7 +962,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       cooldownRemaining,
       needsReauth,
       clearReauth,
-      logSummitSet,
       markNurture,
       markPickup,
       confirmSet,
