@@ -157,7 +157,7 @@ function TeamProfilePhotosSection() {
     <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
       <h2 className="font-semibold">Team Profile Photos</h2>
       <p className="mt-1 text-[12.5px] text-slate-400">
-        Upload a photo for anyone on the team — it replaces their initials in every avatar across the app (sidebar, Activity, Smart Lists, Reports, Calendar, Book Them In). Images are center-cropped to 256×256 and stored in this browser.
+        A photo replaces that person's initials in every avatar across the app (sidebar, Activity, Smart Lists, Reports, Calendar, Book Them In), for the whole team. Images are center-cropped to 256×256. You can change your own photo; an admin can change anyone's.
       </p>
       {team.status === "loading" && <p className="mt-3 text-[12.5px] text-slate-400">Loading the team…</p>}
       {team.status === "error" && (
@@ -258,7 +258,12 @@ function ProfilePhotoRow({
       {photo && (
         <button
           type="button"
-          onClick={() => removeProfilePhoto(name)}
+          onClick={() => {
+            setError(null);
+            removeProfilePhoto(name).catch((err: unknown) =>
+              setError(err instanceof Error ? err.message : "The photo wasn't removed."),
+            );
+          }}
           className="inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-[11.5px] text-slate-400 hover:bg-white/[0.06] hover:text-rose-200"
           title="Remove photo"
         >
