@@ -38,10 +38,12 @@ nothing starts until the owner says go.
 2. Write the test table (skill `smoke`) before building.
 3. Build.
 4. Run the checks this change touches (type check, the test files it touches). The manager runs the full suite daily.
-5. Test it yourself in the browser (skill `smoke`): every row, one screenshot each, and look at each screenshot.
-6. First push `git push -u origin HEAD`, open the PR, take it through AI review (skills `ship-change` and `babysit`).
-7. Merge by class (`.claude/risk-classes.txt`): A and B merge themselves once every check is green; C waits until the owner
-   says "merge" in this chat.
+5. Push (`git push -u origin HEAD`) and open the PR.
+6. Merge as soon as the Vercel build check is green (`gh pr merge --squash`), whatever the class: the owner's standing rule
+   since 2026-12-21. AI review (skills `ship-change` and `babysit`) runs after the merge; a real finding gets a follow-up PR.
+7. Test it on production (skill `smoke`, against https://dialler-client.vercel.app, signed in as the smoke account): every
+   row, one screenshot each, and look at each screenshot. No local dev servers: PR previews sit behind Vercel's login, and
+   the dialer frame only opens on sites on its Websites list. Broken on production: a fix PR right away, same loop.
 8. Update your row in `NEXT.md`: done, the PR, what changed.
 
 **You test, not the owner.** Never hand the owner something you haven't clicked through yourself. Same failure twice:
