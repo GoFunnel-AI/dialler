@@ -131,12 +131,27 @@ export function mayHaveBeenPlaced(call: LiveCall | null | undefined): boolean {
   return !!call && call.status === "error" && !!call.error && UNSURE_CODES.has(call.error.code);
 }
 
+/**
+ * One idempotency key per call attempt. After an error that doesn't say
+ * whether the call went out, the next try on the same lead reuses it, so
+ * GoFunnel places that call at most once (it replays its first answer).
+ */
+let retryKey: { leadId: string; key: string; atMs: number } | null = null;
+const RETRY_KEY_MS = 10 * 60_000;
+
+function attemptKey(leadId: string): { key: string; atMs: number } {
+  const reuse = retryKey && retryKey.leadId === leadId && Date.now() - retryKey.atMs < RETRY_KEY_MS ? retryKey : null;
+  retryKey = null;
+  return reuse ?? { key: crypto.randomUUID(), atMs: Date.now() };
+}
+
 /** Calls the session's current lead. Does nothing if that lead already has a call. */
 export async function placeCall(target: CallTarget): Promise<void> {
   const session = getSnapshot();
   if (!session || session.call) return;
   const call = newCall(target.leadId);
   setCall(call);
+  const attempt = attemptKey(target.leadId);
 
   const [firstName, ...rest] = target.name.trim().split(/\s+/);
   let answer: CallAnswer;
@@ -148,6 +163,7 @@ export async function placeCall(target: CallTarget): Promise<void> {
         lastName: rest.join(" ") || undefined,
         email: target.email || undefined,
         leadId: target.leadId,
+        idempotencyKey: attempt.key,
       },
     });
   } catch (err) {
@@ -159,6 +175,7 @@ export async function placeCall(target: CallTarget): Promise<void> {
       skipLead(e.message, call.id);
       return;
     }
+    if (UNSURE_CODES.has(e.code)) retryKey = { leadId: target.leadId, ...attempt };
     // "agent" answers (busy, not on the roster, no licence) and setup problems:
     // every lead would get the same answer, so pause instead of skipping.
     patchCall(call.id, { status: "error", error: { code: e.code, message: e.message, about: e.about } });

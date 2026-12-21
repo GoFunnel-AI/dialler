@@ -16,6 +16,7 @@
  * but no phone rings.
  */
 
+import { createHash } from "node:crypto";
 import { requireDialerAgent, requireUser } from "../../server/auth.js";
 import { gofunnelRest, testCallsOn } from "../../server/gofunnel.js";
 import { fail, handle, HttpError, json, readJson } from "../../server/http.js";
@@ -26,6 +27,8 @@ interface CallRequest {
   lastName: unknown;
   email: unknown;
   leadId: unknown;
+  /** One per call attempt, from the browser; the same on a retry after a lost answer. */
+  idempotencyKey: unknown;
 }
 
 interface GofunnelCallAnswer {
@@ -44,6 +47,18 @@ function usPhone10(input: unknown): string | null {
   let digits = input.replace(/\D+/g, "");
   if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
   return digits.length === 10 ? digits : null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The browser's key, tied to this person: GoFunnel replays the first answer
+ * for a key it has seen, so a key copied from someone else must never match
+ * theirs (the answer holds a sign-in link for their dialer).
+ */
+function scopedKey(userId: string, clientKey: string): string {
+  const h = createHash("sha256").update(`${userId}:${clientKey.toLowerCase()}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
 function text(value: unknown, max: number): string | undefined {
@@ -67,6 +82,13 @@ export const POST = handle(async (request) => {
     );
   }
   const leadId = text(body.leadId, 64);
+  let idempotencyKey: string | undefined;
+  if (body.idempotencyKey !== undefined && body.idempotencyKey !== null) {
+    if (typeof body.idempotencyKey !== "string" || !UUID.test(body.idempotencyKey)) {
+      throw new HttpError(400, "invalid_request", "The call request was malformed. Reload the page and dial again.");
+    }
+    idempotencyKey = scopedKey(user.userId, body.idempotencyKey);
+  }
 
   const { status, body: answer } = await gofunnelRest<GofunnelCallAnswer>("POST", "/calls", {
     agent,
@@ -76,7 +98,7 @@ export const POST = handle(async (request) => {
     email: text(body.email, 200),
     data: leadId ? { "CRM lead id": leadId } : undefined,
     test: testCallsOn(),
-  });
+  }, { idempotencyKey });
 
   if (answer.error) return fail(status, answer.error.code, answer.error.message, answer.error.about);
   if ((status !== 200 && status !== 202) || !answer.status) {
