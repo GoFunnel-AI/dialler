@@ -114,8 +114,8 @@ function CallNotice({ call, frame, frameShown }: { call: LiveCall; frame: Dialer
     if (mayHaveBeenPlaced(call)) {
       return (
         <Notice tone="rose" icon={<AlertTriangle size={13} />} title="We couldn't tell if the call went out">
-          {call.error.message} The call may already be ringing in your GoFunnel dialer. Try again repeats the same
-          request, so the dialer won't call this lead twice.
+          {call.error.message} The call may already be ringing in your GoFunnel dialer: check there before you press
+          Try again.
         </Notice>
       );
     }
