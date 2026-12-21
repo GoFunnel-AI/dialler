@@ -10,6 +10,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { env, HttpError } from "./http.js";
 
+/** Only accounts on this domain may use the CRM (checked here, not just in the browser). */
+const COMPANY_DOMAIN = "licenseandscale.com";
+
 export interface CrmUser {
   userId: string;
   email: string;
@@ -40,6 +43,10 @@ export async function requireUser(request: Request): Promise<CrmUser> {
 
   const { data: auth, error: authError } = await supabase.auth.getUser(token);
   if (authError || !auth.user) throw new HttpError(401, "unauthorized", "Your session ended. Sign in again.");
+  const email = (auth.user.email ?? "").toLowerCase();
+  if (!email.endsWith(`@${COMPANY_DOMAIN}`)) {
+    throw new HttpError(403, "wrong_domain", `Only @${COMPANY_DOMAIN} accounts can use this CRM.`);
+  }
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
@@ -54,7 +61,7 @@ export async function requireUser(request: Request): Promise<CrmUser> {
 
   return {
     userId: auth.user.id,
-    email: auth.user.email ?? "",
+    email,
     displayName: profile.display_name,
     role: profile.role,
     dialerAgent: profile.dialer_agent,
