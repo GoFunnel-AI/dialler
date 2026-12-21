@@ -1,0 +1,251 @@
+/**
+ * The Reports page's dialer numbers: the shape `GET /api/dialer/report` sends,
+ * the trimming that builds it from the dialer's `report` tool answers, and the
+ * small helpers the page reads it with. No imports on purpose: the server
+ * function (`api/dialer/report.ts`) and the browser both use this file.
+ *
+ * The dialer's own rules (its `report` tool description), kept here:
+ * - Connect rate is ALWAYS `uniqueConnectRate`: people reached ÷ people
+ *   dialed. Nothing is ever divided by dials to make a rate.
+ * - `dials`, `agentDials` and `conversations` count CALLS; `uniqueDials` and
+ *   `uniqueConnects` count PEOPLE.
+ * - "not_observed" means nothing was recorded. It is not zero: show "—".
+ *   A figure the answer leaves out is treated the same way.
+ * - Hourly rows carry no connect figure, and per agent there is no connect
+ *   rate, so neither is sent to the page.
+ */
+
+export const DIALER_RANGES = ["today", "wtd", "mtd"] as const;
+export type DialerRange = (typeof DIALER_RANGES)[number];
+
+export const NOT_OBSERVED = "not_observed";
+export type Figure = number | typeof NOT_OBSERVED;
+
+export interface DialerHeadline {
+  /** Calls placed. */
+  dials: Figure;
+  /** People dialed, each once. */
+  uniqueDials: Figure;
+  /** People reached at least once, each once. */
+  uniqueConnects: Figure;
+  /** The connect rate: uniqueConnects ÷ uniqueDials, a fraction. */
+  uniqueConnectRate: Figure;
+  /** Handled calls with real talk time. */
+  conversations: Figure;
+  /** conversations ÷ calls that reached a live person, a fraction. */
+  conversationRate: Figure;
+}
+
+export interface DialerAgentRow {
+  /** The GoFunnel agent id; null for an idle agent (the dialer names those only). */
+  id: string | null;
+  name: string;
+  /** Nothing dialed, nobody signed in, in this range. */
+  idle: boolean;
+  /** Calls: the agent's share of the dials (fractional; shown rounded). */
+  agentDials: Figure;
+  /** People dialed by this agent. */
+  uniqueDials: Figure;
+  /** People this agent reached. */
+  uniqueConnects: Figure;
+  /** Calls. */
+  conversations: Figure;
+  talkSecs: Figure;
+  loggedInSecs: Figure;
+  /** The dialer's own: agentDials ÷ logged-in hours. */
+  agentDialsPerHour: Figure;
+}
+
+export interface DialerReport {
+  range: DialerRange;
+  /** The dialer's own window (its weeks start on Monday), in the workspace's timezone. */
+  window: { timezone: string; startDay: string; endDay: string } | null;
+  generatedAt: string | null;
+  headline: DialerHeadline;
+  /** Dials (calls) by hour of day, index 0–23, in `window.timezone`. */
+  byHour: Figure[];
+  agents: DialerAgentRow[];
+  /** Dials no agent row carries (pooled seats, no Ready agent). */
+  unassignedDials: Figure;
+  /** Measures the dialer says have a gap, in its words. */
+  caveats: string[];
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+const objs = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : []);
+const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+
+/** A timezone the browser can format with (an unknown one would throw while drawing the page). */
+function knownZone(v: unknown): string | null {
+  const zone = str(v);
+  if (!zone) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
+/** A number the dialer recorded, or "not_observed" (also for anything missing or not a number). */
+export function figure(v: unknown): Figure {
+  return typeof v === "number" && Number.isFinite(v) ? v : NOT_OBSERVED;
+}
+
+export function isObserved(f: Figure | null | undefined): f is number {
+  return typeof f === "number";
+}
+
+function agentRow(row: Obj): DialerAgentRow {
+  return {
+    id: str(row.dialerUserId),
+    name: str(row.name) ?? "Unnamed agent",
+    idle: false,
+    agentDials: figure(row.agentDials),
+    uniqueDials: figure(row.uniqueDials),
+    uniqueConnects: figure(row.uniqueConnects),
+    conversations: figure(row.conversations),
+    talkSecs: figure(row.talkSecs),
+    loggedInSecs: figure(row.loggedInSecs),
+    agentDialsPerHour: figure(row.agentDialsPerHour),
+  };
+}
+
+/**
+ * An agent the dialer lists under `idle`: its dials, handled calls, talk and
+ * signed-in time were exactly 0, so those are recorded zeros. The dialer says
+ * nothing about their people counts, so those are not observed (as for any
+ * row that leaves them out). With no hours there is no per-hour rate.
+ */
+function idleRow(name: string): DialerAgentRow {
+  return {
+    id: null,
+    name,
+    idle: true,
+    agentDials: 0,
+    uniqueDials: NOT_OBSERVED,
+    uniqueConnects: NOT_OBSERVED,
+    conversations: 0,
+    talkSecs: 0,
+    loggedInSecs: 0,
+    agentDialsPerHour: NOT_OBSERVED,
+  };
+}
+
+function caveatsOf(provenance: unknown): string[] {
+  if (!isObj(provenance)) return [];
+  return objs(provenance.caveats)
+    .map((c) => {
+      const what = str(c.measure) ?? str(c.metric) ?? str(c.name) ?? str(c.key);
+      const why = str(c.note) ?? str(c.status);
+      return [what, why].filter(Boolean).join(": ");
+    })
+    .filter(Boolean);
+}
+
+/** The page's report from the `report` tool's overview (groupBy hour) and agents answers. */
+export function trimReport(range: DialerRange, overview: unknown, agents: unknown): DialerReport {
+  const o = isObj(overview) ? overview : {};
+  const a = isObj(agents) ? agents : {};
+  const h = isObj(o.headline) ? o.headline : {};
+
+  const byHour: Figure[] = Array.from({ length: 24 }, () => NOT_OBSERVED);
+  for (const row of objs(o.byHour)) {
+    const hour = row.hour;
+    if (typeof hour === "number" && Number.isInteger(hour) && hour >= 0 && hour < 24) {
+      byHour[hour] = figure(row.dials);
+    }
+  }
+
+  const provenance = isObj(o.provenance) ? o.provenance : isObj(a.provenance) ? a.provenance : {};
+  const w = isObj(provenance.window) ? provenance.window : {};
+  const timezone = knownZone(w.timezone);
+  const startDay = str(w.startDay);
+  const endDay = str(w.endDay);
+
+  const idle = Array.isArray(a.idle) ? a.idle.filter((n): n is string => typeof n === "string") : [];
+  const caveats = [...new Set([...caveatsOf(o.provenance), ...caveatsOf(a.provenance)])];
+
+  return {
+    range,
+    window: timezone && startDay && endDay ? { timezone, startDay, endDay } : null,
+    generatedAt: str(provenance.generatedAt),
+    headline: {
+      dials: figure(h.dials),
+      uniqueDials: figure(h.uniqueDials),
+      uniqueConnects: figure(h.uniqueConnects),
+      uniqueConnectRate: figure(h.uniqueConnectRate),
+      conversations: figure(h.conversations),
+      conversationRate: figure(h.conversationRate),
+    },
+    byHour,
+    agents: [...objs(a.rows).map(agentRow), ...idle.map(idleRow)],
+    unassignedDials: isObj(a.unassigned) ? figure(a.unassigned.agentDials) : NOT_OBSERVED,
+    caveats,
+  };
+}
+
+/** a ÷ b when both were recorded; null when b is 0 (nothing to divide by). */
+export function ratio(a: Figure, b: Figure): Figure | null {
+  if (!isObserved(a) || !isObserved(b)) return NOT_OBSERVED;
+  return b === 0 ? null : a / b;
+}
+
+/** The sum, or "not_observed" when any part was not recorded. */
+export function sumFigures(values: Figure[]): Figure {
+  let total = 0;
+  for (const v of values) {
+    if (!isObserved(v)) return NOT_OBSERVED;
+    total += v;
+  }
+  return total;
+}
+
+/**
+ * The team's dials per logged-in hour: the agents' dials ÷ their logged-in
+ * hours, the same rule as the dialer's per-agent `agentDialsPerHour`, over
+ * every agent row. Null when nobody logged in.
+ */
+export function teamDialsPerHour(agents: DialerAgentRow[]): Figure | null {
+  const dials = sumFigures(agents.map((r) => r.agentDials));
+  const secs = sumFigures(agents.map((r) => r.loggedInSecs));
+  return ratio(dials, isObserved(secs) ? secs / 3600 : secs);
+}
+
+export interface LeaderRow<E> {
+  name: string;
+  /** The dialer agent with this name, or null (no agent by that name, or no dialer numbers yet). */
+  dialer: DialerAgentRow | null;
+  /** The example-data setter with this name, or null. */
+  example: E | null;
+}
+
+const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * One leaderboard: the dialer's agents (most dials first, idle ones last),
+ * each joined by name to the example setter of the same name, then the
+ * example setters no agent matched. Without dialer numbers (`agents` null)
+ * it is the example setters alone.
+ */
+export function leaderboardRows<E extends { setter: string }>(
+  agents: DialerAgentRow[] | null,
+  examples: E[],
+): LeaderRow<E>[] {
+  if (!agents) return examples.map((e) => ({ name: e.setter, dialer: null, example: e }));
+  const byName = new Map(examples.map((e) => [nameKey(e.setter), e]));
+  const dials = (r: DialerAgentRow) => (isObserved(r.agentDials) ? r.agentDials : -1);
+  const sorted = [...agents].sort((x, y) => Number(x.idle) - Number(y.idle) || dials(y) - dials(x));
+  const used = new Set<string>();
+  const rows: LeaderRow<E>[] = sorted.map((agent) => {
+    const key = nameKey(agent.name);
+    const example = used.has(key) ? null : (byName.get(key) ?? null);
+    if (example) used.add(key);
+    return { name: agent.name, dialer: agent, example };
+  });
+  for (const e of examples) {
+    if (!used.has(nameKey(e.setter))) rows.push({ name: e.setter, dialer: null, example: e });
+  }
+  return rows;
+}
