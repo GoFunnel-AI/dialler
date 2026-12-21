@@ -11,6 +11,18 @@
 import { randomUUID } from "node:crypto";
 import { env, HttpError } from "./http.js";
 
+/** Give up on a GoFunnel request after this long (the dialer's slowest report finishes in ~90 s; our report endpoint stops waiting at 50 s). */
+const REQUEST_TIMEOUT_MS = 55_000;
+
+function networkError(err: unknown, what: string): HttpError {
+  if ((err as Error)?.name === "TimeoutError" || (err as Error)?.name === "AbortError") {
+    console.error("[gofunnel] timed out", what);
+    return new HttpError(504, "dialer_timeout", "The dialer took too long to answer. Try again in a minute.");
+  }
+  console.error("[gofunnel] network error", what, (err as Error)?.message);
+  return new HttpError(502, "dialer_unreachable", "Could not reach the dialer. Try again in a moment.");
+}
+
 function config() {
   const key = env("GOFUNNEL_API_KEY");
   if (!key) throw new HttpError(503, "dialer_not_configured", "The dialer is not connected yet (no GoFunnel API key on the server).");
@@ -51,10 +63,10 @@ export async function gofunnelRest<T = unknown>(
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
-    console.error("[gofunnel] network error", path, (err as Error).message);
-    throw new HttpError(502, "dialer_unreachable", "Could not reach the dialer. Try again in a moment.");
+    throw networkError(err, path);
   }
   const parsed = (await res.json().catch(() => ({}))) as T & { error?: { code?: string; message?: string; about?: string } };
   if (res.status >= 500) {
@@ -87,10 +99,10 @@ export async function gofunnelTool<T = unknown>(name: string, args: Record<strin
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: randomUUID(), method: "tools/call", params: { name, arguments: args } }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
-    console.error("[gofunnel] mcp network error", name, (err as Error).message);
-    throw new HttpError(502, "dialer_unreachable", "Could not reach the dialer. Try again in a moment.");
+    throw networkError(err, `mcp:${name}`);
   }
   const rpc = (await res.json().catch(() => null)) as {
     result?: { content?: { type: string; text: string }[]; isError?: boolean };
