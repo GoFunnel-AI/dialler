@@ -9,15 +9,16 @@ import {
   type Pace,
 } from "../lib/format";
 import {
+  ALL_SETTERS,
   RATE_METRICS,
   SETTER_TARGET,
   buildDashboard,
-  heatmapMax,
+  crmStats,
   scaledTarget,
-  type HeatmapSetterKey,
+  type CrmHeatmap,
+  type CrmStats,
   type RangeKey,
   type RateKey,
-  type SetterStats,
 } from "../lib/metrics";
 import { useDialerReport, type DialerReportState } from "../lib/dialerReport";
 import {
@@ -32,7 +33,7 @@ import {
   type Figure,
 } from "../lib/dialerReportShape";
 import { DPL_TARGET_HIGH, DPL_TARGET_LOW, useCrm } from "../state/CrmContext";
-import { SETTERS } from "../data/seed";
+import { useTeam } from "../state/TeamContext";
 import { Avatar, useDismiss } from "./ui";
 
 const RANGES: { id: RangeKey; label: string }[] = [
@@ -110,8 +111,9 @@ interface HeadlineStat {
   sub?: string;
 }
 
-function dialerHeadline(dialer: DialerReportState, scale: number, people: number): HeadlineStat[] {
-  const target = scaledTarget(scale, people);
+/** The dialer's headline tiles; targets are `days` working days of `people` setters. */
+function dialerHeadline(dialer: DialerReportState, days: number, people: number): HeadlineStat[] {
+  const target = scaledTarget(days, people);
   const h = dialer.status === "ready" ? dialer.report.headline : null;
   const tile = (label: string, hint: string, f: Figure | undefined, goal: number, sub: string): HeadlineStat => {
     const value = h ? obs(f) : null;
@@ -234,16 +236,18 @@ function heatStyle(
 
 export function Reports() {
   const { state } = useCrm();
+  const team = useTeam();
   const [range, setRange] = useState<RangeKey>("today");
   const [rateKey, setRateKey] = useState<RateKey>("dialsPerHour");
   const [heatMetric, setHeatMetric] = useState<HeatMetric>("dials");
-  const [heatSetter, setHeatSetter] = useState<HeatmapSetterKey>("All Setters");
+  const [heatSetter, setHeatSetter] = useState<string>(ALL_SETTERS);
   const { state: dialer, retry } = useDialerReport(range);
   const report = dialer.status === "ready" ? dialer.report : null;
   const now = new Date();
-  const dash = buildDashboard(state, range, now);
-  const headline = dialerHeadline(dialer, dash.scale, 5);
-  const one = scaledTarget(dash.scale, 1);
+  const dash = buildDashboard(state, range, team.setters, now);
+  // Team targets: per-setter targets × the team's setters (at least one).
+  const headline = dialerHeadline(dialer, dash.days, Math.max(1, team.setters.length));
+  const one = scaledTarget(dash.days, 1);
   const todayName = partsET(now).weekday;
   const rateMeta = RATE_METRICS[rateKey];
 
@@ -253,7 +257,7 @@ export function Reports() {
     dpl === NOT_OBSERVED ? NOTHING_RECORDED : dpl === null && report ? "Nobody was dialed in this range" : undefined;
 
   const perHour = perHourFigures(rateKey, dialer, dash.team);
-  const rows = leaderboardRows(report?.agents ?? null, dash.setters);
+  const rows = leaderboardRows(report?.agents ?? null, dash.people);
   const unassignedDials =
     report && isObserved(report.unassignedDials) && report.unassignedDials > 0 ? report.unassignedDials : null;
   const noDialerRow = report ? null : waitingWords(dialer);
@@ -329,14 +333,12 @@ export function Reports() {
                       From the dialer{noDialerRow ? ` · ${noDialerRow}` : ""}
                     </span>
                   </th>
-                  <th colSpan={EXAMPLE_COLUMNS.length} className="px-3 pt-2 font-semibold">
-                    <span className="flex items-center gap-1.5 border-b border-slate-200 pb-1">
-                      <ExampleTag /> Example data
-                    </span>
+                  <th colSpan={CRM_COLUMNS.length} className="px-3 pt-2 font-semibold">
+                    <span className="block border-b border-slate-200 pb-1">From the CRM</span>
                   </th>
                 </tr>
                 <tr>
-                  {[["Setter", ""] as const, ...DIALER_COLUMNS, ...EXAMPLE_COLUMNS].map(([col, hint]) => (
+                  {[["Setter", ""] as const, ...DIALER_COLUMNS, ...CRM_COLUMNS].map(([col, hint]) => (
                     <th key={col} title={hint || undefined} className="px-3 py-2 font-semibold">
                       {col}
                     </th>
@@ -361,9 +363,20 @@ export function Reports() {
                       missing={noDialerRow ?? `No dialer agent named ${row.name}`}
                       one={one}
                     />
-                    <ExampleCells stats={row.example} one={one} />
+                    <CrmCells
+                      stats={row.crm ?? crmStats(state, row.name, range, now)}
+                      agent={row.dialer}
+                      one={one}
+                    />
                   </tr>
                 ))}
+                {rows.length === 0 && (
+                  <tr className="border-t border-slate-100">
+                    <td colSpan={1 + DIALER_COLUMNS.length + CRM_COLUMNS.length} className="px-3 py-4 text-slate-500">
+                      Nobody to show yet: setters on the team, dialer agents and anyone with a set in this range show here.
+                    </td>
+                  </tr>
+                )}
                 {unassignedDials != null && (
                   <tr
                     className="border-t border-slate-100"
@@ -371,7 +384,7 @@ export function Reports() {
                   >
                     <td className="px-3 py-2 text-slate-500">Not tied to an agent</td>
                     <td className="px-3 py-2 tabular-nums text-slate-700">{countText(unassignedDials)}</td>
-                    <td colSpan={DIALER_COLUMNS.length - 1 + EXAMPLE_COLUMNS.length} />
+                    <td colSpan={DIALER_COLUMNS.length - 1 + CRM_COLUMNS.length} />
                   </tr>
                 )}
               </tbody>
@@ -382,6 +395,8 @@ export function Reports() {
         <div className="mt-4 grid gap-4">
           <HeatmapCard
             dashHeatmaps={dash.heatmaps}
+            setterOptions={[ALL_SETTERS, ...dash.people.map((p) => p.name)]}
+            rangeLabel={dash.label}
             dialer={dialer}
             range={range}
             metric={heatMetric}
@@ -406,11 +421,11 @@ const DIALER_COLUMNS = [
   ["Talk", "Talk time"],
 ] as const;
 
-const EXAMPLE_COLUMNS = [
-  ["Sets", "Example data"],
-  ["Set rate", "Example data: sets ÷ example pickups"],
-  ["Show rate", "Example data"],
-  ["Speed", "Example data: speed to lead"],
+const CRM_COLUMNS = [
+  ["Sets", "Sets booked in this range, counted for the lead's setter"],
+  ["Set rate", "Sets ÷ people reached (the dialer's pickups)"],
+  ["Show rate", "Calls held ÷ calls due in this range (held, no-shows and cancellations)"],
+  ["Speed", "Speed to lead: median minutes from a new lead to its first call"],
 ] as const;
 
 /** The leaderboard's dialer cells for one row (DIALER_COLUMNS, in order). */
@@ -473,25 +488,40 @@ function DialerCells({
   );
 }
 
-/** The leaderboard's example-data cells for one row (EXAMPLE_COLUMNS, in order). */
-function ExampleCells({ stats, one }: { stats: SetterStats | null; one: ReturnType<typeof scaledTarget> }) {
-  if (!stats) {
-    return (
-      <>
-        {EXAMPLE_COLUMNS.map(([col]) => (
-          <td key={col} title="No example data for this name" className="px-3 py-2 tabular-nums text-slate-400">
-            —
-          </td>
-        ))}
-      </>
-    );
-  }
+/** The leaderboard's CRM cells for one row (CRM_COLUMNS, in order). */
+function CrmCells({
+  stats,
+  agent,
+  one,
+}: {
+  stats: CrmStats;
+  agent: DialerAgentRow | null;
+  one: ReturnType<typeof scaledTarget>;
+}) {
+  const reached = agent && isObserved(agent.uniqueConnects) ? agent.uniqueConnects : null;
+  const setRate = reached ? (stats.sets / reached) * 100 : null;
   return (
     <>
       <Num n={stats.sets} target={one.sets} text={String(stats.sets)} />
-      <Num n={stats.setRatePct} target={one.setRatePct} text={formatPct(stats.setRatePct)} />
-      <Num n={stats.showRatePct} target={one.showRatePct} text={formatPct(stats.showRatePct)} />
-      <Num n={stats.speedMin} target={one.speedMin} lower text={formatSpeed(stats.speedMin)} />
+      <Num
+        n={setRate}
+        target={one.setRatePct}
+        text={formatPct(setRate)}
+        title={setRate == null ? "Needs people reached from the dialer" : `${stats.sets} sets ÷ ${reached} people reached`}
+      />
+      <Num
+        n={stats.showRatePct}
+        target={one.showRatePct}
+        text={formatPct(stats.showRatePct)}
+        title={stats.demosDue ? `${stats.shows} of ${stats.demosDue} calls held` : "No calls were due in this range"}
+      />
+      <Num
+        n={stats.speedMin}
+        target={one.speedMin}
+        lower
+        text={formatSpeed(stats.speedMin)}
+        title={stats.speedMin == null ? "No new lead was called in this range" : undefined}
+      />
     </>
   );
 }
@@ -502,38 +532,38 @@ interface PerHourFigures {
   valueTitle?: string;
   footer: string;
   hint: string;
-  example: boolean;
 }
 
-function perHourFigures(rateKey: RateKey, dialer: DialerReportState, team: SetterStats): PerHourFigures {
-  if (rateKey === "dialsPerHour") {
-    const hint = "Agents' dials ÷ their logged-in hours, from the dialer.";
-    if (dialer.status !== "ready") {
-      return { value: null, text: waitingText(dialer), footer: waitingWords(dialer), hint, example: false };
-    }
-    const agents = dialer.report.agents;
-    const value = teamDialsPerHour(agents);
-    const secs = sumFigures(agents.map((a) => a.loggedInSecs));
+function perHourFigures(rateKey: RateKey, dialer: DialerReportState, team: CrmStats): PerHourFigures {
+  const hint = RATE_METRICS[rateKey].hint;
+  if (dialer.status !== "ready") {
+    return { value: null, text: waitingText(dialer), footer: waitingWords(dialer), hint };
+  }
+  const agents = dialer.report.agents;
+  const secs = sumFigures(agents.map((a) => a.loggedInSecs));
+  const loggedIn = isObserved(secs) ? `${(secs / 3600).toFixed(1)}h logged in` : "Logged-in time —";
+  if (rateKey === "bookingsPerHour") {
+    // Sets from the CRM over the agents' logged-in hours from the dialer.
+    const value = ratio(team.sets, isObserved(secs) ? secs / 3600 : secs);
     return {
       value: obs(value),
       text: isObserved(value) ? value.toFixed(1) : "—",
       valueTitle: value === null ? "No logged-in time in this range" : nothingTitle(value),
-      footer: isObserved(secs) ? `${(secs / 3600).toFixed(1)}h logged in` : "Logged-in time —",
+      footer: `${team.sets} ${team.sets === 1 ? "set" : "sets"} · ${loggedIn}`,
       hint,
-      example: false,
     };
   }
-  const value = team[rateKey];
+  const value = teamDialsPerHour(agents);
   return {
-    value,
-    text: value == null ? "—" : value.toFixed(1),
-    footer: team.dialerHours > 0 ? `${team.dialerHours.toFixed(1)}h dialed today` : "No dialer time today",
-    hint: `${RATE_METRICS[rateKey].hint} Example data.`,
-    example: true,
+    value: obs(value),
+    text: isObserved(value) ? value.toFixed(1) : "—",
+    valueTitle: value === null ? "No logged-in time in this range" : nothingTitle(value),
+    footer: loggedIn,
+    hint,
   };
 }
 
-/** Where the dialer numbers stand, and which parts of the page are example data. */
+/** Where the dialer numbers stand, and which parts of the page come from the CRM. */
 function DialerStatus({ state, onRetry }: { state: DialerReportState; onRetry: () => void }) {
   return (
     <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] text-slate-500">
@@ -561,9 +591,7 @@ function DialerStatus({ state, onRetry }: { state: DialerReportState; onRetry: (
           </>
         )}
       </span>
-      <span className="inline-flex items-center gap-1.5">
-        <ExampleTag /> Sets, show rate, speed to lead, bookings and opt-ins are example data.
-      </span>
+      <span>Sets, show rate, speed to lead, bookings and opt-ins come from the CRM's saved records.</span>
     </div>
   );
 }
@@ -612,17 +640,6 @@ function zoneLabel(timezone: string): string {
   return timezone === "America/New_York" ? "US Eastern" : timezone;
 }
 
-function ExampleTag() {
-  return (
-    <span
-      title="Example data, not from the dialer"
-      className="inline-flex items-center rounded border border-slate-200 px-1 py-px text-[9px] font-semibold uppercase leading-none tracking-wide text-slate-400"
-    >
-      Example
-    </span>
-  );
-}
-
 function Legend({ color, label }: { color: string; label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -664,65 +681,71 @@ const RATE_OPTIONS: RateKey[] = ["dialsPerHour", "bookingsPerHour"];
 
 /** Pickup Rate is left out: the dialer's hourly rows carry no connect figure. */
 type HeatMetric = "dials" | "bookings" | "optIns" | "showRate";
+type CrmMetric = Exclude<HeatMetric, "dials">;
 const HEAT_METRIC_LABEL: Record<
   HeatMetric,
-  { title: string; nounMore: string; cellUnit: "count" | "percent"; subtitle: string }
+  { title: string; one: string; many: string; cellUnit: "count" | "percent"; subtitle: string }
 > = {
   dials: {
     title: "Dials",
-    nounMore: "dials",
+    one: "dial",
+    many: "dials",
     cellUnit: "count",
     subtitle: "Dials by hour of day · darker = more",
   },
   bookings: {
     title: "Bookings",
-    nounMore: "bookings",
+    one: "set",
+    many: "sets",
     cellUnit: "count",
-    subtitle: "Bookings per hour · darker = more",
+    subtitle: "Sets booked by hour · darker = more",
   },
   optIns: {
     title: "Opt-Ins",
-    nounMore: "opt-ins",
+    one: "opt-in",
+    many: "opt-ins",
     cellUnit: "count",
-    subtitle: "Opt-ins per hour · brighter = more",
+    subtitle: "New opt-in leads by hour · brighter = more",
   },
   showRate: {
     title: "Show Rate",
-    nounMore: "show rate",
+    one: "call due",
+    many: "calls due",
     cellUnit: "percent",
-    subtitle: "Show rate by hour · brighter = higher",
+    subtitle: "Show rate of the calls due, by hour · brighter = higher",
   },
 };
 const HEAT_METRIC_ORDER: HeatMetric[] = ["dials", "bookings", "optIns", "showRate"];
-const HEAT_GRID_KEY: Record<Exclude<HeatMetric, "dials">, "bookings" | "optIns" | "showRate"> = {
-  bookings: "bookings",
-  optIns: "optIns",
-  showRate: "showRate",
-};
 
-/** A grid of cells: one row per label, one column per HOURS entry. Not recorded = null. */
+/** A grid of cells: one row per label, one column per HOURS entry. */
 interface HeatGrid {
   rows: { label: string; highlight: boolean; cells: (number | null)[]; tips: string[] }[];
   max: number;
+  /** What a null cell shows: "—" for the dialer's "nothing recorded", blank for "nothing to rate". */
+  nullText: string;
 }
 
-function exampleGrid(map: import("../lib/metrics").WeeklyHeatmap, metric: Exclude<HeatMetric, "dials">, todayName: string): HeatGrid {
-  const key = HEAT_GRID_KEY[metric];
+function crmTip(metric: CrmMetric, value: number | null): string {
+  if (metric === "showRate") return value == null ? "no calls due" : `${value}% show rate`;
   const meta = HEAT_METRIC_LABEL[metric];
-  const isPct = meta.cellUnit === "percent";
+  return `${value ?? 0} ${value === 1 ? meta.one : meta.many}`;
+}
+
+/** A CRM heatmap: one row per weekday, from the saved records in the range. */
+function crmGrid(map: CrmHeatmap, metric: CrmMetric, todayName: string): { grid: HeatGrid; outside: number } {
+  const rows = DAYS.map((day, r) => {
+    const cells: (number | null)[] = metric === "showRate" ? map.showRate[r]! : map[metric][r]!;
+    return {
+      label: day,
+      highlight: day === todayName,
+      cells,
+      tips: cells.map((value, c) => `${day} ${HOURS[c]} ET · ${crmTip(metric, value)}`),
+    };
+  });
+  const outside = metric === "showRate" ? map.outside.demosDue : map.outside[metric];
   return {
-    max: heatmapMax(map, key),
-    rows: DAYS.map((day, r) => {
-      const cells = map[key][r]!;
-      return {
-        label: day,
-        highlight: day === todayName,
-        cells,
-        tips: cells.map(
-          (value, c) => `${day} ${HOURS[c]} ET · ${isPct ? `${value}%` : value} ${meta.nounMore} · example data`,
-        ),
-      };
-    }),
+    grid: { rows, max: Math.max(0, ...rows.flatMap((row) => row.cells.map((v) => v ?? 0))), nullText: "" },
+    outside,
   };
 }
 
@@ -731,7 +754,11 @@ function dialerGrid(dialer: DialerReportState, range: RangeKey): { grid: HeatGri
   if (dialer.status !== "ready") {
     const tip = waitingWords(dialer);
     return {
-      grid: { max: 0, rows: [{ label, highlight: true, cells: HOURS.map(() => 0), tips: HOURS.map(() => tip) }] },
+      grid: {
+        max: 0,
+        rows: [{ label, highlight: true, cells: HOURS.map(() => 0), tips: HOURS.map(() => tip) }],
+        nullText: "—",
+      },
       outside: 0,
     };
   }
@@ -753,6 +780,7 @@ function dialerGrid(dialer: DialerReportState, range: RangeKey): { grid: HeatGri
           tips: cells.map((v, c) => `${HOURS[c]} ${zone} · ${v == null ? NOTHING_RECORDED.toLowerCase() : `${v} dials`}`),
         },
       ],
+      nullText: "—",
     },
     outside,
   };
@@ -760,6 +788,8 @@ function dialerGrid(dialer: DialerReportState, range: RangeKey): { grid: HeatGri
 
 function HeatmapCard({
   dashHeatmaps,
+  setterOptions,
+  rangeLabel,
   dialer,
   range,
   metric,
@@ -768,24 +798,22 @@ function HeatmapCard({
   onSetterPick,
   todayName,
 }: {
-  dashHeatmaps: Record<string, import("../lib/metrics").WeeklyHeatmap>;
+  dashHeatmaps: Record<string, CrmHeatmap>;
+  /** ALL_SETTERS, then each person. */
+  setterOptions: string[];
+  rangeLabel: string;
   dialer: DialerReportState;
   range: RangeKey;
   metric: HeatMetric;
-  setterKey: HeatmapSetterKey;
+  setterKey: string;
   onMetricPick: (m: HeatMetric) => void;
-  onSetterPick: (k: HeatmapSetterKey) => void;
+  onSetterPick: (k: string) => void;
   todayName: string;
 }) {
-  const setterOptions = useMemo<HeatmapSetterKey[]>(
-    () => ["All Setters", ...SETTERS],
-    [],
-  );
-  const activeHeatmap = dashHeatmaps[setterKey] ?? dashHeatmaps["All Setters"]!;
+  // A person picked for another range may not be on this one's list.
+  const shownKey = dashHeatmaps[setterKey] ? setterKey : ALL_SETTERS;
   const isDials = metric === "dials";
-  const { grid, outside } = isDials
-    ? dialerGrid(dialer, range)
-    : { grid: exampleGrid(activeHeatmap, metric, todayName), outside: 0 };
+  const { grid, outside } = isDials ? dialerGrid(dialer, range) : crmGrid(dashHeatmaps[shownKey]!, metric, todayName);
   const meta = HEAT_METRIC_LABEL[metric];
   const palette = HEAT_PALETTES[metric];
   const report = dialer.status === "ready" ? dialer.report : null;
@@ -794,7 +822,7 @@ function HeatmapCard({
     ? report
       ? `${meta.subtitle} · ${report.window ? dayRangeLabel(report.window.startDay, report.window.endDay) : RANGE_LABEL[range]} · whole team`
       : `${meta.subtitle} · ${waitingWords(dialer)}`
-    : meta.subtitle;
+    : `${meta.subtitle} · ${rangeLabel} · ${shownKey === ALL_SETTERS ? "whole team" : shownKey}`;
 
   const best = useMemo(() => {
     let bestRow = -1;
@@ -827,7 +855,6 @@ function HeatmapCard({
             <span className="text-[11px] font-medium uppercase tracking-wide text-white/40">
               {zone}
             </span>
-            {!isDials && <ExampleTag />}
           </div>
           <p className="mt-0.5 text-[12px] text-white/50">{subtitle}</p>
         </div>
@@ -847,7 +874,7 @@ function HeatmapCard({
             </span>
           ) : (
             <SetterPickerPill
-              value={setterKey}
+              value={shownKey}
               options={setterOptions}
               onPick={onSetterPick}
             />
@@ -886,14 +913,12 @@ function HeatmapCard({
               <div className="flex flex-1 gap-1">
                 {row.cells.map((value, col) => {
                   const recorded = value != null;
-                  const style = heatStyle(value ?? 0, max, palette);
-                  const display = !recorded
-                    ? "—"
-                    : isPct
-                      ? value
-                        ? `${value}%`
-                        : ""
-                      : value || "";
+                  // A 0% show rate is a result, not an empty cell.
+                  const style =
+                    isPct && value === 0
+                      ? { background: palette.steps[0]!.bg, color: palette.steps[0]!.fg }
+                      : heatStyle(value ?? 0, max, palette);
+                  const display = !recorded ? grid.nullText : isPct ? `${value}%` : value || "";
                   const isBest =
                     best.row === r && best.col === col && best.value > 0;
                   return (
@@ -921,7 +946,7 @@ function HeatmapCard({
         <div className="mt-3 flex items-center justify-end gap-2 text-[10px] text-white/45">
           {outside > 0 && (
             <span className="mr-auto">
-              +{outside} {outside === 1 ? "dial" : "dials"} outside 8a–7p
+              +{outside} {outside === 1 ? meta.one : meta.many} outside 8a–7p
             </span>
           )}
           <span className="tabular-nums">{minLabel}</span>
@@ -998,9 +1023,9 @@ function SetterPickerPill({
   options,
   onPick,
 }: {
-  value: HeatmapSetterKey;
-  options: readonly HeatmapSetterKey[];
-  onPick: (v: HeatmapSetterKey) => void;
+  value: string;
+  options: readonly string[];
+  onPick: (v: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
@@ -1141,10 +1166,7 @@ function PerHourTile({
           style={{ width: `${pct}%`, background: barColor }}
         />
       </div>
-      <p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
-        {figures.footer}
-        {figures.example && <ExampleTag />}
-      </p>
+      <p className="mt-2 text-[11px] text-slate-500">{figures.footer}</p>
     </article>
   );
 }

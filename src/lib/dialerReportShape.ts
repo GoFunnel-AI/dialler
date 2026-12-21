@@ -263,39 +263,39 @@ export function teamDialsPerHour(agents: DialerAgentRow[]): Figure | null {
   return ratio(dials, isObserved(secs) ? secs / 3600 : secs);
 }
 
-export interface LeaderRow<E> {
+export interface LeaderRow<C> {
   name: string;
   /** The dialer agent with this name, or null (no agent by that name, or no dialer numbers yet). */
   dialer: DialerAgentRow | null;
-  /** The example-data setter with this name, or null. */
-  example: E | null;
+  /** The CRM person with this name, or null. */
+  crm: C | null;
 }
 
 const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
  * One leaderboard: the dialer's agents (most dials first, idle ones last),
- * each joined by name to the example setter of the same name, then the
- * example setters no agent matched. Without dialer numbers (`agents` null)
- * it is the example setters alone.
+ * each joined by name to the CRM person of the same name, then the CRM people
+ * no agent matched. Without dialer numbers (`agents` null) it is the CRM
+ * people alone.
  */
-export function leaderboardRows<E extends { setter: string }>(
+export function leaderboardRows<C extends { name: string }>(
   agents: DialerAgentRow[] | null,
-  examples: E[],
-): LeaderRow<E>[] {
-  if (!agents) return examples.map((e) => ({ name: e.setter, dialer: null, example: e }));
-  const byName = new Map(examples.map((e) => [nameKey(e.setter), e]));
+  people: C[],
+): LeaderRow<C>[] {
+  if (!agents) return people.map((p) => ({ name: p.name, dialer: null, crm: p }));
+  const byName = new Map(people.map((p) => [nameKey(p.name), p]));
   const dials = (r: DialerAgentRow) => (isObserved(r.agentDials) ? r.agentDials : -1);
   const sorted = [...agents].sort((x, y) => Number(x.idle) - Number(y.idle) || dials(y) - dials(x));
   const used = new Set<string>();
-  const rows: LeaderRow<E>[] = sorted.map((agent) => {
+  const rows: LeaderRow<C>[] = sorted.map((agent) => {
     const key = nameKey(agent.name);
-    const example = used.has(key) ? null : (byName.get(key) ?? null);
-    if (example) used.add(key);
-    return { name: agent.name, dialer: agent, example };
+    const crm = used.has(key) ? null : (byName.get(key) ?? null);
+    if (crm) used.add(key);
+    return { name: agent.name, dialer: agent, crm };
   });
-  for (const e of examples) {
-    if (!used.has(nameKey(e.setter))) rows.push({ name: e.setter, dialer: null, example: e });
+  for (const p of people) {
+    if (!used.has(nameKey(p.name))) rows.push({ name: p.name, dialer: null, crm: p });
   }
   return rows;
 }

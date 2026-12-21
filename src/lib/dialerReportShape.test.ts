@@ -136,23 +136,23 @@ test("ratio, sums and the team's dials per hour respect not_observed", () => {
   assert.equal(teamDialsPerHour(r.agents), 1.3); // 2.6 dials over 2 logged-in hours
 });
 
-test("leaderboard: agents joined to example setters by name, idle last, unmatched setters after", () => {
+test("leaderboard: agents joined to CRM people by name, idle last, unmatched people after", () => {
   const r = trimReport("today", overview, agents);
-  const examples = [{ setter: "James Boon" }, { setter: "Eyad  Shawky" }];
-  const rows = leaderboardRows(r.agents, examples);
+  const people = [{ name: "Dana Ortiz" }, { name: "Eyad  Shawky" }];
+  const rows = leaderboardRows(r.agents, people);
   assert.deepEqual(
-    rows.map((row) => [row.name, row.dialer?.idle ?? null, row.example?.setter ?? null]),
+    rows.map((row) => [row.name, row.dialer?.idle ?? null, row.crm?.name ?? null]),
     [
       ["eyad shawky", false, "Eyad  Shawky"],
       ["Kareem", true, null],
       ["QA-Agent-2", true, null],
-      ["James Boon", null, "James Boon"],
+      ["Dana Ortiz", null, "Dana Ortiz"],
     ],
   );
   assert.deepEqual(
-    leaderboardRows(null, examples).map((row) => [row.name, row.dialer]),
+    leaderboardRows(null, people).map((row) => [row.name, row.dialer]),
     [
-      ["James Boon", null],
+      ["Dana Ortiz", null],
       ["Eyad  Shawky", null],
     ],
   );
