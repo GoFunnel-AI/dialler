@@ -92,7 +92,7 @@ export function ClickToCallPanel() {
               onMessage={onDialerMessage}
               height={FRAME_HEIGHT}
               autoHeight
-              title="GoFunnel dialer"
+              title="Dialer"
             />
           </div>
         )}
@@ -114,7 +114,7 @@ function CallNotice({ call, frame, frameShown }: { call: LiveCall; frame: Dialer
     if (mayHaveBeenPlaced(call)) {
       return (
         <Notice tone="rose" icon={<AlertTriangle size={13} />} title="We couldn't tell if the call went out">
-          {call.error.message} The call may already be ringing in your GoFunnel dialer: check there before you press
+          {call.error.message} The call may already be ringing in your dialer: check there before you press
           Try again.
         </Notice>
       );
@@ -163,7 +163,7 @@ function CallNotice({ call, frame, frameShown }: { call: LiveCall; frame: Dialer
   if (call.untracked && !call.logged) {
     return (
       <Notice tone="sky" icon={<PhoneCall size={13} />} title="Calling in your open dialer">
-        Your GoFunnel dialer is already open in another tab or window, so the call rings there. Hang up there, then
+        Your dialer is already open in another tab or window, so the call rings there. Hang up there, then
         mark Pickup or No Pickup in the bar.
       </Notice>
     );
