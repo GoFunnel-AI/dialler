@@ -1,3 +1,4 @@
+import { byId } from "./byLead";
 import type { BookedVia, CrmState, OppStatus } from "../types";
 import { partsET, shiftCivil, weekdayIndex } from "./format";
 
@@ -177,7 +178,7 @@ export function buildCalendarEvents(state: CrmState): CalEvent[] {
   for (const opp of state.opportunities) {
     if (!demoLikeStatuses.has(opp.status)) continue;
     if (!opp.demoAt) continue;
-    const lead = state.leads.find((l) => l.id === opp.leadId);
+    const lead = byId(state.leads, opp.leadId);
     if (!lead) continue;
     const closer = lead.closer || "";
     const setter = lead.setter || "";

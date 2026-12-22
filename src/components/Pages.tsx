@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Camera, Trash2 } from "lucide-react";
+import { byId } from "../lib/byLead";
+import { useGrowingRows } from "../lib/growingRows";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
 import { useTeam } from "../state/TeamContext";
@@ -15,7 +17,8 @@ import { Avatar, PageHeader, PILL_BASE, pillToneClass, StatusDot } from "./ui";
 
 export function ContactsPage() {
   const { state } = useCrm();
-  const rows = [...state.contacts].sort((a, b) => a.name.localeCompare(b.name));
+  const rows = useMemo(() => [...state.contacts].sort((a, b) => a.name.localeCompare(b.name)), [state.contacts]);
+  const { shown, more, endRef } = useGrowingRows(rows.length, "contacts");
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Contacts" meta={String(rows.length)} />
@@ -31,8 +34,8 @@ export function ContactsPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((contact) => {
-              const lead = state.leads.find((item) => item.id === contact.leadId);
+            {rows.slice(0, shown).map((contact) => {
+              const lead = byId(state.leads, contact.leadId);
               return (
                 <tr key={contact.id} className="border-b border-slate-100">
                   <td className="px-4 py-2.5 font-medium">{contact.name}</td>
@@ -53,6 +56,7 @@ export function ContactsPage() {
             })}
           </tbody>
         </table>
+        {more && <div ref={endRef} className="h-px" aria-hidden />}
       </div>
     </div>
   );

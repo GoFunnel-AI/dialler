@@ -5,6 +5,7 @@
  * every list rendering a consistent US-Eastern-time story.
  */
 
+import { forLead } from "./byLead";
 import type { CrmState, Lead, Opportunity } from "../types";
 import { sameETDay } from "./format";
 import {
@@ -93,8 +94,8 @@ export function timeOfBookingFor(
   leadId: string,
   opportunities: Opportunity[],
 ): string | undefined {
-  const opp = opportunities
-    .filter((o) => o.leadId === leadId && o.status === "Demo Booked")
+  const opp = forLead(opportunities, leadId)
+    .filter((o) => o.status === "Demo Booked")
     .sort((a, b) => +new Date(a.demoAt) - +new Date(b.demoAt))[0];
   return opp?.demoAt;
 }
@@ -104,8 +105,8 @@ export function closedDateFor(
   leadId: string,
   opportunities: Opportunity[],
 ): string | undefined {
-  const wonOpps = opportunities
-    .filter((o) => o.leadId === leadId && o.status === "Won")
+  const wonOpps = forLead(opportunities, leadId)
+    .filter((o) => o.status === "Won")
     .sort((a, b) => +new Date(b.demoAt) - +new Date(a.demoAt));
   return wonOpps[0]?.demoAt ?? wonOpps[0]?.setAt;
 }
@@ -141,8 +142,7 @@ export function latestDispositionFor(
     const d = findPreCallDisposition(lead.preCallDisposition);
     if (d) candidates.push({ kind: "pre", disposition: d, at: lead.preCallDispositionAt });
   }
-  for (const opp of opportunities) {
-    if (opp.leadId !== lead.id) continue;
+  for (const opp of forLead(opportunities, lead.id)) {
     if (!opp.postCallDisposition) continue;
     const d = findPostCallDisposition(opp.postCallDisposition);
     if (d) candidates.push({ kind: "post", disposition: d, at: opp.postCallDispositionAt });
@@ -182,8 +182,8 @@ export function latestInboundChannel(
   leadId: string,
   state: CrmState,
 ): "sms" | "email" | "call" | "missed" | null {
-  const inbound = state.activities
-    .filter((a) => a.leadId === leadId && a.direction === "inbound" && (a.kind === "sms" || a.kind === "email" || a.kind === "call"))
+  const inbound = forLead(state.activities, leadId)
+    .filter((a) => a.direction === "inbound" && (a.kind === "sms" || a.kind === "email" || a.kind === "call"))
     .sort((a, b) => +new Date(b.at) - +new Date(a.at))[0];
   if (inbound?.kind === "sms") return "sms";
   if (inbound?.kind === "email") return "email";

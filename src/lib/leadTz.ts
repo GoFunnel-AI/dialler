@@ -96,7 +96,19 @@ export function localTimeString(tz: TzName, now = new Date()): string {
   return `${formatter.format(now)} ${TZ_LABEL[tz]}`;
 }
 
+/** The local hour by zone, for one minute: a list asks it once per lead. */
+const hourNow = new Map<TzName, { minute: number; hour: number }>();
+
 export function localHour(tz: TzName, now = new Date()): number {
+  const minute = Math.floor(now.getTime() / 60_000);
+  const had = hourNow.get(tz);
+  if (had?.minute === minute) return had.hour;
+  const hour = readLocalHour(tz, now);
+  hourNow.set(tz, { minute, hour });
+  return hour;
+}
+
+function readLocalHour(tz: TzName, now: Date): number {
   const formatter = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
     hour12: false,
