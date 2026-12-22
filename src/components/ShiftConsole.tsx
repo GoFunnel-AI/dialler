@@ -157,7 +157,7 @@ export function ShiftConsole({
             {panel}
           </aside>
         ) : null}
-        <div key="frame" className="thin-scroll min-w-0 flex-1 overflow-y-auto overflow-x-hidden rounded-2xl border border-white/10 bg-[#141416]">
+        <div key="frame" className="thin-scroll min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
           {frameShown.current && (
             <DialerFrame
               ref={frameRef}
