@@ -97,17 +97,17 @@ export function setAtTime(sets: readonly Opportunity[], startTime: string): Oppo
   return sets.find((o) => Math.abs(Date.parse(o.demoAt) - at) < 60_000) ?? null;
 }
 
-const SOURCE_BY_UTM: Record<string, Source> = {
-  ig: "instagram",
-  instagram: "instagram",
-  fb: "facebook",
-  facebook: "facebook",
-  yt: "youtube",
-  youtube: "youtube",
-  linkedin: "linkedin",
-  x: "twitter",
-  twitter: "twitter",
-};
+const SOURCE_BY_UTM = new Map<string, Source>([
+  ["ig", "instagram"],
+  ["instagram", "instagram"],
+  ["fb", "facebook"],
+  ["facebook", "facebook"],
+  ["yt", "youtube"],
+  ["youtube", "youtube"],
+  ["linkedin", "linkedin"],
+  ["x", "twitter"],
+  ["twitter", "twitter"],
+]);
 
 /** Someone who booked in Calendly and isn't in the CRM yet. */
 export function newLead(event: CalendlyEvent, invitee: CalendlyInvitee, closer: string): { lead: Lead; contact: Contact } {
@@ -120,7 +120,7 @@ export function newLead(event: CalendlyEvent, invitee: CalendlyInvitee, closer: 
     owner: "",
     setter: "",
     closer,
-    source: SOURCE_BY_UTM[(invitee.tracking?.utm_source ?? "").trim().toLowerCase()] ?? "organic",
+    source: SOURCE_BY_UTM.get((invitee.tracking?.utm_source ?? "").trim().toLowerCase()) ?? "organic",
     campaignName: "",
     adSetName: "",
     adName: "",

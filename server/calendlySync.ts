@@ -91,18 +91,18 @@ async function saveInvitee(tx: Tx, event: CalendlyEvent, invitee: CalendlyInvite
   const leadId = knownLead ?? contact?.leadId;
   const who = leadId ? { leadId, contactId: contact?.id ?? "" } : null;
 
-  // Someone can cancel and book the same time again: a called-off set isn't this
-  // booking, and a set that belongs to another booking isn't this one's to cancel.
+  // Someone can cancel and book the same time again, or book it twice: a
+  // called-off set isn't this booking, and each set belongs to one booking only.
   let set: Opportunity | null = null;
   if (known) {
     set = (await readSets(tx, { id: known.opp_id }))[0] ?? null;
   } else if (who) {
     const sets = await readSets(tx, { leadId: who.leadId });
     set = setAtTime(sets.filter((o) => o.status !== "Cancelled" && o.status !== "Rescheduled"), event.start_time);
-    if (set && cancelled) {
-      const [other] = await tx`select 1 from crm_calendly_bookings where opp_id = ${set.id} and invitee_id <> ${inviteeId}`;
-      if (other) set = null;
-    }
+  }
+  if (set) {
+    const [other] = await tx`select 1 from crm_calendly_bookings where opp_id = ${set.id} and invitee_id <> ${inviteeId}`;
+    if (other) set = null;
   }
 
   if (cancelled) {
@@ -129,7 +129,8 @@ async function saveInvitee(tx: Tx, event: CalendlyEvent, invitee: CalendlyInvite
     await insertNew(tx, "crm_leads", made.lead);
     await insertNew(tx, "crm_contacts", made.contact);
     on = { leadId: made.lead.id, contactId: made.contact.id };
-  } else if (closer) {
+  } else if (closer && !(await readSets(tx, { leadId: on.leadId })).some((o) => o.status === "Won")) {
+    // The calendar shows the lead's closer, so it must be who has this call. A client who already bought keeps theirs.
     await patch(tx, "crm_leads", on.leadId, { closer });
   }
   const moved = before ? (await readSets(tx, { id: before.opp_id }))[0] : undefined;
