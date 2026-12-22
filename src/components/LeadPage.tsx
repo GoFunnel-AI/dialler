@@ -40,6 +40,7 @@ import { Composer, type ComposerMode } from "./Composer";
 import { BookPanel } from "./BookPanel";
 import { AddReferralModal } from "./AddReferralModal";
 import { DialerBar } from "./DialerBar";
+import { CallBookedPill } from "./CallBookedPill";
 import { ClickToCallPanel } from "./ClickToCallPanel";
 import { useActiveSession } from "../hooks/useActiveSession";
 import { isCallLive, isInSession, startSession } from "../lib/powerDialerStore";
@@ -370,6 +371,13 @@ export function LeadPage() {
               <Ellipsis size={14} />
             </button>
           </Menu>
+          <CallBookedPill
+            key={lead.id}
+            leadId={lead.id}
+            closer={lead.closer}
+            phone={contacts[0]?.phone}
+            opportunities={state.opportunities}
+          />
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[360px_1fr]">
         <section className="thin-scroll overflow-auto border-r border-slate-200">
