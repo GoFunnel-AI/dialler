@@ -38,14 +38,14 @@ export function SignIn({ reason }: { reason?: string }) {
           <button
             type="button"
             className="pill-button flex items-center justify-center gap-2 rounded-2xl px-3 py-2 text-white"
-            onClick={() => setError(`Apple sign-in is a placeholder in this build — use an @${COMPANY_DOMAIN} email.`)}
+            onClick={() => setError(`Apple sign-in isn't set up yet. Use your @${COMPANY_DOMAIN} email.`)}
           >
             <Apple size={16} /> Continue with Apple
           </button>
           <button
             type="button"
             className="pill-button flex items-center justify-center gap-2 rounded-2xl px-3 py-2 text-white"
-            onClick={() => setError(`Google sign-in is a placeholder in this build — use an @${COMPANY_DOMAIN} email.`)}
+            onClick={() => setError(`Google sign-in isn't set up yet. Use your @${COMPANY_DOMAIN} email.`)}
           >
             <Monitor size={16} /> Continue with Google
           </button>

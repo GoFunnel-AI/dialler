@@ -125,7 +125,7 @@ export function SettingsPage() {
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Notifications</h2>
           <p className="mt-1 text-slate-400">
-            Three cards appear in the top-right stack: New Lead, New Offer Opt-In, and New Direct Booking. There is no dial-count milestone, confetti, flourish sound, or team broadcast in this build.
+            Three cards appear in the top-right stack: New Lead, New Offer Opt-In, and New Direct Booking. There is no dial-count milestone, confetti, flourish sound, or team broadcast.
           </p>
         </section>
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
@@ -432,7 +432,7 @@ export function HelpPage() {
         <p>Templates: the Email and SMS composers have a Templates row with four to five starter templates (Opt-in follow-up, Confirmation reminder, Missed call, Reschedule, Whisperflow). Picking one fills Subject and Body with {"{FirstName}"}, {"{Resource}"} and {"{User}"} interpolated.</p>
         <p>Calendar: every event is a saved set with a call time. Team View is the default tab, then Setter View and Closer View (pick one person or all), then Blocked View. Closer View lists direct bookings that still need confirming above the week. Time blocks and team meetings aren't saved in the CRM yet, so they don't show.</p>
         <p>Tasks and Inbox are separate sidebar items. Tasks shows Overdue (red) at the top, Due Today, and Upcoming; complete a task inline.</p>
-        <p>Top-right notifications are the Apple-style claim stack — three kinds only: New Lead, New Offer Opt-In, and New Direct Booking (plus the 30-min first-dial SMS behaviour on the Power Dialer). There's no dial-count milestone, confetti, or team broadcast in this build. The side chat sits on a button at the bottom right.</p>
+        <p>Top-right notifications are the Apple-style claim stack — three kinds only: New Lead, New Offer Opt-In, and New Direct Booking (plus the 30-min first-dial SMS behaviour on the Power Dialer). There's no dial-count milestone, confetti, or team broadcast. The side chat sits on a button at the bottom right.</p>
         <p>Signed out after 10 minutes with no activity (clicks, keypresses or tab changes; an open dialer or a call never counts as idle). Sign in with your @licenseandscale.com email and password; an admin creates accounts. The Apple and Google buttons aren't connected yet.</p>
         <p>Press / to jump to search.</p>
       </div>

@@ -263,7 +263,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const emailButton = (
     <button
       type="button"
-      onClick={() => flash("Bulk email composer isn't wired in this build")}
+      onClick={() => flash("Bulk email isn't switched on yet.")}
       aria-label="Email list"
       className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white/80 hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
     >
