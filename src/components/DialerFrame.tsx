@@ -132,6 +132,8 @@ function crmLook(url: string): string {
     const u = new URL(url);
     u.searchParams.set("theme", "dark");
     u.searchParams.set("colors", Object.entries(CRM_COLOURS).map((pair) => pair.join("-")).join("_"));
+    // See-through rounded panels, like the CRM's own; the page shows between them.
+    u.searchParams.set("style", "glass");
     return u.toString();
   } catch {
     return url;
