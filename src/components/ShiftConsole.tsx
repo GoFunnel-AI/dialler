@@ -9,18 +9,27 @@
  *   is wide enough to leave the frame ≥ 1100 px (the dialer's full console);
  *   otherwise a drawer, so the frame keeps the width.
  * - The frame stays mounted for the whole shift: removing it ends the shift.
- *   Leaving the page asks first, and `active` goes to the frame once a minute
- *   while the person works in the CRM.
+ *   `ShiftHost` keeps this console mounted, hidden, while another page is open;
+ *   leaving pauses the dialing. A reload or closing the tab asks first, and
+ *   `active` goes to the frame once a minute while the person works in the CRM.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Pause, Phone, PhoneCall, Play, Power, ListChecks, X, CircleUserRound } from "lucide-react";
-import { DialerFrame, type DialerFrameHandle, type DialerMessage } from "./DialerFrame";
-import type { ShiftCampaign, ShiftLink } from "../lib/shiftApi";
-import { SHIFT_START, shiftEndReason, shiftReducer, type ShiftState, type ShiftStatus } from "../lib/shiftState";
-import { useActivePing, useElementSize, useShiftLock } from "../lib/shiftHooks";
-import { useNavigationLock } from "../lib/navigationLock";
-import type { ShiftSummary } from "./ShiftPicker";
+import { DialerFrame, type DialerFrameHandle } from "./DialerFrame";
+import { isShiftInCall, type ShiftCommand, type ShiftState, type ShiftStatus } from "../lib/shiftState";
+import {
+  attachShiftFrame,
+  clearPendingCommand,
+  closeShift,
+  endShift,
+  onShiftMessage,
+  pauseForLeaving,
+  sendShiftCommand,
+  type RunningShift,
+} from "../lib/shiftStore";
+import { useActivePing, useElementSize, useUnloadWarning } from "../lib/shiftHooks";
+import { useDismiss } from "./ui";
 
 /** The dialer draws its full console in a frame at least this wide. */
 const FULL_CONSOLE_MIN = 1100;
@@ -35,26 +44,19 @@ const END_FALLBACK_MS = 8_000;
 const COMMAND_PENDING_MS = 6_000;
 /** The frame never gets shorter than this (a short window scrolls instead). */
 const FRAME_MIN_HEIGHT = 360;
-/** How long "End the shift first" shows after a refused navigation. */
-const BLOCKED_HINT_MS = 5_000;
-
-type Command = "pause" | "resume";
+/** Ready while the person is on another page: ask for the pause again this often. */
+const REPAUSE_MS = 5_000;
 
 export function ShiftConsole({
-  link,
-  campaign,
-  onEnded,
+  running,
+  visible,
 }: {
-  link: ShiftLink;
-  campaign: ShiftCampaign;
-  onEnded: (summary: ShiftSummary) => void;
+  running: RunningShift;
+  /** The Power Dialer page is open; otherwise the console is hidden but keeps running. */
+  visible: boolean;
 }) {
+  const { link, campaign, shift, startedAt, pending, ending } = running;
   const frameRef = useRef<DialerFrameHandle>(null);
-  const [shift, setShift] = useState<ShiftState>(SHIFT_START);
-  const [startedAt] = useState(() => Date.now());
-  const [pending, setPending] = useState<Command | null>(null);
-  const [confirmEnd, setConfirmEnd] = useState(false);
-  const [ending, setEnding] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -64,71 +66,46 @@ export function ShiftConsole({
   const docked = dockedFrameWidth >= FULL_CONSOLE_MIN;
   const frameHeight = size.height - 2 * BODY_PAD - 2 * FRAME_BORDER;
 
-  const onMessage = useCallback((message: DialerMessage) => {
-    if (message.type === "shift_status") setPending(null);
-    setShift((s) => shiftReducer(s, message, Date.now()));
-  }, []);
+  useEffect(() => attachShiftFrame((type) => frameRef.current?.post(type)), []);
 
-  // The shift is over (the frame said so, or it never answered End shift).
-  const finished = useRef(false);
-  const shiftRef = useRef(shift);
-  shiftRef.current = shift;
-  const finish = useCallback(
-    (reason: string | null) => {
-      if (finished.current) return;
-      finished.current = true;
-      const s = shiftRef.current;
-      onEnded({ campaignName: campaign.name, calls: s.calls, outcomes: s.log.length, reason: shiftEndReason(reason) });
-    },
-    [campaign.name, onEnded],
-  );
-  useEffect(() => {
-    if (shift.ended) finish(shift.ended.reason);
-  }, [shift.ended, finish]);
-  // A Pause / Resume the frame refused (calling hours, …) says nothing back.
-  // A pause during a call waits for the save, so it stays pending until then.
   const status = shift.status;
-  const inCall = status === "on_call" || status === "wrap_up";
+  const inCall = isShiftInCall(status);
   // Never take the frame down under a live call: wait for it to end first.
   useEffect(() => {
     if (!ending || inCall) return;
-    const timer = window.setTimeout(() => finish(null), END_FALLBACK_MS);
+    const timer = window.setTimeout(() => closeShift(null), END_FALLBACK_MS);
     return () => window.clearTimeout(timer);
-  }, [ending, inCall, finish]);
+  }, [ending, inCall]);
+  // A Pause / Resume the frame refused (calling hours, …) says nothing back.
+  // A pause during a call waits for the save, so it stays pending until then.
   useEffect(() => {
     if (!pending || (pending === "pause" && inCall)) return;
-    const timer = window.setTimeout(() => setPending(null), COMMAND_PENDING_MS);
+    const timer = window.setTimeout(clearPendingCommand, COMMAND_PENDING_MS);
     return () => window.clearTimeout(timer);
   }, [pending, inCall]);
 
-  useActivePing(() => frameRef.current?.post("active"), !ending);
-  useShiftLock(true);
-
-  // Somewhere in the CRM refused to leave this page: say why for a moment.
-  const { blockedAt } = useNavigationLock();
-  const [firstBlockedAt] = useState(blockedAt);
-  const [blockedHint, setBlockedHint] = useState(false);
+  // Nobody is connected to an agent who is on another page: leaving pauses,
+  // and so does turning ready while away (a Resume still on its way when they
+  // left). Asked again until the dialer says it is paused. Coming back never
+  // resumes: the person presses Resume.
   useEffect(() => {
-    if (blockedAt === firstBlockedAt) return;
-    setBlockedHint(true);
-    const timer = window.setTimeout(() => setBlockedHint(false), BLOCKED_HINT_MS);
-    return () => window.clearTimeout(timer);
-  }, [blockedAt, firstBlockedAt]);
+    if (!visible) pauseForLeaving();
+  }, [visible]);
+  const readyWhileAway = !visible && status === "ready";
+  useEffect(() => {
+    if (!readyWhileAway) return;
+    pauseForLeaving();
+    const timer = window.setInterval(pauseForLeaving, REPAUSE_MS);
+    return () => window.clearInterval(timer);
+  }, [readyWhileAway]);
+
+  useActivePing(() => frameRef.current?.post("active"), !ending);
+  useUnloadWarning();
 
   // Once the frame is up it stays up whatever the page's size does: its link
   // works once, so a frame taken down cannot come back (and that ends the shift).
   const frameShown = useRef(false);
   if (size.width > 0 && size.height > 0) frameShown.current = true;
-
-  const send = (command: Command) => {
-    frameRef.current?.post(command);
-    setPending(command);
-  };
-  const endShift = () => {
-    setConfirmEnd(false);
-    setEnding(true);
-    frameRef.current?.post("end_shift");
-  };
 
   const panel = <ShiftPanel shift={shift} />;
 
@@ -137,24 +114,13 @@ export function ShiftConsole({
       {/* Controls sit on the left: the CRM's notification stack is fixed top-right. */}
       <header className="flex flex-wrap items-center gap-2 border-b border-white/5 bg-white/[0.02] px-5 py-3">
         <StatusPill status={status} ending={ending} startedAt={startedAt} />
-        <div className="relative flex items-center gap-2">
-          <PauseResumeButton status={status} pending={pending} disabled={ending} onSend={send} />
-          <button
-            type="button"
-            onClick={() => setConfirmEnd(true)}
-            disabled={ending}
-            className="inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/10 px-2.5 py-1 text-[11.5px] font-semibold text-rose-100 hover:border-rose-300/60 disabled:opacity-50"
-          >
-            {ending ? <Loader2 size={11} className="animate-spin" /> : <Power size={11} />}
-            {ending ? "Ending…" : "End shift"}
-          </button>
+        <div className="flex items-center gap-2">
+          <PauseResumeButton status={status} pending={pending} disabled={ending} onSend={sendShiftCommand} />
+          <EndShiftButton running={running} />
           {!docked && (
             <HeaderButton onClick={() => setDrawerOpen((o) => !o)} pressed={drawerOpen}>
               <ListChecks size={11} /> Shift log
             </HeaderButton>
-          )}
-          {confirmEnd && (
-            <EndShiftConfirm inCall={inCall} onCancel={() => setConfirmEnd(false)} onConfirm={endShift} />
           )}
         </div>
         <span className="mx-1 h-4 w-px bg-white/10" aria-hidden />
@@ -170,11 +136,6 @@ export function ShiftConsole({
         )}
       </header>
 
-      {blockedHint && (
-        <Banner tone="amber">
-          You're on a shift. Leaving the Power Dialer ends it, so press End shift first.
-        </Banner>
-      )}
       {shift.signedOut && (
         <Banner tone="amber">
           Sign in to the dialer below with your own dialer password. Your shift starts once you're signed in.
@@ -201,7 +162,7 @@ export function ShiftConsole({
             <DialerFrame
               ref={frameRef}
               embedUrl={link.embedUrl}
-              onMessage={onMessage}
+              onMessage={onShiftMessage}
               height={Math.max(frameHeight, FRAME_MIN_HEIGHT)}
               title={`Dialer shift: ${campaign.name}`}
             />
@@ -243,7 +204,19 @@ const STATUS_LOOK: Record<ShiftStatus, { label: string; cls: string; dot: string
   problem: { label: "Not dialing", cls: "border-rose-400/40 bg-rose-500/10 text-rose-100", dot: "bg-rose-300" },
 };
 
-function StatusPill({ status, ending, startedAt }: { status: ShiftStatus | null; ending: boolean; startedAt: number }) {
+export function StatusPill({
+  status,
+  ending,
+  startedAt,
+  label,
+}: {
+  status: ShiftStatus | null;
+  ending: boolean;
+  /** Shows how long the shift has run. */
+  startedAt?: number;
+  /** Instead of the status's own words. */
+  label?: string;
+}) {
   const look = status
     ? STATUS_LOOK[status]
     : { label: "Opening…", cls: "border-white/10 bg-white/[0.04] text-slate-200", dot: "bg-slate-400 animate-pulse" };
@@ -253,7 +226,13 @@ function StatusPill({ status, ending, startedAt }: { status: ShiftStatus | null;
       className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-[2px] text-[11.5px] font-semibold ${look.cls}`}
     >
       <span className={`inline-block h-1.5 w-1.5 rounded-full ${look.dot}`} />
-      {ending ? "Ending…" : look.label} · <Elapsed since={startedAt} />
+      {ending ? "Ending…" : (label ?? look.label)}
+      {startedAt !== undefined && (
+        <>
+          {" · "}
+          <Elapsed since={startedAt} />
+        </>
+      )}
     </span>
   );
 }
@@ -265,9 +244,9 @@ function PauseResumeButton({
   onSend,
 }: {
   status: ShiftStatus | null;
-  pending: Command | null;
+  pending: ShiftCommand | null;
   disabled: boolean;
-  onSend: (command: Command) => void;
+  onSend: (command: ShiftCommand) => void;
 }) {
   if (pending) {
     const label = pending === "resume" ? "Resuming…" : status === "on_call" || status === "wrap_up" ? "Pausing after this call" : "Pausing…";
@@ -293,7 +272,7 @@ function PauseResumeButton({
   );
 }
 
-function HeaderButton({
+export function HeaderButton({
   onClick,
   disabled,
   pressed,
@@ -319,6 +298,36 @@ function HeaderButton({
   );
 }
 
+/** End shift, with its "are you sure" under it. */
+export function EndShiftButton({ running }: { running: RunningShift }) {
+  const { ending, shift } = running;
+  const [confirming, setConfirming] = useState(false);
+  const boxRef = useDismiss(confirming, () => setConfirming(false));
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        disabled={ending}
+        className="inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/10 px-2.5 py-1 text-[11.5px] font-semibold text-rose-100 hover:border-rose-300/60 disabled:opacity-50"
+      >
+        {ending ? <Loader2 size={11} className="animate-spin" /> : <Power size={11} />}
+        {ending ? "Ending…" : "End shift"}
+      </button>
+      {confirming && !ending && (
+        <EndShiftConfirm
+          inCall={isShiftInCall(shift.status)}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            endShift();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 function EndShiftConfirm({ inCall, onCancel, onConfirm }: { inCall: boolean; onCancel: () => void; onConfirm: () => void }) {
   return (
     <div role="dialog" aria-label="End this shift?" className="glass-menu absolute left-0 top-full mt-2 w-[300px] rounded-2xl p-3">
@@ -334,7 +343,7 @@ function EndShiftConfirm({ inCall, onCancel, onConfirm }: { inCall: boolean; onC
           onClick={onCancel}
           className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[12px] font-semibold text-slate-200 hover:border-white/20"
         >
-          Keep dialing
+          Keep my shift
         </button>
         <button
           type="button"

@@ -28,6 +28,8 @@ import type { SyncStatus } from "../lib/crmSync";
 import { Avatar, Menu, MenuItem, StatusDot, useDismiss } from "./ui";
 import { Notifications } from "./Notifications";
 import { TopTicker } from "./TopTicker";
+import { EndShiftFirst, ShiftBar, ShiftHost } from "./ShiftHost";
+import { blockedByShift } from "../lib/shiftStore";
 
 function BrandMark() {
   return (
@@ -227,11 +229,14 @@ export function Shell() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <TopBar />
+        <ShiftBar />
         <main className="glass-pane relative min-h-0 flex-1 overflow-hidden rounded-3xl">
           <Outlet />
+          <ShiftHost />
         </main>
       </div>
       <Notifications />
+      <EndShiftFirst />
       {toast && (
         <div className="glass-pane fixed right-3 top-3 z-[60] rounded-full px-3 py-1.5 text-[12px] text-white shadow-lg">
           {toast}
@@ -371,8 +376,9 @@ function UserMenu() {
           <MenuItem
             onClick={() => {
               setOpen(false);
-              // Signing out removes the dialer frame, which would end a live
-              // shift or call: same lock as leaving the page.
+              // Signing out removes the dialer frame, which would end a
+              // running shift or a live call: refused until it's over.
+              if (blockedByShift("sign-out")) return;
               if (isNavigationLocked()) {
                 reportBlockedNavigation();
                 return;
@@ -487,7 +493,7 @@ function TopBar() {
   }
 
   return (
-    <header ref={headerRef} className="glass-pane relative flex h-[72px] shrink-0 items-center gap-3 rounded-3xl px-4">
+    <header ref={headerRef} className="glass-pane relative z-30 flex h-[72px] shrink-0 items-center gap-3 rounded-3xl px-4">
       <form
         className="relative w-[320px] shrink-0"
         onSubmit={(event) => {

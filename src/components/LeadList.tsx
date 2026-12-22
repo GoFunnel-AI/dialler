@@ -16,6 +16,7 @@ import { formatRowWhen } from "../lib/format";
 import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { startSession } from "../lib/powerDialerStore";
+import { blockedByShift } from "../lib/shiftStore";
 import {
   bookingPillTone,
   bookingType,
@@ -172,6 +173,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   function startPowerDialer(mode: "all" | "selected") {
+    if (blockedByShift("call")) return;
     if (rows.length === 0) {
       flash("No leads in this list");
       return;
@@ -199,6 +201,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   }
 
   function startSingleLeadDialer(leadId: string) {
+    if (blockedByShift("call")) return;
     const sessionId = startSession({
       listTitle: list.title,
       listKey: key,

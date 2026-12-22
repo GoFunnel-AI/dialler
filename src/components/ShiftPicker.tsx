@@ -1,21 +1,16 @@
 /**
- * Power Dialer, before a shift: pick one of the dialer's campaigns and start
- * an auto-dial shift on it. Only campaigns a shift can run on are selectable;
- * the rest say why. A refused start shows the dialer's own reason.
+ * Power Dialer, before a shift: clicking one of the dialer's campaigns opens
+ * the dialer on it, paused. The campaign this browser used last comes first.
+ * Only campaigns a shift can run on can be clicked; the rest say why. A
+ * refused start shows the dialer's own reason.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, PlugZap, Radio, RefreshCw, Zap } from "lucide-react";
 import { ServerApiError } from "../lib/serverApi";
 import { loadShiftCampaigns, requestShiftLink, type ShiftCampaign, type ShiftLink } from "../lib/shiftApi";
-
-export interface ShiftSummary {
-  campaignName: string;
-  calls: number;
-  outcomes: number;
-  /** Why it ended, when the agent didn't simply end it; else null. */
-  reason: string | null;
-}
+import { lastUsedFirst } from "../lib/shiftState";
+import { lastCampaignId, type ShiftSummary } from "../lib/shiftStore";
 
 type Load =
   | { kind: "loading" }
@@ -30,21 +25,15 @@ export function ShiftPicker({
   onStarted: (link: ShiftLink, campaign: ShiftCampaign) => void;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [lastId] = useState(lastCampaignId);
+  /** The campaign whose shift is being opened. */
+  const [startingId, setStartingId] = useState<string | null>(null);
   const [startError, setStartError] = useState<ServerApiError | null>(null);
 
   const refresh = useCallback(() => {
     setLoad({ kind: "loading" });
     loadShiftCampaigns()
-      .then((campaigns) => {
-        setLoad({ kind: "ready", campaigns });
-        setSelectedId((prev) => {
-          if (prev && campaigns.some((c) => c.id === prev && c.canShift)) return prev;
-          const shiftable = campaigns.filter((c) => c.canShift);
-          return shiftable.length === 1 ? shiftable[0].id : null;
-        });
-      })
+      .then((campaigns) => setLoad({ kind: "ready", campaigns }))
       .catch((err: unknown) => setLoad({ kind: "error", error: asApiError(err) }));
   }, []);
 
@@ -52,23 +41,22 @@ export function ShiftPicker({
     refresh();
   }, [refresh]);
 
-  const campaigns = load.kind === "ready" ? load.campaigns : [];
-  const selected = campaigns.find((c) => c.id === selectedId && c.canShift) ?? null;
+  const campaigns = load.kind === "ready" ? lastUsedFirst(load.campaigns, lastId) : [];
 
-  const start = async () => {
-    if (!selected || starting) return;
-    setStarting(true);
+  const start = async (campaign: ShiftCampaign) => {
+    if (startingId) return;
+    setStartingId(campaign.id);
     setStartError(null);
     try {
-      const link = await requestShiftLink(selected.id);
-      onStarted(link, selected);
+      const link = await requestShiftLink(campaign.id);
+      onStarted(link, campaign);
     } catch (err) {
       const error = asApiError(err);
       setStartError(error);
       // The campaign is gone from the workspace: show the list as it is now.
       if (error.status === 404) refresh();
     } finally {
-      setStarting(false);
+      setStartingId(null);
     }
   };
 
@@ -80,14 +68,14 @@ export function ShiftPicker({
           <div>
             <h1 className="text-[22px] font-semibold tracking-tight text-white">Power Dialer</h1>
             <p className="mt-1 text-[13px] text-slate-400">
-              Pick a campaign and start an auto-dial shift. The dialer calls through the campaign's lists and puts
-              everyone who answers through to you, right here.
+              Click a campaign to open the dialer on it. It opens paused: press Resume when you're ready, and
+              everyone who answers is put through to you, right here.
             </p>
           </div>
           <button
             type="button"
             onClick={refresh}
-            disabled={load.kind === "loading"}
+            disabled={load.kind === "loading" || !!startingId}
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11.5px] font-semibold text-slate-200 hover:border-white/20 disabled:opacity-50"
           >
             <RefreshCw size={11} className={load.kind === "loading" ? "animate-spin" : ""} />
@@ -133,16 +121,15 @@ export function ShiftPicker({
           )}
 
           {load.kind === "ready" && campaigns.length > 0 && (
-            <ul className="space-y-2" role="radiogroup" aria-label="Campaigns">
+            <ul className="space-y-2" aria-label="Campaigns">
               {campaigns.map((c) => (
                 <li key={c.id}>
                   <CampaignOption
                     campaign={c}
-                    selected={c.id === selectedId}
-                    onSelect={() => {
-                      setSelectedId(c.id);
-                      setStartError(null);
-                    }}
+                    lastUsed={c.id === lastId}
+                    starting={c.id === startingId}
+                    busy={!!startingId}
+                    onOpen={() => void start(c)}
                   />
                 </li>
               ))}
@@ -151,21 +138,6 @@ export function ShiftPicker({
         </div>
 
         {startError && <StartProblem error={startError} />}
-
-        <div className="mt-5 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={start}
-            disabled={!selected || starting}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0a84ff] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#409cff] disabled:opacity-40"
-          >
-            {starting ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />}
-            {starting ? "Starting…" : "Start shift"}
-          </button>
-          <p className="text-[11.5px] text-slate-500">
-            The shift opens paused. Press Resume dialing when you're ready for the first call.
-          </p>
-        </div>
       </div>
     </div>
   );
@@ -173,36 +145,31 @@ export function ShiftPicker({
 
 function CampaignOption({
   campaign,
-  selected,
-  onSelect,
+  lastUsed,
+  starting,
+  busy,
+  onOpen,
 }: {
   campaign: ShiftCampaign;
-  selected: boolean;
-  onSelect: () => void;
+  lastUsed: boolean;
+  starting: boolean;
+  /** Some campaign is being opened: no second click. */
+  busy: boolean;
+  onOpen: () => void;
 }) {
-  const disabled = !campaign.canShift;
-  const ring = selected
-    ? "border-[#0a84ff]/70 bg-[#0a84ff]/[0.08]"
-    : "border-white/10 bg-white/[0.03] hover:border-white/20";
   return (
     <button
       type="button"
-      role="radio"
-      aria-checked={selected}
-      aria-disabled={disabled}
-      disabled={disabled}
-      onClick={onSelect}
+      disabled={!campaign.canShift || busy}
+      onClick={onOpen}
       className={`flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left transition ${
-        disabled ? "cursor-not-allowed border-white/5 bg-white/[0.015] opacity-60" : ring
+        !campaign.canShift
+          ? "cursor-not-allowed border-white/5 bg-white/[0.015] opacity-60"
+          : starting
+            ? "border-[#0a84ff]/70 bg-[#0a84ff]/[0.08]"
+            : "border-white/10 bg-white/[0.03] enabled:hover:border-[#0a84ff]/70 enabled:hover:bg-[#0a84ff]/[0.08] disabled:opacity-60"
       }`}
     >
-      <span
-        className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-          selected ? "border-[#0a84ff] bg-[#0a84ff]" : "border-white/25"
-        }`}
-      >
-        {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-      </span>
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="truncate text-[13.5px] font-semibold text-white">{campaign.name}</span>
@@ -210,9 +177,16 @@ function CampaignOption({
             {campaign.status === "active" ? "Active" : capitalise(campaign.status)}
           </Pill>
           <Pill tone="slate">{dialMethodLabel(campaign.dialMethod)}</Pill>
+          {lastUsed && <Pill tone="slate">Last used</Pill>}
         </span>
         {campaign.why && <span className="mt-1 block text-[12px] text-slate-400">{campaign.why}</span>}
       </span>
+      {campaign.canShift && (
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-semibold text-[#409cff]">
+          {starting ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
+          {starting ? "Opening…" : "Open dialer"}
+        </span>
+      )}
     </button>
   );
 }

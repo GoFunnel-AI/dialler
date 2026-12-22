@@ -1,5 +1,5 @@
 /**
- * What the Power Dialer page knows about a running auto-dial shift, built
+ * What the CRM knows about a running auto-dial shift, built
  * only from what the GoFunnel dialer frame tells it (GoFunnel dialer API
  * guide, "Auto-dial in your app" → "What the frame tells your page"):
  *
@@ -148,4 +148,54 @@ export function shiftReducer(state: ShiftState, message: FrameMessage, now: numb
 /** Why the shift ended, when it was not simply ended (`reason: "ended"`); else null. */
 export function shiftEndReason(reason: string | null): string | null {
   return reason && reason !== "ended" ? reason : null;
+}
+
+export type ShiftCommand = "pause" | "resume";
+
+/** On the line, or its outcome not saved yet: a pause waits for the save. */
+export function isShiftInCall(status: ShiftStatus | null): boolean {
+  return status === "on_call" || status === "wrap_up";
+}
+
+/** Is a Pause / Resume still unanswered after the frame said `status`? A pause asked for during a call is, until the save. */
+export function pendingAfterStatus(pending: ShiftCommand | null, status: ShiftStatus | null): ShiftCommand | null {
+  return pending === "pause" && isShiftInCall(status) ? pending : null;
+}
+
+/**
+ * Must leaving the Power Dialer page send a pause? Yes when calls may still
+ * come: ready, during a call (the pause waits for its save), or a Resume that
+ * was just pressed. Not when a pause is already on its way, nor when already
+ * paused, so a pause reason picked in the dialer stays.
+ */
+export function leavingNeedsPause(status: ShiftStatus | null, pending: ShiftCommand | null): boolean {
+  if (pending === "pause") return false;
+  return status === "ready" || isShiftInCall(status) || pending === "resume";
+}
+
+/** The shift in a few words, for the bar on the other pages. */
+export function shiftBarLabel(shift: ShiftState): string {
+  if (shift.signedOut) return "Sign in to the dialer";
+  switch (shift.status) {
+    case null:
+      return "Opening…";
+    case "connecting":
+      return "Connecting";
+    case "paused":
+      return "Paused";
+    case "ready":
+      return "Pausing…";
+    case "on_call":
+      return `On a call with ${shift.call?.name ?? "a lead"}`;
+    case "wrap_up":
+      return "Wrap-up";
+    case "problem":
+      return "Not dialing";
+  }
+}
+
+/** The last used campaign first; the rest keep the dialer's order. */
+export function lastUsedFirst<T extends { id: string }>(campaigns: T[], lastId: string | null): T[] {
+  const last = campaigns.find((c) => c.id === lastId);
+  return last ? [last, ...campaigns.filter((c) => c !== last)] : campaigns;
 }
