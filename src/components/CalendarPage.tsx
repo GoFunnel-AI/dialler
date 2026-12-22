@@ -11,6 +11,7 @@ import {
   shiftCivil,
   formatTime,
   formatDayYear,
+  zonedETISO,
 } from "../lib/format";
 import {
   buildCalendarEvents,
@@ -27,11 +28,13 @@ import {
   nowOffsetPct,
   sameCivilDay,
   startOfWeekET,
+  withGoogleCalls,
   type CalEvent,
   type EdgeKind,
   type EventType,
 } from "../lib/calendar";
 import { byId } from "../lib/byLead";
+import { useGoogleCalls } from "../lib/googleCalls";
 import { bookedViaLabel, bookingPillTone, bookingType } from "../lib/labels";
 import { Avatar, OppChip, PageHeader, PILL_BASE, pillToneClass, useDismiss } from "./ui";
 
@@ -82,17 +85,18 @@ export function CalendarPage() {
   const [closerPick, setCloserPick] = useState<string>(ALL_CLOSERS);
   const [selected, setSelected] = useState<CalEvent | null>(null);
 
-  const allEvents = useMemo(() => buildCalendarEvents(state), [state]);
-  // The pickers list the team's setters / closers, plus anyone else on a saved set.
-  const setterOptions = useMemo(() => withNames(team.setters, allEvents.map((ev) => ev.setter)), [team.setters, allEvents]);
-  const closerOptions = useMemo(() => withNames(team.closers, allEvents.map((ev) => ev.closer)), [team.closers, allEvents]);
-
   const weekStart = useMemo(() => {
     const base = startOfWeekET(now);
     return shiftCivil(base.y, base.m, base.d, offsetWeeks * 7);
   }, [now, offsetWeeks]);
 
   const days = useMemo(() => daysOfWeek(weekStart), [weekStart]);
+
+  const google = useGoogleCalls(zonedETISO(weekStart.y, weekStart.m, weekStart.d, 0, 0));
+  const allEvents = useMemo(() => withGoogleCalls(buildCalendarEvents(state), google.calls), [state, google.calls]);
+  // The pickers list the team's setters / closers, plus anyone else on a saved set.
+  const setterOptions = useMemo(() => withNames(team.setters, allEvents.map((ev) => ev.setter)), [team.setters, allEvents]);
+  const closerOptions = useMemo(() => withNames(team.closers, allEvents.map((ev) => ev.closer)), [team.closers, allEvents]);
 
   const todayCivil = civilInET(now);
   const isCivilToday = (c: { y: number; m: number; d: number }) =>
@@ -225,6 +229,11 @@ export function CalendarPage() {
           </button>
         </div>
         {emptyWeekText && <span className="text-[12px] text-slate-400">{emptyWeekText}</span>}
+        {google.unreadable.length > 0 && (
+          <span className="text-[12px] text-amber-200">
+            Can't read {google.unreadable.join(", ")} in Google Calendar, so calls added there may be missing.
+          </span>
+        )}
         <div className="ml-auto text-[13px] font-medium text-slate-300">
           {etWeekRangeLabel(days[0]!, days[6]!)}
         </div>
@@ -647,7 +656,7 @@ function EventPopover({
   const isBlock = meta.family === "block";
   const isMeeting = meta.family === "meeting";
 
-  const bookingTypeLabel = isBooking ? bookingType(event) : null;
+  const bookingTypeLabel = isBooking && !event.fromGoogle ? bookingType(event) : null;
   const bookingTone = bookingTypeLabel ? bookingPillTone(bookingTypeLabel) : null;
 
   // Panel colour: near-opaque dark glass so it reads over any calendar event.
@@ -758,6 +767,13 @@ function EventPopover({
               <dd>
                 <OppChip status={event.oppStatus} />
               </dd>
+            </>
+          )}
+
+          {event.fromGoogle && (
+            <>
+              <dt className="text-[12px] text-slate-500">Booked Via</dt>
+              <dd className="text-slate-100">Google Calendar</dd>
             </>
           )}
 

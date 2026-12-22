@@ -16,10 +16,12 @@ import { useTeam } from "../state/TeamContext";
 import { tzForPhone, tzLabel } from "../lib/leadTz";
 import { bookerPatch } from "../lib/leadHolder";
 import { bookInCalendly, useCalendlyWeek } from "../lib/calendly";
+import { useGoogleCalls } from "../lib/googleCalls";
 import { bookingPillTone, bookingType } from "../lib/labels";
 import { civilInET, formatDayYear, formatTime, shiftCivil, zonedETISO } from "../lib/format";
 import {
   buildCalendarEvents,
+  withGoogleCalls,
   DAY_START_HOUR,
   daysOfWeek,
   EDGE_COLORS,
@@ -137,7 +139,8 @@ export function BookPanel({
   const isCivilToday = (c: { y: number; m: number; d: number }) =>
     c.y === todayCivil.y && c.m === todayCivil.m && c.d === todayCivil.d;
 
-  const allEvents = useMemo(() => buildCalendarEvents(state), [state]);
+  const { calls: googleCalls } = useGoogleCalls(weekStartISO);
+  const allEvents = useMemo(() => withGoogleCalls(buildCalendarEvents(state), googleCalls), [state, googleCalls]);
 
   const visibleEvents = useMemo(() => {
     // Team View shows every closer's bookings + blocks + team meetings.

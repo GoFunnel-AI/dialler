@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCalendarEvents, etDayLabel, etWeekRangeLabel } from "./calendar";
+import { buildCalendarEvents, etDayLabel, etWeekRangeLabel, withGoogleCalls } from "./calendar";
 import { emptyEntities } from "./crmRecords";
 import type { CrmState, Lead, Opportunity } from "../types";
 
@@ -90,4 +90,21 @@ test("a call with its own closer shows under them, not under the lead's closer",
     ),
   );
   assert.deepEqual(events.map((e) => [e.oppId, e.closer]), [["own", "Sam Lee"], ["lead", "Raff Talbot"]]);
+});
+
+test("Google Calendar calls are added, but not one the closer already has at that time", () => {
+  const sets = (status: string) =>
+    buildCalendarEvents(
+      state(
+        [{ id: "l1", name: "Dana Ortiz", setter: "", closer: "Sam Lee" }],
+        [{ id: "o1", leadId: "l1", status: status as Opportunity["status"], demoAt: "2026-12-23T18:00:00.000Z", setAt: "2026-12-22T15:00:00Z" }],
+      ),
+    );
+  const call = { id: "g1", closer: "Sam Lee", leadName: "Dana", startISO: "2026-12-23T18:00:00.000Z", endISO: "2026-12-23T18:45:00.000Z" };
+  const added = (status: string, c: typeof call & { leadId?: string }) => withGoogleCalls(sets(status), [c]).length - 1;
+  assert.equal(added("Demo Booked", call), 0);
+  assert.equal(added("Cancelled", call), 1);
+  assert.equal(added("Demo Booked", { ...call, closer: "Raff Talbot" }), 1);
+  assert.equal(added("Demo Booked", { ...call, leadId: "l2" }), 1);
+  assert.equal(added("Demo Booked", { ...call, startISO: "2026-12-23T19:00:00.000Z" }), 1);
 });
