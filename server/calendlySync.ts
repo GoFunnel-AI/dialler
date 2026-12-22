@@ -91,26 +91,18 @@ async function saveInvitee(tx: Tx, event: CalendlyEvent, invitee: CalendlyInvite
   const leadId = knownLead ?? contact?.leadId;
   const who = leadId ? { leadId, contactId: contact?.id ?? "" } : null;
 
-  // Someone can cancel and book the same time again, or book it twice: a
-  // called-off set isn't this booking, and each set belongs to one booking only.
+  // Each set belongs to one booking: someone can cancel and book the same time
+  // again, or book it twice. A set at this time that no booking has yet is this
+  // one, even if the team already marked it cancelled or rescheduled.
   let set: Opportunity | null = null;
   if (known) {
     set = (await readSets(tx, { id: known.opp_id }))[0] ?? null;
   } else if (who) {
-    const sets = await readSets(tx, { leadId: who.leadId });
-    set = setAtTime(sets.filter((o) => o.status !== "Cancelled" && o.status !== "Rescheduled"), event.start_time);
-  }
-  if (set) {
-    const [other] = await tx`select 1 from crm_calendly_bookings where opp_id = ${set.id} and invitee_id <> ${inviteeId}`;
-    if (other) set = null;
-  }
-
-  if (cancelled) {
-    await tx`update crm_calendly_requests set state = 'cancelled' where invitee_id = ${inviteeId}`;
-    if (!who || !set || set.status !== "Demo Booked") return "nothing";
-    await patch(tx, "crm_opportunities", set.id, { status: invitee.rescheduled ? "Rescheduled" : "Cancelled" });
-    await insertNew(tx, "crm_activities", timelineEntry(event, invitee, who, invitee.rescheduled ? "moved" : "cancelled", closer));
-    return invitee.rescheduled ? "moved" : "cancelled";
+    const taken = await tx<{ opp_id: string }[]>`
+      select opp_id from crm_calendly_bookings where lead_id = ${who.leadId} and invitee_id <> ${inviteeId}
+    `;
+    const free = (await readSets(tx, { leadId: who.leadId })).filter((o) => !taken.some((t) => t.opp_id === o.id));
+    set = setAtTime(free.filter((o) => o.status === "Demo Booked"), event.start_time) ?? setAtTime(free, event.start_time);
   }
 
   const remember = (oppId: string, forLead: string) =>
@@ -118,6 +110,16 @@ async function saveInvitee(tx: Tx, event: CalendlyEvent, invitee: CalendlyInvite
       insert into crm_calendly_bookings (invitee_id, opp_id, lead_id) values (${inviteeId}, ${oppId}, ${forLead})
       on conflict (invitee_id) do nothing
     `;
+  if (cancelled) {
+    await tx`update crm_calendly_requests set state = 'cancelled' where invitee_id = ${inviteeId}`;
+    if (!who || !set) return "nothing";
+    await remember(set.id, who.leadId);
+    if (set.status !== "Demo Booked") return "nothing";
+    await patch(tx, "crm_opportunities", set.id, { status: invitee.rescheduled ? "Rescheduled" : "Cancelled" });
+    await insertNew(tx, "crm_activities", timelineEntry(event, invitee, who, invitee.rescheduled ? "moved" : "cancelled", closer));
+    return invitee.rescheduled ? "moved" : "cancelled";
+  }
+
   if (who && set) {
     await remember(set.id, who.leadId);
     return "alreadyInCrm";
