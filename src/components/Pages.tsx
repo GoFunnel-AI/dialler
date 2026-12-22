@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Camera, Trash2 } from "lucide-react";
 import { byId } from "../lib/byLead";
-import { useGrowingRows } from "../lib/growingRows";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
 import { useTeam } from "../state/TeamContext";
@@ -13,16 +12,17 @@ import {
   useProfilePhoto,
 } from "../lib/profilePhotos";
 import { serverApi } from "../lib/serverApi";
+import { Pager, usePage } from "./Pager";
 import { Avatar, PageHeader, PILL_BASE, pillToneClass, StatusDot } from "./ui";
 
 export function ContactsPage() {
   const { state } = useCrm();
   const rows = useMemo(() => [...state.contacts].sort((a, b) => a.name.localeCompare(b.name)), [state.contacts]);
-  const { shown, more, endRef } = useGrowingRows(rows.length, "contacts");
+  const { page, setPage, start, end, scrollRef } = usePage(rows.length);
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Contacts" meta={String(rows.length)} />
-      <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+      <div ref={scrollRef} className="thin-scroll min-h-0 flex-1 overflow-auto">
         <table className="w-full text-left">
           <thead className="sticky top-0 bg-[#1c1c1e] text-[11px] font-semibold uppercase tracking-wide text-white/45">
             <tr>
@@ -34,7 +34,7 @@ export function ContactsPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, shown).map((contact) => {
+            {rows.slice(start, end).map((contact) => {
               const lead = byId(state.leads, contact.leadId);
               return (
                 <tr key={contact.id} className="border-b border-slate-100">
@@ -56,8 +56,8 @@ export function ContactsPage() {
             })}
           </tbody>
         </table>
-        {more && <div ref={endRef} className="h-px" aria-hidden />}
       </div>
+      <Pager total={rows.length} page={page} onPage={setPage} />
     </div>
   );
 }

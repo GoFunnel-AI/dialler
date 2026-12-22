@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, CircleSlash, Mail, MessageSquare, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
 import { useLockAwareNavigate } from "../lib/navigationLock";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
@@ -14,7 +14,6 @@ import {
 } from "../lib/views";
 import { dialerViewId } from "../lib/dialerViews";
 import { forLead } from "../lib/byLead";
-import { useGrowingRows } from "../lib/growingRows";
 import { formatRowWhen } from "../lib/format";
 import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
@@ -41,25 +40,28 @@ import {
   tzOffsetLabel,
 } from "../lib/listFormat";
 import { isMissedInbound } from "../lib/callLabels";
+import { Pager, usePage } from "./Pager";
 import { SendToDialer } from "./SendToDialer";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
-type SortKey =
-  | "name"
-  | "status"
-  | "owner"
-  | "source"
-  | "last"
-  | "opp"
-  | "created"
-  | "demo"
-  | "channel"
-  | "age"
-  | "optin"
-  | "booking"
-  | "closed"
-  | "countdown"
-  | "disposition";
+const SORT_KEYS = [
+  "name",
+  "status",
+  "owner",
+  "source",
+  "last",
+  "opp",
+  "created",
+  "demo",
+  "channel",
+  "age",
+  "optin",
+  "booking",
+  "closed",
+  "countdown",
+  "disposition",
+] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 
 /**
  * Dec 2026 (Raff): declarative column config. Every smart list resolves to
@@ -121,11 +123,15 @@ export function LeadList({ listKey }: { listKey?: string }) {
         dir: view.sortDir ?? "desc",
       }
     : { key: "last", dir: "desc" };
-  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>(defaultSort);
+  // A sort the person picked is in the address, next to the page, so going back
+  // from a lead shows the same rows. Another list has its own address.
+  const [params, setParams] = useSearchParams();
+  const pickedSort = SORT_KEYS.find((k) => k === params.get("sort"));
+  const sort: { key: SortKey; dir: "asc" | "desc" } = pickedSort
+    ? { key: pickedSort, dir: params.get("dir") === "asc" ? "asc" : "desc" }
+    : defaultSort;
   useEffect(() => {
-    setSort(defaultSort);
     setSelected(new Set());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewId, key]);
 
   // Tick every second so the Urgent list stays live and its age columns update.
@@ -139,7 +145,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const latest = useMemo(() => latestByLead(state.activities), [state.activities]);
 
   const list = getList(key, state, undefined, me);
-  const { shown, more, endRef } = useGrowingRows(list.leads.length, `${key}|${sort.key}|${sort.dir}`);
+  const { page, setPage, start, end, scrollRef } = usePage(list.leads.length);
 
   if (viewId && !view) {
     return <div className="p-8 text-slate-600">That smart view doesn't exist.</div>;
@@ -155,11 +161,9 @@ export function LeadList({ listKey }: { listKey?: string }) {
   );
 
   function toggle(next: SortKey) {
-    setSort((current) =>
-      current.key === next
-        ? { key: next, dir: current.dir === "asc" ? "desc" : "asc" }
-        : { key: next, dir: next === "name" ? "asc" : "desc" },
-    );
+    const dir = sort.key === next ? (sort.dir === "asc" ? "desc" : "asc") : next === "name" ? "asc" : "desc";
+    // No page: a new order starts from page 1.
+    setParams({ sort: next, dir }, { replace: true });
   }
 
   function toggleRow(leadId: string) {
@@ -302,7 +306,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
           </span>
         </div>
       )}
-      <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+      <div ref={scrollRef} className="thin-scroll min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-10 bg-[#1c1c1e] text-[11px] font-semibold uppercase tracking-wide text-white/45">
             <tr>
@@ -334,7 +338,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, shown).map((lead) => {
+            {rows.slice(start, end).map((lead) => {
               const ctx: ColumnCtx = { lead, state, latest, now };
               return (
                 <tr
@@ -376,9 +380,9 @@ export function LeadList({ listKey }: { listKey?: string }) {
             })}
           </tbody>
         </table>
-        {more && <div ref={endRef} className="h-px" aria-hidden />}
         {rows.length === 0 && <p className="px-6 py-10 text-slate-500">No leads in this view.</p>}
       </div>
+      <Pager total={rows.length} page={page} onPage={setPage} />
     </div>
   );
 }

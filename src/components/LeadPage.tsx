@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 // CLOSERS and SETTERS lists are no longer needed on the lead page — the
 // Setter and Closer field dropdowns were removed on 17 Dec per Raff.
+import { listPathWithSearch } from "../lib/paging";
 import { formatCountdown, formatRowWhen } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
@@ -153,7 +154,7 @@ export function LeadPage() {
       <NavigationLockBanner />
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2">
         <div className="flex min-w-0 items-center gap-2 text-slate-500">
-          <BreadcrumbLink to={listHref} label={list.title} />
+          <BreadcrumbLink to={listPathWithSearch(listHref)} label={list.title} />
           <span>/</span>
           <Avatar name={lead.name} size={16} rounded="lg" />
           <span className="truncate font-medium text-slate-800">{lead.name}</span>
