@@ -1,0 +1,143 @@
+/**
+ * push-stops: a lead the CRM says shouldn't be auto-dialed (booked, won, a
+ * bad fit) comes off the dialer's lists. Run every minute by the schedule
+ * (api/push/stops.ts); the rule and the diff are in ./pushStopsPlan.ts.
+ *
+ * Dialer side (guide: "Stops"): POST /stops with no scope takes people off
+ * EVERY list in the workspace and out of the dialing queue. It is not Do Not
+ * Call: a later list, trigger or hand-pick can add them back, and a rep can
+ * still dial them by hand. POST /stops/release only clears the stop record:
+ * nobody is put back on a list.
+ *
+ * Where it keeps its place: `crm_dialer_stops` (server only,
+ * supabase/migrations/20261222152000_crm_dialer_stops.sql), one row per phone
+ * the CRM stopped, with why; `released_at` once the CRM released it. Its
+ * `crm_sync_state` row "push-stops" holds the last run's result.
+ *
+ * One run, in one database transaction:
+ * 1. Takes the lane's lock; a second run at the same moment answers "busy".
+ * 2. Reads every lead's status and Do Not Call flag, every set's status,
+ *    every contact's phone, and the stops it already sent.
+ * 3. Sends only the difference: new stops in one request, releases in
+ *    another (at most MAX_PER_RUN each; the rest go next minute). A request
+ *    the dialer doesn't accept is logged and retried next run; nothing is
+ *    recorded for it. Re-running changes nothing.
+ */
+
+import { crmDb } from "./crmDb.js";
+import { gofunnelRest } from "./gofunnel.js";
+import { planStops, type CrmContactRow, type CrmLeadRow, type CrmSetRow, type SentStop } from "./pushStopsPlan.js";
+
+const STATE_NAME = "push-stops";
+/** The lock only this lane takes. */
+const LOCK_KEY = 7_160_421_004;
+/** The dialer takes 5,000 a request; a run sends at most one stop and one release request. */
+const MAX_PER_RUN = 1000;
+
+export interface PushStopsResult {
+  at: string;
+  /** False when another run held the lock: nothing was done. */
+  ran: boolean;
+  dryRun: boolean;
+  /** Phones the CRM wants off the dialer's lists right now. */
+  wanted: number;
+  /** Phones stopped by this run (accepted by the dialer). */
+  stopped: number;
+  /** Phones whose CRM stop this run released. */
+  released: number;
+  /** Stops and releases left for the next run. */
+  waiting: number;
+  /** Requests the dialer didn't accept this run (retried next run). */
+  errors: string[];
+  /** Dry run only: what a real run would send. */
+  plan?: { stop: { phone: string; reason: string }[]; release: string[] };
+}
+
+type DialerError = { error?: { code?: string; message?: string } };
+
+const e164 = (phone10: string) => `+1${phone10}`;
+/** What the dialer's Stopped people list shows as the reason. */
+const dialerReason = (reason: string) => `CRM: ${reason}`.slice(0, 120);
+
+function refusal(what: string, status: number, body: DialerError): string {
+  return `${what}: ${status} ${body.error?.code ?? ""} ${body.error?.message ?? ""}`.trim();
+}
+
+export async function pushStops(options: { dryRun?: boolean } = {}): Promise<PushStopsResult> {
+  const dryRun = options.dryRun === true;
+  const db = crmDb();
+  const at = new Date().toISOString();
+  return db.begin(async (tx) => {
+    const result: PushStopsResult = { at, ran: false, dryRun, wanted: 0, stopped: 0, released: 0, waiting: 0, errors: [] };
+    const [lock] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${LOCK_KEY}) as locked`;
+    if (!lock?.locked) return result;
+    result.ran = true;
+
+    const leads = await tx<CrmLeadRow[]>`
+      select id, coalesce(data ->> 'status', '') as status, coalesce(data -> 'dnc' = 'true'::jsonb, false) as dnc
+      from crm_leads`;
+    const sets = await tx<CrmSetRow[]>`
+      select lead_id as "leadId", coalesce(data ->> 'status', '') as status
+      from crm_opportunities where lead_id is not null`;
+    const contacts = await tx<CrmContactRow[]>`
+      select lead_id as "leadId", coalesce(data ->> 'phone', '') as phone
+      from crm_contacts where lead_id is not null`;
+    const sent = await tx<SentStop[]>`
+      select phone10, reason, lead_id as "leadId" from crm_dialer_stops where released_at is null`;
+
+    const plan = planStops({ leads, sets, contacts, sent, max: MAX_PER_RUN });
+    result.wanted = plan.wanted;
+    result.waiting = plan.waiting;
+    if (dryRun) {
+      result.plan = { stop: plan.stop.map((s) => ({ phone: e164(s.phone10), reason: s.reason })), release: plan.release.map(e164) };
+      return result;
+    }
+
+    if (plan.stop.length) {
+      const res = await gofunnelRest<{ accepted?: number; invalid?: string[] } & DialerError>("POST", "/stops", {
+        stops: plan.stop.map((s) => ({ phone: e164(s.phone10), reason: dialerReason(s.reason) })),
+      });
+      if (res.status === 202 || res.status === 200) {
+        // A number the dialer calls invalid isn't recorded, so it's tried again (dialablePhone rules these out).
+        const invalid = new Set((res.body.invalid ?? []).map((raw) => raw.replace(/\D/g, "").slice(-10)));
+        if (invalid.size) console.warn("[push-stops] the dialer called numbers invalid:", invalid.size);
+        const rows = plan.stop
+          .filter((s) => !invalid.has(s.phone10))
+          .map((s) => ({ phone10: s.phone10, lead_id: s.leadId, reason: s.reason }));
+        if (rows.length) {
+          await tx`
+            insert into crm_dialer_stops (phone10, lead_id, reason, stopped_at, released_at)
+            select x.phone10, x.lead_id, x.reason, now(), null
+            from jsonb_to_recordset(${tx.json(rows as never)}::jsonb) as x(phone10 text, lead_id text, reason text)
+            on conflict (phone10) do update
+              set lead_id = excluded.lead_id, reason = excluded.reason, stopped_at = now(), released_at = null
+          `;
+        }
+        result.stopped = rows.length;
+      } else {
+        result.errors.push(refusal("stops", res.status, res.body));
+      }
+    }
+
+    if (plan.release.length) {
+      const res = await gofunnelRest<{ released?: string[]; not_stopped?: string[] } & DialerError>("POST", "/stops/release", {
+        phones: plan.release.map(e164),
+      });
+      if (res.status === 200 || res.status === 202) {
+        // Released, or already not stopped: either way the CRM's stop is no longer in force.
+        await tx`update crm_dialer_stops set released_at = now() where phone10 = any(${plan.release}::text[]) and released_at is null`;
+        result.released = plan.release.length;
+      } else {
+        result.errors.push(refusal("release", res.status, res.body));
+      }
+    }
+
+    if (result.errors.length) console.error("[push-stops] the dialer didn't accept:", result.errors.join(" | "));
+    // Its own row only: when it last ran and what it did.
+    await tx`
+      insert into crm_sync_state (name, data, updated_at) values (${STATE_NAME}, ${tx.json({ lastRun: result } as never)}, now())
+      on conflict (name) do update set data = excluded.data, updated_at = now()
+    `;
+    return result;
+  });
+}
