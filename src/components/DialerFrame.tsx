@@ -69,7 +69,7 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
   }, []);
 
   const origin = safeOrigin(embedUrl);
-  const src = darkUrl(embedUrl);
+  const src = crmLook(embedUrl);
 
   useImperativeHandle(
     ref,
@@ -112,11 +112,26 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
   );
 });
 
-/** The dialer in dark, like the CRM around it (guide: "Light or dark works as for the call card"). */
-function darkUrl(url: string): string {
+/**
+ * The CRM's own colours for the dialer inside the frame (six hex digits, no #).
+ * GoFunnel uses them only while this workspace's look is `custom`; until then
+ * the dialer is simply dark. Colours it can't read on each other are adjusted there.
+ */
+const CRM_COLOURS = {
+  background: "141416",
+  surface: "1c1c1e",
+  border: "2e2e31",
+  text: "f5f5f7",
+  mutedText: "a1a1aa",
+  accent: "0a84ff",
+};
+
+/** The dialer dressed like the CRM around it. */
+function crmLook(url: string): string {
   try {
     const u = new URL(url);
     u.searchParams.set("theme", "dark");
+    u.searchParams.set("colors", Object.entries(CRM_COLOURS).map((pair) => pair.join("-")).join("_"));
     return u.toString();
   } catch {
     return url;
