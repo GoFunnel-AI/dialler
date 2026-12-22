@@ -454,7 +454,9 @@ function colTimeEst(mode: "todays" | "future"): ColumnDef {
         mode === "future"
           ? futureSetOpp(lead.id, state.opportunities)
           : todaysSetOpp(lead.id, state.opportunities);
-      return <>{opp ? formatTimeEst(opp.demoAt) : "—"}</>;
+      // The day too ("Today · …" / "Dec 23 · …"): a set booked today is often
+      // for another day, and every future set is.
+      return <>{opp ? formatDayAndTimeEst(opp.demoAt) : "—"}</>;
     },
   };
 }
