@@ -15,6 +15,7 @@ import { useCrm } from "../state/CrmContext";
 import { useTeam } from "../state/TeamContext";
 import { tzForPhone, tzLabel } from "../lib/leadTz";
 import { bookerPatch } from "../lib/leadHolder";
+import { bookingPillTone, bookingType } from "../lib/labels";
 import { civilInET, formatDayYear, formatTime, shiftCivil, zonedETISO } from "../lib/format";
 import {
   buildCalendarEvents,
@@ -54,21 +55,19 @@ const DEFAULT_CALL_MIN = 30;
 const HOUR_PX = 40;
 const TIME_COL_PX = 52;
 
-// Booking type options Raff asked for on 17 Dec. The storage label we save
-// to the opportunity still uses the short enum from `types.ts`
-// (`Direct` / `Triage` / `Outbound` / `DM Setter`).
+// The booking types Raff asked for (22 Dec), in his order. `tag` is the short
+// pill beside each option; the set itself is named by `bookingType()`.
 type BookingTypeOption = {
-  id: "direct-triage" | "outbound-dm" | "in-app-closer";
   label: string;
-  shortLabel: "Triage" | "Outbound" | "Direct";
-  tone: "amber" | "sky" | "violet";
-  bookedVia: "setter" | "outbound" | "direct";
+  tag: "Direct" | "Triage" | "Outbound";
+  bookedVia: "direct" | "setter" | "phoneSetter" | "dmSetter";
 };
 
 const BOOKING_TYPE_OPTIONS: BookingTypeOption[] = [
-  { id: "direct-triage", label: "Direct Triage", shortLabel: "Triage", tone: "amber", bookedVia: "setter" },
-  { id: "outbound-dm", label: "Outbound DM Setter", shortLabel: "Outbound", tone: "violet", bookedVia: "outbound" },
-  { id: "in-app-closer", label: "In-App Booking Closer", shortLabel: "Direct", tone: "sky", bookedVia: "direct" },
+  { label: "Direct", tag: "Direct", bookedVia: "direct" },
+  { label: "Direct Triage", tag: "Triage", bookedVia: "setter" },
+  { label: "Outbound Phone Setter", tag: "Outbound", bookedVia: "phoneSetter" },
+  { label: "Outbound DM Setter", tag: "Outbound", bookedVia: "dmSetter" },
 ];
 
 const ROUND_ROBIN = "Round Robin";
@@ -95,17 +94,13 @@ export function BookPanel({
   const [phone, setPhone] = useState(contact?.phone ?? "");
   const [whatsapp, setWhatsapp] = useState<boolean>(lead.whatsappGroupCreated ?? false);
   const [notes, setNotes] = useState("");
-  const [bookingTypeId, setBookingTypeId] = useState<BookingTypeOption["id"]>(
-    lead.closer ? "direct-triage" : "in-app-closer",
-  );
+  const [bookedVia, setBookedVia] = useState<BookingTypeOption["bookedVia"]>(lead.closer ? "setter" : "direct");
   const [closer, setCloser] = useState<string>(lead.closer || ROUND_ROBIN);
   const [slot, setSlot] = useState<string>("");
   const [slotSetterPulse, setSlotSetterPulse] = useState(0);
 
-  const bookingType = useMemo(
-    () => BOOKING_TYPE_OPTIONS.find((o) => o.id === bookingTypeId) ?? BOOKING_TYPE_OPTIONS[0]!,
-    [bookingTypeId],
-  );
+  const typeOption = BOOKING_TYPE_OPTIONS.find((o) => o.bookedVia === bookedVia) ?? BOOKING_TYPE_OPTIONS[0]!;
+  const typeTone = bookingPillTone(bookingType({ bookedVia }));
 
   // ---------- Right-hand calendar state ----------
   const now = useMemo(() => new Date(), []);
@@ -215,7 +210,7 @@ export function BookPanel({
       note: notes.trim(),
       setAt: nowIso,
       demoAt: slot,
-      bookedVia: bookingType.bookedVia,
+      bookedVia,
       confirmed: true,
       confirmationStatus: "Confirmed",
     });
@@ -225,7 +220,7 @@ export function BookPanel({
       kind: "meeting",
       at: nowIso,
       user: me,
-      body: `Booked ${bookingType.shortLabel}${effectiveCloser ? ` with ${effectiveCloser}` : ""} · ${formatDayYear(slot)}, ${formatTime(slot)}${whatsapp ? " · WhatsApp group created" : ""}`,
+      body: `Booked ${bookingType({ bookedVia })}${effectiveCloser ? ` with ${effectiveCloser}` : ""} · ${formatDayYear(slot)}, ${formatTime(slot)}${whatsapp ? " · WhatsApp group created" : ""}`,
     });
     // Persist WhatsApp group tick + updated phone/email on the lead so the
     // lead page reflects the handoff state next time it opens.
@@ -277,7 +272,7 @@ export function BookPanel({
             </div>
             <h2 className="mt-1 truncate text-[17px] font-semibold text-white">{lead.name}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-              <span className={`${PILL_BASE} ${pillToneClass(bookingType.tone)}`}>{bookingType.label}</span>
+              <span className={`${PILL_BASE} ${pillToneClass(typeTone)}`}>{typeOption.label}</span>
               <span className={`${PILL_BASE} ${pillToneClass("slate")}`}>{DEFAULT_CALL_MIN}-min slot</span>
               <span className="inline-flex items-center gap-1">
                 <Lock size={10} /> Lead-local time ({tz})
@@ -321,12 +316,12 @@ export function BookPanel({
               <Field label="Booking Type">
                 <div className="grid gap-1.5">
                   {BOOKING_TYPE_OPTIONS.map((opt) => {
-                    const active = opt.id === bookingTypeId;
+                    const active = opt.bookedVia === bookedVia;
                     return (
                       <button
-                        key={opt.id}
+                        key={opt.bookedVia}
                         type="button"
-                        onClick={() => setBookingTypeId(opt.id)}
+                        onClick={() => setBookedVia(opt.bookedVia)}
                         className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[12.5px] transition ${
                           active
                             ? "border-white/25 bg-white/[0.08] text-white"
@@ -334,7 +329,7 @@ export function BookPanel({
                         }`}
                       >
                         <span className="font-medium">{opt.label}</span>
-                        <span className={`${PILL_BASE} ${pillToneClass(opt.tone)}`}>{opt.shortLabel}</span>
+                        <span className={`${PILL_BASE} ${pillToneClass(bookingPillTone(bookingType(opt)))}`}>{opt.tag}</span>
                       </button>
                     );
                   })}

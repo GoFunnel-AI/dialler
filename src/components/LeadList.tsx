@@ -469,7 +469,7 @@ function colBookingType(): ColumnDef {
       const opp = primaryOpp(lead.id, state.opportunities);
       const type = bookingType(opp);
       return (
-        <span className={`${PILL_BASE} ${pillToneClass(bookingPillTone(type))}`}>{type}</span>
+        <span className={`${PILL_BASE} ${pillToneClass(bookingPillTone(type))} whitespace-nowrap`}>{type}</span>
       );
     },
   };

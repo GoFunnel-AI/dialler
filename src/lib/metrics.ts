@@ -337,7 +337,7 @@ export interface TickerCounts {
   setsTodayBySetter: Record<string, number>;
 }
 
-const OUTBOUND_VIA = new Set<Opportunity["bookedVia"]>([undefined, "setter", "outbound"]);
+const OUTBOUND_VIA = new Set<Opportunity["bookedVia"]>([undefined, "setter", "outbound", "phoneSetter", "dmSetter"]);
 
 /**
  * The top bar's numbers, all from the saved sets: a set counts on the day it

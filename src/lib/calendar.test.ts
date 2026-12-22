@@ -58,3 +58,23 @@ test("the day and week labels show the same date whatever time zone the viewer i
     else process.env.TZ = before;
   }
 });
+
+test("phone setter, DM setter and older outbound sets all get the Outbound colour", () => {
+  const vias = ["phoneSetter", "dmSetter", "outbound", "direct", "setter"] as const;
+  const events = buildCalendarEvents(
+    state(
+      [{ id: "l1", name: "Dana Ortiz", setter: "Raff Talbot", closer: "" }],
+      vias.map((bookedVia) => ({ id: bookedVia, leadId: "l1", status: "Demo Booked", demoAt: "2026-12-23T16:00:00.000Z", bookedVia })),
+    ),
+  );
+  assert.deepEqual(
+    events.map((e) => [e.bookedVia, e.type]),
+    [
+      ["phoneSetter", "booking-outbound"],
+      ["dmSetter", "booking-outbound"],
+      ["outbound", "booking-outbound"],
+      ["direct", "booking-direct"],
+      ["setter", "booking-triaged"],
+    ],
+  );
+});
