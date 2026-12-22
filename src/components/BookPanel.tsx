@@ -15,6 +15,7 @@ import { useCrm } from "../state/CrmContext";
 import { useTeam } from "../state/TeamContext";
 import { tzForPhone, tzLabel } from "../lib/leadTz";
 import { bookerPatch } from "../lib/leadHolder";
+import { bookInCalendly, useCalendlyWeek } from "../lib/calendly";
 import { bookingPillTone, bookingType } from "../lib/labels";
 import { civilInET, formatDayYear, formatTime, shiftCivil, zonedETISO } from "../lib/format";
 import {
@@ -86,7 +87,7 @@ export function BookPanel({
   onBooked?: () => void;
 }) {
   const { state, addOpportunity, addActivity, updateLead, saveLeadContact, flash } = useCrm();
-  const { closers } = useTeam();
+  const { closers: teamClosers } = useTeam();
   const me = state.session.signedInAs ?? "";
 
   // ---------- Form state ----------
@@ -95,7 +96,7 @@ export function BookPanel({
   const [whatsapp, setWhatsapp] = useState<boolean>(lead.whatsappGroupCreated ?? false);
   const [notes, setNotes] = useState("");
   const [bookedVia, setBookedVia] = useState<BookingTypeOption["bookedVia"]>(lead.closer ? "setter" : "direct");
-  const [closer, setCloser] = useState<string>(lead.closer || ROUND_ROBIN);
+  const [closerPick, setCloser] = useState<string>(lead.closer || ROUND_ROBIN);
   const [slot, setSlot] = useState<string>("");
   const [slotSetterPulse, setSlotSetterPulse] = useState(0);
 
@@ -112,6 +113,26 @@ export function BookPanel({
     return shiftCivil(base.y, base.m, base.d, offsetWeeks * 7);
   }, [now, offsetWeeks]);
   const days = useMemo(() => daysOfWeek(weekStart), [weekStart]);
+
+  // ---------- Calendly ----------
+  // On: the closers and open times come from Calendly, and confirming books
+  // there. Off: the CRM's own calendar, as below.
+  const [calendlyClosers, setCalendlyClosers] = useState<string[] | null>(null);
+  const weekStartISO = isoAtET(weekStart.y, weekStart.m, weekStart.d, 0, 0);
+  // A closer Calendly has no event for (they left, or it's still loading) counts as Round Robin.
+  const askCloser = calendlyClosers?.includes(closerPick) ? closerPick : "";
+  const { week, error: calendlyError, loading: calendlyLoading, reload } = useCalendlyWeek(askCloser, weekStartISO);
+  const calendly = week && week.preview !== undefined ? week : null;
+  useEffect(() => {
+    if (week && week.preview !== undefined) setCalendlyClosers(week.closers);
+  }, [week]);
+  const closers = calendly ? calendly.closers : teamClosers;
+  const closer = calendly ? askCloser || ROUND_ROBIN : closerPick;
+  const viewTab = calendly ? askCloser || "team" : rightTab;
+  const callMinutes = calendly ? calendly.minutes : DEFAULT_CALL_MIN;
+  const openTimes = calendly ? (calendlyLoading || calendlyError ? [] : calendly.times) : null;
+  const [booking, setBooking] = useState(false);
+  const [bookError, setBookError] = useState("");
   const todayCivil = civilInET(now);
   const isCivilToday = (c: { y: number; m: number; d: number }) =>
     c.y === todayCivil.y && c.m === todayCivil.m && c.d === todayCivil.d;
@@ -126,24 +147,24 @@ export function BookPanel({
     return allEvents.filter((ev) => {
       const meta = EVENT_KINDS[ev.type];
       if (meta.family === "meeting") {
-        if (rightTab === "team") return ev.attendees === "all" || ev.attendees === "closers";
+        if (viewTab === "team") return ev.attendees === "all" || ev.attendees === "closers";
         return ev.attendees === "all" || ev.attendees === "closers";
       }
       if (meta.family === "block") {
-        if (rightTab === "team") return !!ev.rep && closers.includes(ev.rep);
-        return ev.rep === rightTab;
+        if (viewTab === "team") return !!ev.rep && closers.includes(ev.rep);
+        return ev.rep === viewTab;
       }
       if (meta.family === "booking") {
-        if (rightTab === "team") return true;
-        return ev.closer === rightTab;
+        if (viewTab === "team") return true;
+        return ev.closer === viewTab;
       }
       return false;
     });
-  }, [allEvents, rightTab, closers]);
+  }, [allEvents, viewTab, closers]);
 
   // ---------- Conflict detection for the chosen slot + closer ----------
   const conflictForSlot = useMemo(() => {
-    if (!slot) return null;
+    if (!slot || calendly) return null; // Calendly only offers times that are free
     const effectiveCloser = closer === ROUND_ROBIN ? null : closer;
     const sStart = new Date(slot).getTime();
     const sEnd = sStart + DEFAULT_CALL_MIN * 60_000;
@@ -175,7 +196,7 @@ export function BookPanel({
       leadName: hit.leadName,
       title: hit.title,
     };
-  }, [slot, closer, allEvents]);
+  }, [slot, closer, allEvents, calendly]);
 
   // Rotate slot-picker highlight when a slot is clicked on the right-hand grid.
   useEffect(() => {
@@ -184,9 +205,24 @@ export function BookPanel({
     return () => clearTimeout(t);
   }, [slotSetterPulse]);
 
+  /** With Calendly, each closer has their own open times: a new pick starts over. */
+  function pickCloser(name: string) {
+    setCloser(name);
+    if (!calendly) return;
+    setSlot("");
+    setBookError("");
+  }
+
+  function pickTab(tab: RightTab) {
+    if (calendly) pickCloser(tab === "team" ? ROUND_ROBIN : tab);
+    else setRightTab(tab);
+  }
+
   function pickSlotFromGrid(iso: string, suggestedCloser?: string) {
     setSlot(iso);
     setSlotSetterPulse((n) => n + 1);
+    setBookError("");
+    if (calendly) return;
     if (suggestedCloser && closers.includes(suggestedCloser)) {
       setCloser(suggestedCloser);
     } else if (rightTab !== "team" && closers.includes(rightTab)) {
@@ -194,14 +230,37 @@ export function BookPanel({
     }
   }
 
-  function confirm() {
-    if (!slot) return;
-    const effectiveCloser =
-      closer === ROUND_ROBIN
-        ? pickRoundRobinCloser(closers, allEvents, slot)
-        : closer;
+  async function confirm() {
+    if (!slot || booking) return;
+    if (!calendly) {
+      save(closer === ROUND_ROBIN ? pickRoundRobinCloser(closers, allEvents, slot) : closer);
+      return;
+    }
+    setBooking(true);
+    setBookError("");
+    try {
+      const booked = await bookInCalendly({
+        leadId: lead.id,
+        closer: askCloser,
+        startTime: slot,
+        email: email.trim(),
+        phone: phone.trim(),
+        timezone: tzForPhone(phone),
+        bookedVia,
+      });
+      save(booked.closer, booked.setId);
+    } catch (err) {
+      setBookError((err as Error).message);
+      setBooking(false);
+      reload();
+    }
+  }
+
+  /** Saves the booking on the lead. `setId`: the id of a call booked in Calendly. */
+  function save(effectiveCloser: string, setId?: string) {
     const nowIso = new Date().toISOString();
     addOpportunity({
+      ...(setId ? { id: setId } : {}),
       leadId: lead.id,
       contactId: contact?.id ?? "",
       status: "Demo Booked",
@@ -231,7 +290,8 @@ export function BookPanel({
     }
     updateLead(lead.id, leadPatch);
     saveLeadContact(lead.id, { email, phone });
-    flash(whatsapp ? "Booked them in · WhatsApp group noted" : "Booked them in");
+    const said = setId ? `Booked in Calendly${effectiveCloser ? ` with ${effectiveCloser}` : ""}` : "Booked them in";
+    flash(whatsapp ? `${said} · WhatsApp group noted` : said);
     onBooked?.();
     onClose();
   }
@@ -272,7 +332,7 @@ export function BookPanel({
             <h2 className="mt-1 truncate text-[17px] font-semibold text-white">{lead.name}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
               <span className={`${PILL_BASE} ${pillToneClass(typeTone)}`}>{typeOption.label}</span>
-              <span className={`${PILL_BASE} ${pillToneClass("slate")}`}>{DEFAULT_CALL_MIN}-min slot</span>
+              <span className={`${PILL_BASE} ${pillToneClass("slate")}`}>{callMinutes}-min slot</span>
               <span className="inline-flex items-center gap-1">
                 <Lock size={10} /> Lead-local time ({tz})
               </span>
@@ -338,7 +398,8 @@ export function BookPanel({
               <Field label="Closer">
                 <select
                   value={closer}
-                  onChange={(e) => setCloser(e.target.value)}
+                  onChange={(e) => pickCloser(e.target.value)}
+                  disabled={booking}
                   className={input}
                 >
                   <option value={ROUND_ROBIN}>Round Robin</option>
@@ -348,12 +409,20 @@ export function BookPanel({
                     </option>
                   ))}
                 </select>
-                {closer === ROUND_ROBIN && closers.length > 0 && (
+                {calendly && (
+                  <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400">
+                    <Shuffle size={10} />{" "}
+                    {closer === ROUND_ROBIN
+                      ? "Calendly picks the closer who is free."
+                      : `Books on ${closer}'s own Calendly.`}
+                  </p>
+                )}
+                {!calendly && closer === ROUND_ROBIN && closers.length > 0 && (
                   <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400">
                     <Shuffle size={10} /> Assigned when you confirm — picks the closer with the lowest booked load.
                   </p>
                 )}
-                {closer === ROUND_ROBIN && closers.length === 0 && (
+                {!calendly && closer === ROUND_ROBIN && closers.length === 0 && (
                   <p className="mt-1 text-[11px] text-slate-400">
                     No closers on the team yet: the call is booked without a closer.
                   </p>
@@ -397,6 +466,23 @@ export function BookPanel({
                 </div>
               )}
 
+              {(bookError || calendlyError) && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-red-400/40 bg-red-500/10 px-3 py-2 text-[12px] font-medium text-red-100"
+                >
+                  <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                  <span>
+                    {bookError || calendlyError}{" "}
+                    {calendlyError && !bookError && (
+                      <button type="button" onClick={reload} className="underline">
+                        Try again
+                      </button>
+                    )}
+                  </span>
+                </div>
+              )}
+
               <Field label="Notes (optional)">
                 <textarea
                   value={notes}
@@ -415,16 +501,16 @@ export function BookPanel({
             <div className="shrink-0 border-b border-white/10 px-5 py-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 <CalendarTabPill
-                  label="Team View"
-                  active={rightTab === "team"}
-                  onClick={() => setRightTab("team")}
+                  label={calendly ? "Round Robin" : "Team View"}
+                  active={viewTab === "team"}
+                  onClick={() => pickTab("team")}
                 />
                 {closers.map((c) => (
                   <CalendarTabPill
                     key={c}
                     label={c}
-                    active={rightTab === c}
-                    onClick={() => setRightTab(c)}
+                    active={viewTab === c}
+                    onClick={() => pickTab(c)}
                     avatar
                   />
                 ))}
@@ -460,6 +546,18 @@ export function BookPanel({
               </div>
               {/* Legend */}
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
+                {calendly && (
+                  <LegendDot
+                    colour="rgba(52,211,153,0.45)"
+                    label={
+                      calendlyLoading
+                        ? "Reading Calendly's open times…"
+                        : calendly.times.length
+                          ? `Open in Calendly (${calendly.times.length})`
+                          : "No open times in Calendly this week"
+                    }
+                  />
+                )}
                 <LegendDot colour={EVENT_KINDS["booking-triaged"].fill} label="Triage" />
                 <LegendDot colour={EVENT_KINDS["booking-outbound"].fill} label="Outbound" />
                 <LegendDot colour={EVENT_KINDS["booking-direct"].fill} label="Direct" />
@@ -470,7 +568,10 @@ export function BookPanel({
 
             {/* Week grid */}
             <div className="min-h-0 flex-1 overflow-auto px-5 pb-5 pt-3">
+              <OutOfViewTimes times={openTimes ?? []} selected={slot} onPick={(iso) => pickSlotFromGrid(iso)} />
               <WeekGrid
+                openTimes={openTimes}
+                openMinutes={callMinutes}
                 days={days}
                 events={visibleEvents}
                 now={now}
@@ -491,7 +592,11 @@ export function BookPanel({
         {/* Footer */}
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-black/25 px-6 py-3">
           <div className="text-[11.5px] text-slate-400">
-            Clicking a booked or blocked slot on the right still allows double booking with a warning.
+            {calendly
+              ? calendly.on
+                ? "Confirming books it in Calendly, which sends the lead the invite and reminders."
+                : "Preview: booking through Calendly is switched off, so nothing can be confirmed here."
+              : "Clicking a booked or blocked slot on the right still allows double booking with a warning."}
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClose} className={actionBtn}>
@@ -499,8 +604,8 @@ export function BookPanel({
             </button>
             <button
               type="button"
-              onClick={confirm}
-              disabled={!slot}
+              onClick={() => void confirm()}
+              disabled={!slot || booking || !week || (calendly !== null && !calendly.on)}
               className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
                 conflictForSlot
                   ? "border-amber-400/60 bg-amber-500/25 text-amber-50 hover:bg-amber-500/35"
@@ -508,7 +613,7 @@ export function BookPanel({
               }`}
               title={conflictForSlot ? "Confirm with double-booking warning" : "Confirm this booking"}
             >
-              <Check size={14} /> Confirm Booking
+              <Check size={14} /> {booking ? "Booking…" : "Confirm Booking"}
             </button>
           </div>
         </footer>
@@ -626,7 +731,35 @@ function LegendEdge({ colour, label }: { colour: string; label: string }) {
 
 // ---------- Week grid ----------
 
+/** Open times earlier or later than the hours the calendar shows. */
+function OutOfViewTimes({ times, selected, onPick }: { times: string[]; selected: string; onPick: (iso: string) => void }) {
+  const hidden = times.filter((iso) => {
+    const min = minutesIntoView(iso);
+    return min < 0 || min >= hoursInView() * 60;
+  });
+  if (!hidden.length) return null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+      Also open:
+      {hidden.map((iso) => (
+        <button
+          key={iso}
+          type="button"
+          onClick={() => onPick(iso)}
+          className={`rounded-full border px-2 py-0.5 ${
+            iso === selected ? "border-emerald-300 bg-emerald-400/40 text-white" : "border-emerald-400/40 text-emerald-100 hover:bg-emerald-400/15"
+          }`}
+        >
+          {formatDayYear(iso)}, {formatTime(iso)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function WeekGrid({
+  openTimes,
+  openMinutes,
   days,
   events,
   now,
@@ -636,6 +769,9 @@ function WeekGrid({
   onPickBooking,
   onPickBlock,
 }: {
+  /** Calendly's open times: the only ones that can be picked. null = any half hour. */
+  openTimes: string[] | null;
+  openMinutes: number;
   days: { y: number; m: number; d: number }[];
   events: CalEvent[];
   now: Date;
@@ -689,6 +825,8 @@ function WeekGrid({
           <DayCol
             key={`${d.y}-${d.m}-${d.d}`}
             day={d}
+            openTimes={openTimes}
+            openMinutes={openMinutes}
             events={events}
             totalHeight={totalHeight}
             isToday={isCivilToday(d)}
@@ -706,6 +844,8 @@ function WeekGrid({
 
 function DayCol({
   day,
+  openTimes,
+  openMinutes,
   events,
   totalHeight,
   isToday,
@@ -715,6 +855,8 @@ function DayCol({
   onPickBooking,
   onPickBlock,
 }: {
+  openTimes: string[] | null;
+  openMinutes: number;
   day: { y: number; m: number; d: number };
   events: CalEvent[];
   totalHeight: number;
@@ -733,7 +875,17 @@ function DayCol({
   const totalMin = hoursInView() * 60;
 
   // Build pickable empty slots between DAY_START and DAY_END (ET local).
-  const slots = useMemo(() => buildDaySlots(day), [day]);
+  const slots = useMemo(
+    () =>
+      openTimes
+        ? openTimes
+            .filter((iso) => sameCivilDay(iso, day))
+            .map((iso) => ({ iso, label: formatTime(iso), startMin: minutesIntoView(iso) }))
+            .filter((s) => s.startMin >= 0 && s.startMin < hoursInView() * 60)
+        : buildDaySlots(day),
+    [day, openTimes],
+  );
+  const slotMinutes = openTimes ? openMinutes : SLOT_MINUTES;
   const selectedInThisDay = selectedSlot && sameCivilDay(selectedSlot, day) ? selectedSlot : "";
 
   return (
@@ -753,7 +905,7 @@ function DayCol({
       {/* Open empty slots — half-hour targets inside working hours */}
       {slots.map((s) => {
         const topPct = (s.startMin / totalMin) * 100;
-        const heightPct = (SLOT_MINUTES / totalMin) * 100;
+        const heightPct = (slotMinutes / totalMin) * 100;
         const isSelected = s.iso === selectedInThisDay;
         return (
           <button
@@ -767,14 +919,20 @@ function DayCol({
               left: 0,
               right: 0,
             }}
-            className={`group z-[1] mx-0.5 rounded-sm transition ${
-              isSelected
+            className={`group mx-0.5 rounded-sm transition ${openTimes ? "z-[3] text-[10.5px] font-semibold text-emerald-50" : "z-[1]"} ${
+              openTimes
+                ? isSelected
+                  ? "border border-emerald-200 bg-emerald-400/70"
+                  : "border border-emerald-400/50 bg-emerald-400/25 hover:bg-emerald-400/45"
+                : isSelected
                 ? "border border-emerald-400/70 bg-emerald-400/15"
                 : "border border-transparent hover:border-emerald-400/30 hover:bg-emerald-400/5"
             }`}
             title={s.label}
             aria-label={`Pick ${s.label}`}
-          />
+          >
+            {openTimes ? s.label.replace(" ET", "") : null}
+          </button>
         );
       })}
 
@@ -782,6 +940,7 @@ function DayCol({
         <EventBlock
           key={n.event.id}
           laid={n}
+          faded={!!openTimes}
           onClick={() => {
             const fam = EVENT_KINDS[n.event.type].family;
             if (fam === "block") onPickBlock(n.event);
@@ -807,8 +966,11 @@ function DayCol({
 
 function EventBlock({
   laid,
+  faded,
   onClick,
 }: {
+  /** Shown for context only, behind Calendly's open times. */
+  faded: boolean;
   laid: ReturnType<typeof layoutDay>[number];
   onClick: () => void;
 }) {
@@ -828,7 +990,8 @@ function EventBlock({
       : meta.fill,
     borderLeft: `3px solid ${edge}`,
     color: meta.text,
-    opacity: isBlock ? 0.9 : 1,
+    opacity: faded ? 0.4 : isBlock ? 0.9 : 1,
+    pointerEvents: faded ? "none" : undefined,
     cursor: isMeeting ? "default" : "pointer",
   };
   const timeStr = formatTime(ev.startISO).replace(" ET", "");
@@ -897,6 +1060,11 @@ function buildDaySlots(day: { y: number; m: number; d: number }): {
     }
   }
   return out;
+}
+
+/** Minutes from the top of the calendar to this time (ET). */
+function minutesIntoView(iso: string): number {
+  return (nowOffsetPct(new Date(iso)) / 100) * hoursInView() * 60;
 }
 
 function isoAtET(y: number, m: number, d: number, hour: number, minute: number): string {
