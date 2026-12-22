@@ -68,7 +68,8 @@ interface CrmApi {
   addActivity: (activity: Omit<Activity, "id">) => string;
   addTask: (task: Omit<Task, "id" | "completed" | "completedAt">) => void;
   completeTask: (id: string) => void;
-  addOpportunity: (opp: Omit<Opportunity, "id">) => void;
+  /** `id` only for a set that already has one: a call booked in Calendly. */
+  addOpportunity: (opp: Omit<Opportunity, "id"> & { id?: string }) => void;
   updateOpportunity: (id: string, patch: Partial<Opportunity>) => void;
   addFile: (leadId: string, name: string) => void;
   /** Saving to the shared database: loading, saving, saved, or error (retrying). */
@@ -310,10 +311,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [addActivity, flash],
   );
 
-  const addOpportunity = useCallback((opp: Omit<Opportunity, "id">) => {
+  const addOpportunity = useCallback((opp: Omit<Opportunity, "id"> & { id?: string }) => {
+    const id = opp.id ?? nid("opp");
     setState((current) => ({
       ...current,
-      opportunities: [{ ...opp, id: nid("opp") }, ...current.opportunities],
+      opportunities: [{ ...opp, id }, ...current.opportunities.filter((o) => o.id !== id)],
     }));
   }, []);
 

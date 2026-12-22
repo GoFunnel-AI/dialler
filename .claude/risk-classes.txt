@@ -61,6 +61,13 @@ C keyword:add_leads
 C keyword:/api/push/
 C keyword:push-leads
 
+# --- C: Calendly. A booking emails and texts the lead and takes a closer's slot.
+C api/calendly/
+C server/calendly
+C keyword:calendly.com
+C keyword:/api/calendly/
+C keyword:CALENDLY_
+
 # --- C: sign-in and accounts (none today)
 C keyword:/auth/
 C keyword:oauth
