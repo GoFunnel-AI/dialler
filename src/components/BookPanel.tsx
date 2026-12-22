@@ -571,7 +571,6 @@ export function BookPanel({
               <OutOfViewTimes times={openTimes ?? []} selected={slot} onPick={(iso) => pickSlotFromGrid(iso)} />
               <WeekGrid
                 openTimes={openTimes}
-                openMinutes={callMinutes}
                 days={days}
                 events={visibleEvents}
                 now={now}
@@ -759,7 +758,6 @@ function OutOfViewTimes({ times, selected, onPick }: { times: string[]; selected
 
 function WeekGrid({
   openTimes,
-  openMinutes,
   days,
   events,
   now,
@@ -771,7 +769,6 @@ function WeekGrid({
 }: {
   /** Calendly's open times: the only ones that can be picked. null = any half hour. */
   openTimes: string[] | null;
-  openMinutes: number;
   days: { y: number; m: number; d: number }[];
   events: CalEvent[];
   now: Date;
@@ -826,7 +823,6 @@ function WeekGrid({
             key={`${d.y}-${d.m}-${d.d}`}
             day={d}
             openTimes={openTimes}
-            openMinutes={openMinutes}
             events={events}
             totalHeight={totalHeight}
             isToday={isCivilToday(d)}
@@ -845,7 +841,6 @@ function WeekGrid({
 function DayCol({
   day,
   openTimes,
-  openMinutes,
   events,
   totalHeight,
   isToday,
@@ -856,7 +851,6 @@ function DayCol({
   onPickBlock,
 }: {
   openTimes: string[] | null;
-  openMinutes: number;
   day: { y: number; m: number; d: number };
   events: CalEvent[];
   totalHeight: number;
@@ -885,7 +879,6 @@ function DayCol({
         : buildDaySlots(day),
     [day, openTimes],
   );
-  const slotMinutes = openTimes ? openMinutes : SLOT_MINUTES;
   const selectedInThisDay = selectedSlot && sameCivilDay(selectedSlot, day) ? selectedSlot : "";
 
   return (
@@ -905,7 +898,7 @@ function DayCol({
       {/* Open empty slots — half-hour targets inside working hours */}
       {slots.map((s) => {
         const topPct = (s.startMin / totalMin) * 100;
-        const heightPct = (slotMinutes / totalMin) * 100;
+        const heightPct = (SLOT_MINUTES / totalMin) * 100;
         const isSelected = s.iso === selectedInThisDay;
         return (
           <button
