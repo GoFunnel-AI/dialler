@@ -78,3 +78,16 @@ test("phone setter, DM setter and older outbound sets all get the Outbound colou
     ],
   );
 });
+
+test("a call with its own closer shows under them, not under the lead's closer", () => {
+  const events = buildCalendarEvents(
+    state(
+      [{ id: "l1", name: "Dana Ortiz", setter: "", closer: "Raff Talbot" }],
+      [
+        { id: "own", leadId: "l1", status: "Demo Booked", demoAt: "2026-12-23T16:00:00.000Z", setAt: "2026-12-22T15:00:00Z", closer: "Sam Lee" },
+        { id: "lead", leadId: "l1", status: "Demo Booked", demoAt: "2026-12-24T16:00:00.000Z", setAt: "2026-12-22T15:00:00Z" },
+      ],
+    ),
+  );
+  assert.deepEqual(events.map((e) => [e.oppId, e.closer]), [["own", "Sam Lee"], ["lead", "Raff Talbot"]]);
+});

@@ -187,6 +187,8 @@ export interface Opportunity {
   note: string;
   setAt: string;
   demoAt: string;
+  /** Who takes this call, when Calendly said so. Without it, the lead's closer does. */
+  closer?: string;
   /** False for direct bookings that haven't been confirmed by the setter. */
   confirmed?: boolean;
   /** How the booking came in. `direct` are the ones that live on the Unbooked calendar until confirmed. */
