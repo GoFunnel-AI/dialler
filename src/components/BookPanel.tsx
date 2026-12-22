@@ -85,7 +85,7 @@ export function BookPanel({
   onClose: () => void;
   onBooked?: () => void;
 }) {
-  const { state, addOpportunity, addActivity, updateLead, flash } = useCrm();
+  const { state, addOpportunity, addActivity, updateLead, saveLeadContact, flash } = useCrm();
   const { closers } = useTeam();
   const me = state.session.signedInAs ?? "";
 
@@ -222,19 +222,18 @@ export function BookPanel({
       user: me,
       body: `Booked ${bookingType({ bookedVia })}${effectiveCloser ? ` with ${effectiveCloser}` : ""} · ${formatDayYear(slot)}, ${formatTime(slot)}${whatsapp ? " · WhatsApp group created" : ""}`,
     });
-    // Persist WhatsApp group tick + updated phone/email on the lead so the
-    // lead page reflects the handoff state next time it opens.
+    // Keep what the form says: the WhatsApp tick and the closer on the lead,
+    // the email and phone on its contact.
     // Booking a lead nobody owns makes me its setter, so the set counts as mine.
     const leadPatch: Partial<Lead> = { whatsappGroupCreated: whatsapp, ...bookerPatch(lead, me) };
-    if (closer === ROUND_ROBIN && effectiveCloser) {
+    if (effectiveCloser) {
       leadPatch.closer = effectiveCloser;
     }
     updateLead(lead.id, leadPatch);
+    saveLeadContact(lead.id, { email, phone });
     flash(whatsapp ? "Booked them in · WhatsApp group noted" : "Booked them in");
     onBooked?.();
     onClose();
-    void email;
-    void phone;
   }
 
   const tz = tzLabel(tzForPhone(contact?.phone));
@@ -313,7 +312,7 @@ export function BookPanel({
                   per the Push 2 spec. */}
               <WhatsappToggle value={whatsapp} onChange={setWhatsapp} />
 
-              <Field label="Booking Type">
+              <Field label="Booking Type" group>
                 <div className="grid gap-1.5">
                   {BOOKING_TYPE_OPTIONS.map((opt) => {
                     const active = opt.bookedVia === bookedVia;
@@ -526,12 +525,14 @@ export function BookPanel({
 const input =
   "w-full rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-[13px] text-white placeholder:text-slate-500 focus:border-white/25 focus:bg-black/35 focus:outline-none";
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+/** `group`: several buttons under one heading, not a <label> (clicking its text would press the first button). */
+function Field({ label, group, children }: { label: string; group?: boolean; children: React.ReactNode }) {
+  const Tag = group ? "div" : "label";
   return (
-    <label className="block">
+    <Tag className="block">
       <span className="mb-1.5 block text-[11px] uppercase tracking-[0.1em] text-slate-400">{label}</span>
       {children}
-    </label>
+    </Tag>
   );
 }
 

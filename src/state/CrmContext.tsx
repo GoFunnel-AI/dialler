@@ -62,6 +62,8 @@ interface CrmApi {
   highlightId: string | null;
   flash: (message: string) => void;
   updateLead: (id: string, patch: Partial<Lead>) => void;
+  /** Saves a lead's email / phone on its main contact (made if the lead has none). Blanks never erase what is saved. */
+  saveLeadContact: (leadId: string, args: { email: string; phone: string }) => void;
   setStatus: (id: string, status: LeadStatus) => void;
   addActivity: (activity: Omit<Activity, "id">) => string;
   addTask: (task: Omit<Task, "id" | "completed" | "completedAt">) => void;
@@ -226,6 +228,25 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       ...current,
       leads: current.leads.map((lead) => (lead.id === id ? { ...lead, ...patch } : lead)),
     }));
+  }, []);
+
+  const saveLeadContact = useCallback<CrmApi["saveLeadContact"]>((leadId, args) => {
+    const email = args.email.trim();
+    const phone = args.phone.trim();
+    setState((current) => {
+      const contact = current.contacts.find((item) => item.leadId === leadId);
+      if (!contact) {
+        const lead = current.leads.find((item) => item.id === leadId);
+        if (!lead || (!email && !phone)) return current;
+        return {
+          ...current,
+          contacts: [{ id: nid("con"), leadId, name: lead.name, email, phone, title: "" }, ...current.contacts],
+        };
+      }
+      const next = { ...contact, email: email || contact.email, phone: phone || contact.phone };
+      if (next.email === contact.email && next.phone === contact.phone) return current;
+      return { ...current, contacts: current.contacts.map((item) => (item.id === contact.id ? next : item)) };
+    });
   }, []);
 
   const addActivity = useCallback(
@@ -899,6 +920,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       highlightId,
       flash,
       updateLead,
+      saveLeadContact,
       setStatus,
       addActivity,
       addTask,
@@ -938,6 +960,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       highlightId,
       flash,
       updateLead,
+      saveLeadContact,
       setStatus,
       addActivity,
       addTask,
