@@ -215,8 +215,30 @@ export async function previewList(viewId: string): Promise<DialerListPreview> {
 }
 
 export async function listsAnswer(canChange: boolean, viewId?: string): Promise<DialerListsAnswer> {
-  const [links, preview] = await Promise.all([readLinks(), viewId ? previewList(viewId) : undefined]);
-  return { canChange, sendsOn: dialerSendsOn(), links, ...(preview ? { preview } : {}) };
+  const [links, preview, onCampaign] = await Promise.all([
+    readLinks(),
+    viewId ? previewList(viewId) : undefined,
+    viewId ? isOnCampaign(viewId) : undefined,
+  ]);
+  return { canChange, sendsOn: dialerSendsOn(), links, ...(preview ? { preview, onCampaign } : {}) };
+}
+
+interface CampaignAnswer extends Body {
+  name?: string;
+  status?: string;
+  lists?: { list_id: string }[];
+}
+
+/** Whether the dialer has this smart list's dialer list on its campaign; null when it isn't linked or can't be read. */
+async function isOnCampaign(viewId: string): Promise<boolean | null> {
+  const [link] = await crmDb()<LinkRow[]>`select * from crm_list_links where view_id = ${viewId} and active`;
+  if (!link) return null;
+  try {
+    const { body } = await gofunnelRest<CampaignAnswer>("GET", `/campaigns/${encodeURIComponent(link.campaign_id)}`);
+    return Array.isArray(body.lists) ? body.lists.some((l) => l.list_id === link.list_id) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The dialer list id in `create_list`'s answer. */
@@ -241,9 +263,17 @@ export async function linkList(viewId: string, campaignId: string, by: string): 
       await tx`update crm_list_links set active = true where view_id = ${viewId}`;
       return;
     }
-    const { status, body } = await gofunnelRest<Body & { id?: string; name?: string }>("GET", `/campaigns/${encodeURIComponent(campaignId)}`);
+    const { status, body } = await gofunnelRest<CampaignAnswer>("GET", `/campaigns/${encodeURIComponent(campaignId)}`);
     if (status !== 200 || !body.name) throw new HttpError(409, "unknown_campaign", "That campaign isn't in the dialer anymore. Reload and pick again.");
-    const listId = newListId(await gofunnelTool("create_list", { name: `CRM · ${DIALER_VIEWS[viewId]}`, kind: "empty", campaignId }));
+    // The dialer won't make a list straight on a paused campaign, but lets a
+    // person add a finished one there: the pop-up says so (`isOnCampaign`).
+    const listId = newListId(
+      await gofunnelTool("create_list", {
+        name: `CRM · ${DIALER_VIEWS[viewId]}`,
+        kind: "empty",
+        ...(body.status === "active" ? { campaignId } : {}),
+      }),
+    );
     if (!listId) throw new HttpError(502, "dialer_error", "The dialer made the list but didn't say which one it is. Ask an admin before trying again.");
     await tx`
       insert into crm_list_links (view_id, list_id, campaign_id, campaign_name, created_by)
