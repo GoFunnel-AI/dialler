@@ -20,8 +20,9 @@
  *    every contact's phone, and the stops it already sent.
  * 3. Sends only the difference: new stops in one request, releases in
  *    another (at most MAX_PER_RUN each; the rest go next minute). A request
- *    the dialer doesn't accept is logged and retried next run; nothing is
- *    recorded for it. Re-running changes nothing.
+ *    the dialer doesn't accept, or that gets no answer, is logged and retried
+ *    next run; nothing is recorded for it, and what the other request
+ *    confirmed still commits. Re-running changes nothing.
  */
 
 import { crmDb } from "./crmDb.js";
@@ -63,6 +64,19 @@ function refusal(what: string, status: number, body: DialerError): string {
   return `${what}: ${status} ${body.error?.code ?? ""} ${body.error?.message ?? ""}`.trim();
 }
 
+/**
+ * One dialer request that never throws: a network error, timeout or 5xx comes back as
+ * null and goes in `errors`, so what earlier requests in this run confirmed still commits.
+ */
+async function ask<T>(what: string, path: string, body: unknown, errors: string[]): Promise<{ status: number; body: T } | null> {
+  try {
+    return await gofunnelRest<T>("POST", path, body);
+  } catch (err) {
+    errors.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
 export async function pushStops(options: { dryRun?: boolean } = {}): Promise<PushStopsResult> {
   const dryRun = options.dryRun === true;
   const db = crmDb();
@@ -94,10 +108,12 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
     }
 
     if (plan.stop.length) {
-      const res = await gofunnelRest<{ accepted?: number; invalid?: string[] } & DialerError>("POST", "/stops", {
+      const res = await ask<{ accepted?: number; invalid?: string[] } & DialerError>("stops", "/stops", {
         stops: plan.stop.map((s) => ({ phone: e164(s.phone10), reason: dialerReason(s.reason) })),
-      });
-      if (res.status === 202 || res.status === 200) {
+      }, result.errors);
+      if (!res) {
+        // No answer: nothing recorded, so the next run sends these again (a stop is safe to repeat).
+      } else if (res.status === 202 || res.status === 200) {
         // A number the dialer calls invalid isn't recorded, so it's tried again (dialablePhone rules these out).
         const invalid = new Set((res.body.invalid ?? []).map((raw) => raw.replace(/\D/g, "").slice(-10)));
         if (invalid.size) console.warn("[push-stops] the dialer called numbers invalid:", invalid.size);
@@ -120,10 +136,12 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
     }
 
     if (plan.release.length) {
-      const res = await gofunnelRest<{ released?: string[]; not_stopped?: string[] } & DialerError>("POST", "/stops/release", {
+      const res = await ask<{ released?: string[]; not_stopped?: string[] } & DialerError>("release", "/stops/release", {
         phones: plan.release.map(e164),
-      });
-      if (res.status === 200 || res.status === 202) {
+      }, result.errors);
+      if (!res) {
+        // No answer: still recorded as in force, so the next run releases it again (safe to repeat).
+      } else if (res.status === 200 || res.status === 202) {
         // Released, or already not stopped: either way the CRM's stop is no longer in force.
         await tx`update crm_dialer_stops set released_at = now() where phone10 = any(${plan.release}::text[]) and released_at is null`;
         result.released = plan.release.length;
