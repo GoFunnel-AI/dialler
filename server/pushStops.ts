@@ -26,6 +26,7 @@
  */
 
 import { crmDb } from "./crmDb.js";
+import { dialerSendsOn } from "./dialerSends.js";
 import { gofunnelRest } from "./gofunnel.js";
 import { planStops, type CrmContactRow, type CrmLeadRow, type CrmSetRow, type SentStop } from "./pushStopsPlan.js";
 
@@ -37,7 +38,7 @@ const MAX_PER_RUN = 1000;
 
 export interface PushStopsResult {
   at: string;
-  /** False when another run held the lock: nothing was done. */
+  /** False when another run held the lock, or sends are off (dialerSends.ts): nothing was done. */
   ran: boolean;
   dryRun: boolean;
   /** Phones the CRM wants off the dialer's lists right now. */
@@ -79,6 +80,9 @@ async function ask<T>(what: string, path: string, body: unknown, errors: string[
 
 export async function pushStops(options: { dryRun?: boolean } = {}): Promise<PushStopsResult> {
   const dryRun = options.dryRun === true;
+  if (!dryRun && !dialerSendsOn()) {
+    return { at: new Date().toISOString(), ran: false, dryRun, wanted: 0, stopped: 0, released: 0, waiting: 0, errors: [] };
+  }
   const db = crmDb();
   const at = new Date().toISOString();
   return db.begin(async (tx) => {

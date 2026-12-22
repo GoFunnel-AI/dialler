@@ -18,6 +18,7 @@
 
 import type postgres from "postgres";
 import { crmDb } from "./crmDb.js";
+import { dialerSendsOn } from "./dialerSends.js";
 import { gofunnelTool } from "./gofunnel.js";
 import { HttpError } from "./http.js";
 import { afterFailure, planPush, readAddAnswer, type Candidate, type PushState } from "./pushLeadsPlan.js";
@@ -228,7 +229,7 @@ export async function runPush(): Promise<PushRunResult> {
   const empty = { sent: 0, onList: 0, held: 0, failed: 0, waiting: 0, left: 0 };
   return db.begin(async (tx) => {
     const [lock] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${LOCK_KEY}) as locked`;
-    if (!lock?.locked) return { at, ran: false, on: false, listId: null, ...empty };
+    if (!lock?.locked || !dialerSendsOn()) return { at, ran: false, on: false, listId: null, ...empty };
 
     const state = await readState(tx);
     const listId = state.setting?.listId ?? null;

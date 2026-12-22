@@ -15,6 +15,7 @@
 
 import type postgres from "postgres";
 import { crmDb } from "./crmDb.js";
+import { dialerSendsOn } from "./dialerSends.js";
 import { gofunnelRest } from "./gofunnel.js";
 import { runDncPush, type DncPushCounts, type DncRow, type DncStore } from "./dncPushPlan.js";
 
@@ -24,7 +25,7 @@ const LOCK_KEY = 7_160_421_003;
 
 export interface DncPushResult extends DncPushCounts {
   at: string;
-  /** False when another run held the lock: nothing was done. */
+  /** False when another run held the lock, or sends are off (dialerSends.ts): nothing was done. */
   ran: boolean;
 }
 
@@ -60,6 +61,9 @@ export function tableStore(tx: postgres.TransactionSql): DncStore {
 }
 
 export async function pushDnc(): Promise<DncPushResult> {
+  if (!dialerSendsOn()) {
+    return { at: new Date().toISOString(), ran: false, wanted: 0, checked: 0, alreadyOn: 0, added: 0, removed: 0, notRemoved: 0, forgotten: 0, waiting: 0, error: null };
+  }
   const db = crmDb();
   const at = new Date().toISOString();
   return db.begin(async (tx) => {
