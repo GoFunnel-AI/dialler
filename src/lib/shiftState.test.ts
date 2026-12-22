@@ -6,7 +6,16 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SHIFT_START, shiftEndReason, shiftReducer, type FrameMessage, type ShiftState } from "./shiftState";
+import {
+  SHIFT_START,
+  lastUsedFirst,
+  leavingNeedsPause,
+  shiftBarLabel,
+  shiftEndReason,
+  shiftReducer,
+  type FrameMessage,
+  type ShiftState,
+} from "./shiftState";
 import { shiftCampaignRow } from "../../api/dialer/campaigns";
 
 function run(messages: FrameMessage[], start: ShiftState = SHIFT_START): ShiftState {
@@ -93,4 +102,33 @@ test("only active campaigns that dial by themselves can run a shift", () => {
   assert.equal(manual.canShift, false);
   assert.match(manual.why ?? "", /Click-to-dial/);
   assert.equal(shiftCampaignRow({ id: "d", name: "Inbound", status: "active", dial_method: "inbound_man" }).canShift, false);
+});
+
+test("the bar on the other pages says what the shift is doing", () => {
+  assert.equal(shiftBarLabel(SHIFT_START), "Opening…");
+  assert.equal(shiftBarLabel(run([{ type: "signed_out" }])), "Sign in to the dialer");
+  assert.equal(shiftBarLabel(run([{ type: "shift_status", status: "paused" }])), "Paused");
+  assert.equal(shiftBarLabel(run([{ type: "shift_status", status: "problem" }])), "Not dialing");
+  const onCall = run([
+    { type: "call_started", phone: "+15125550142", name: "Dana Ortiz" },
+    { type: "shift_status", status: "on_call" },
+  ]);
+  assert.equal(shiftBarLabel(onCall), "On a call with Dana Ortiz");
+});
+
+test("leaving pauses only when a call could still come", () => {
+  assert.equal(leavingNeedsPause("ready", null), true);
+  assert.equal(leavingNeedsPause("on_call", null), true);
+  assert.equal(leavingNeedsPause("wrap_up", null), true);
+  assert.equal(leavingNeedsPause("paused", "resume"), true);
+  assert.equal(leavingNeedsPause("paused", null), false);
+  assert.equal(leavingNeedsPause("ready", "pause"), false, "already on its way");
+  assert.equal(leavingNeedsPause(null, null), false);
+});
+
+test("the last used campaign comes first, if it is still there", () => {
+  const list = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.deepEqual(lastUsedFirst(list, "c").map((c) => c.id), ["c", "a", "b"]);
+  assert.deepEqual(lastUsedFirst(list, "gone"), list);
+  assert.deepEqual(lastUsedFirst(list, null), list);
 });

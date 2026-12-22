@@ -3,6 +3,7 @@ import { CalendarClock, Download, Flame, Phone, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
 import { getSnapshot, hasLiveCall, startSession } from "../lib/powerDialerStore";
 import { isNavigationLocked, useLockAwareNavigate } from "../lib/navigationLock";
+import { blockedByShift } from "../lib/shiftStore";
 import { formatRowWhen, formatTime } from "../lib/format";
 import { play as playSound, unlockOnFirstInteraction } from "../lib/notificationSounds";
 import type { FunnelType, Lead, Notification as Ntf } from "../types";
@@ -27,7 +28,7 @@ export function Notifications() {
     touchDial,
     flash,
   } = useCrm();
-  // Lock-aware: a live call or a running Power Dialer shift keeps the person where they are.
+  // Lock-aware: a live call keeps the person on its lead.
   const navigate = useLockAwareNavigate();
   const playedRef = useRef<Set<string>>(new Set());
 
@@ -81,6 +82,8 @@ export function Notifications() {
 
   async function claimAndDial(notification: Ntf) {
     if (!notification.leadId) return;
+    // Before claiming: a lead they can't call yet stays free for the others.
+    if (blockedByShift("call")) return;
     if (hasLiveCall()) {
       flash("Finish the call in the dialer first");
       return;

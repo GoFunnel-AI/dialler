@@ -44,6 +44,7 @@ import { ClickToCallPanel } from "./ClickToCallPanel";
 import { useActiveSession } from "../hooks/useActiveSession";
 import { isCallLive, isInSession, startSession } from "../lib/powerDialerStore";
 import { canMark, markCall } from "../lib/clickToCall";
+import { blockedByShift } from "../lib/shiftStore";
 import {
   setNavigationLock,
   useLockAwareNavigate,
@@ -667,6 +668,7 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
     canMark(call);
 
   function onDial() {
+    if (blockedByShift("call")) return;
     const id = startSession({
       listTitle: "Single Dial",
       listKey: `single:${listKey}`,

@@ -32,6 +32,7 @@ import {
   type CallMark,
   type LiveCall,
 } from "./powerDialerStore";
+import { blockedByShift } from "./shiftStore";
 import type { DialerMessage } from "../components/DialerFrame";
 
 /** How long a lead the dialer won't call stays on screen before the next one
@@ -145,10 +146,18 @@ function attemptKey(leadId: string): { key: string; atMs: number } {
   return reuse ?? { key: crypto.randomUUID(), atMs: Date.now() };
 }
 
-/** Calls the session's current lead. Does nothing if that lead already has a call. */
+/**
+ * Calls the session's current lead. Does nothing if that lead already has a
+ * call. During an auto-dial shift no call is placed: the session pauses and
+ * the person is asked to end the shift first.
+ */
 export async function placeCall(target: CallTarget): Promise<void> {
   const session = getSnapshot();
   if (!session || session.call) return;
+  if (blockedByShift("call")) {
+    setPaused(true);
+    return;
+  }
   const call = newCall(target.leadId);
   setCall(call);
   const attempt = attemptKey(target.leadId);
