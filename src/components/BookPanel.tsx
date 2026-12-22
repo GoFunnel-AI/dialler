@@ -14,6 +14,7 @@ import type { Contact, Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { useTeam } from "../state/TeamContext";
 import { tzForPhone, tzLabel } from "../lib/leadTz";
+import { bookerPatch } from "../lib/leadHolder";
 import { civilInET, formatDayYear, formatTime, shiftCivil, zonedETISO } from "../lib/format";
 import {
   buildCalendarEvents,
@@ -233,7 +234,8 @@ export function BookPanel({
     });
     // Persist WhatsApp group tick + updated phone/email on the lead so the
     // lead page reflects the handoff state next time it opens.
-    const leadPatch: Partial<Lead> = { whatsappGroupCreated: whatsapp };
+    // Booking a lead nobody owns makes me its setter, so the set counts as mine.
+    const leadPatch: Partial<Lead> = { whatsappGroupCreated: whatsapp, ...bookerPatch(lead, me) };
     if (closer === ROUND_ROBIN && effectiveCloser) {
       leadPatch.closer = effectiveCloser;
     }
