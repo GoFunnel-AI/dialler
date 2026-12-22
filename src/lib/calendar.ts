@@ -127,19 +127,18 @@ export function daysOfWeek(start: { y: number; m: number; d: number }): { y: num
   return Array.from({ length: 7 }, (_, i) => shiftCivil(start.y, start.m, start.d, i));
 }
 
+/** Sets whose call time has been dealt with: drawn greyed out, not as an upcoming call. */
+const SETTLED = new Set<OppStatus>(["No Show", "Demo Completed", "Won", "Cancelled", "Rescheduled"]);
+
 function bookingKindForOpp(opp: { status: OppStatus; bookedVia?: string }): BookingKind {
-  if (opp.status === "No Show" || opp.status === "Demo Completed" || opp.status === "Cancelled" || opp.status === "Rescheduled") {
-    return "booking-closed";
-  }
+  if (SETTLED.has(opp.status)) return "booking-closed";
   if (opp.bookedVia === "outbound") return "booking-outbound";
   if (opp.bookedVia === "direct" || opp.bookedVia === "calendly") return "booking-direct";
   return "booking-triaged"; // setter-triaged by default
 }
 
 function edgeForOpp(opp: { status: OppStatus; confirmed?: boolean }): EdgeKind {
-  if (opp.status === "No Show" || opp.status === "Demo Completed" || opp.status === "Cancelled" || opp.status === "Rescheduled") {
-    return "edge-closed";
-  }
+  if (SETTLED.has(opp.status)) return "edge-closed";
   return opp.confirmed === false ? "edge-unconfirmed" : "edge-confirmed";
 }
 
@@ -166,6 +165,7 @@ export function buildCalendarEvents(state: CrmState): CalEvent[] {
   const demoLikeStatuses = new Set<OppStatus>([
     "Demo Booked",
     "Demo Completed",
+    "Won", // a call that showed and closed (post-call outcome) stays where it happened
     "No Show",
     "Cancelled",
     "Rescheduled",

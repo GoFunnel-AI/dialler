@@ -11,7 +11,7 @@ test("no saved sets: an empty calendar (no made-up meetings or blocks)", () => {
   assert.deepEqual(buildCalendarEvents(state([], [])), []);
 });
 
-test("one booking per saved set with a call time; the closer is the lead's closer, never its owner", () => {
+test("one booking per saved set with a call time (held ones greyed); the closer is the lead's closer, never its owner", () => {
   const events = buildCalendarEvents(
     state(
       [{ id: "l1", name: "Dana Ortiz", setter: "Raff Talbot", owner: "Raff Talbot", closer: "" }],
@@ -25,6 +25,22 @@ test("one booking per saved set with a call time; the closer is the lead's close
   );
   assert.deepEqual(
     events.map((e) => [e.oppId, e.type, e.setter, e.closer, e.title]),
-    [["o1", "booking-triaged", "Raff Talbot", "", "Dana Ortiz · Raff"]],
+    [
+      ["o1", "booking-triaged", "Raff Talbot", "", "Dana Ortiz · Raff"],
+      ["o2", "booking-closed", "Raff Talbot", "", "Dana Ortiz · Raff"],
+    ],
   );
+});
+
+test("a closed (Won) set stays on the calendar, greyed like any held call; a Lost deal with no call does not", () => {
+  const events = buildCalendarEvents(
+    state(
+      [{ id: "l1", name: "Dana Ortiz", setter: "Raff Talbot", closer: "" }],
+      [
+        { id: "won", leadId: "l1", status: "Won", demoAt: "2026-12-23T16:00:00.000Z", setAt: "2026-12-22T15:00:00Z", bookedVia: "setter" },
+        { id: "lost", leadId: "l1", status: "Lost", demoAt: "2026-12-24T16:00:00.000Z", setAt: "2026-12-22T15:00:00Z" },
+      ],
+    ),
+  );
+  assert.deepEqual(events.map((e) => [e.oppId, e.type, e.edge, e.oppStatus]), [["won", "booking-closed", "edge-closed", "Won"]]);
 });
