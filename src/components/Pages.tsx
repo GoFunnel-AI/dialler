@@ -261,7 +261,7 @@ function DialerListForNewLeadsSection() {
         <p className="mt-2 text-[12px] text-slate-500">
           {current ? `Picked by ${current.chosenBy}. ` : ""}
           Sent so far: {counts.sent ?? 0} · held back by the dialer (Do Not Call, not a real number or already on the list): {held}
-          {" "}· waiting for a phone or marked Do Not Call: {counts.waiting ?? 0}
+          {current ? ` · waiting for a phone or marked Do Not Call: ${counts.waiting ?? 0}` : ""}
           {failed ? ` · couldn't be sent: ${failed}` : ""}
         </p>
       )}
