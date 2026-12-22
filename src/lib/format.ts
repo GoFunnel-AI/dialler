@@ -10,17 +10,26 @@ export interface EtParts extends Civil {
   weekday: string;
 }
 
+// Made once: making a formatter is slow, and the calendar asks for thousands of dates.
+const ET_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  weekday: "short",
+  hourCycle: "h23",
+});
+const ET_TIME = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
 export function partsET(date: Date): EtParts {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    weekday: "short",
-    hourCycle: "h23",
-  }).formatToParts(date);
+  const parts = ET_PARTS.formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   let hour = Number(get("hour"));
   if (hour === 24) hour = 0;
@@ -107,13 +116,7 @@ export function formatDayYear(iso: string): string {
 }
 
 export function formatTime(iso: string): string {
-  const t = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  }).format(new Date(iso));
-  return `${t} ET`;
+  return `${ET_TIME.format(new Date(iso))} ET`;
 }
 
 export function formatRowWhen(iso: string, now = new Date()): string {

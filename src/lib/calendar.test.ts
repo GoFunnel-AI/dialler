@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCalendarEvents, etDayLabel, etWeekRangeLabel, withGoogleCalls } from "./calendar";
+import { buildCalendarEvents, etDayLabel, etWeekRangeLabel, eventsInWeek, matchesFilter, withGoogleCalls } from "./calendar";
 import { emptyEntities } from "./crmRecords";
 import type { CrmState, Lead, Opportunity } from "../types";
 
@@ -107,4 +107,32 @@ test("Google Calendar calls are added, but not one the closer already has at tha
   assert.equal(added("Demo Booked", { ...call, closer: "Raff Talbot" }), 1);
   assert.equal(added("Demo Booked", { ...call, leadId: "l2" }), 1);
   assert.equal(added("Demo Booked", { ...call, startISO: "2026-12-23T19:00:00.000Z" }), 1);
+});
+
+test("the legend's labels narrow the calendar, and only the week shown is kept", () => {
+  const events = buildCalendarEvents(
+    state(
+      [
+        { id: "l1", name: "Dana Ortiz", setter: "", closer: "Sam Lee" },
+        { id: "l2", name: "Alex Fox", setter: "Raff Talbot", closer: "Sam Lee" },
+      ],
+      [
+        // Monday 00:30 ET: the week's first half hour
+        { id: "direct", leadId: "l1", status: "Demo Booked", demoAt: "2026-12-21T05:30:00.000Z", setAt: "2026-12-20T15:00:00Z", bookedVia: "calendly", confirmed: false },
+        { id: "triaged", leadId: "l2", status: "Demo Booked", demoAt: "2026-12-23T16:00:00.000Z", setAt: "2026-12-20T15:00:00Z", bookedVia: "setter", confirmed: true },
+        { id: "off", leadId: "l1", status: "Cancelled", demoAt: "2026-12-24T16:00:00.000Z", setAt: "2026-12-20T15:00:00Z" },
+        // Sunday 23:30 ET, before it, and Monday 00:00 ET, after it
+        { id: "before", leadId: "l1", status: "Demo Booked", demoAt: "2026-12-21T04:30:00.000Z", setAt: "2026-12-20T15:00:00Z" },
+        { id: "after", leadId: "l1", status: "Demo Booked", demoAt: "2026-12-28T05:00:00.000Z", setAt: "2026-12-20T15:00:00Z" },
+      ],
+    ),
+  );
+  const week = eventsInWeek(events, { y: 2026, m: 12, d: 21 });
+  const ids = (filter: Parameters<typeof matchesFilter>[1]) => week.filter((e) => matchesFilter(e, filter)).map((e) => e.oppId);
+  assert.deepEqual(ids({ edge: null, fill: null }), ["direct", "triaged", "off"]);
+  assert.deepEqual(ids({ edge: "edge-unconfirmed", fill: null }), ["direct"]);
+  assert.deepEqual(ids({ edge: "edge-confirmed", fill: null }), ["triaged"]);
+  assert.deepEqual(ids({ edge: "unclaimed", fill: null }), ["direct"]);
+  assert.deepEqual(ids({ edge: null, fill: "booking-direct" }), ["direct"]);
+  assert.deepEqual(ids({ edge: "edge-confirmed", fill: "booking-direct" }), []);
 });

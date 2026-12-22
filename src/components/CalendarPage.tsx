@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useCrm } from "../state/CrmContext";
@@ -28,10 +28,11 @@ import {
   nowOffsetPct,
   sameCivilDay,
   startOfWeekET,
+  eventsInWeek,
+  matchesFilter,
   withGoogleCalls,
+  type CalendarFilter,
   type CalEvent,
-  type EdgeKind,
-  type EventType,
 } from "../lib/calendar";
 import { byId } from "../lib/byLead";
 import { useGoogleCalls } from "../lib/googleCalls";
@@ -72,6 +73,7 @@ function hourLabel(h: number): string {
 
 const ALL_SETTERS = "All Setters";
 const ALL_CLOSERS = "All Closers";
+const NO_FILTER: CalendarFilter = { edge: null, fill: null };
 
 export function CalendarPage() {
   const { state, updateOpportunity, flash } = useCrm();
@@ -84,6 +86,7 @@ export function CalendarPage() {
   const [setterPick, setSetterPick] = useState<string>(ALL_SETTERS);
   const [closerPick, setCloserPick] = useState<string>(ALL_CLOSERS);
   const [selected, setSelected] = useState<CalEvent | null>(null);
+  const [filter, setFilter] = useState<CalendarFilter>(NO_FILTER);
 
   const weekStart = useMemo(() => {
     const base = startOfWeekET(now);
@@ -128,23 +131,25 @@ export function CalendarPage() {
     };
     // 17 Dec correction: blocks only appear in Blocked View. Every other
     // tab filters them out entirely so bookings and meetings stand alone.
-    return allEvents.filter((ev) => {
+    return eventsInWeek(allEvents, weekStart).filter((ev) => {
       const meta = EVENT_KINDS[ev.type];
       if (meta.family === "block") return tab === "blocked";
-      if (tab === "blocked") return false;
+      if (tab === "blocked" || !matchesFilter(ev, filter)) return false;
       if (meta.family === "booking") return matchesBooking(ev);
       if (meta.family === "meeting") return matchesMeeting(ev);
       return false;
     });
-  }, [allEvents, tab, setterPick, closerPick]);
+  }, [allEvents, weekStart, tab, setterPick, closerPick, filter]);
 
-  const weekHasEvents = visibleEvents.some((ev) => days.some((day) => sameCivilDay(ev.startISO, day)));
+  const weekHasEvents = visibleEvents.length > 0;
   const emptyWeekText =
     tab === "blocked"
       ? "Time blocks aren't saved in the CRM yet, so there are none to show."
       : weekHasEvents
         ? null
-        : "No calls booked this week.";
+        : filter.edge || filter.fill
+          ? "No calls like that this week."
+          : "No calls booked this week.";
 
   return (
     <div className="flex h-full flex-col">
@@ -239,7 +244,7 @@ export function CalendarPage() {
         </div>
       </div>
 
-      <CalendarLegend />
+      <CalendarLegend filter={filter} onChange={setFilter} />
 
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
         {/* Closer View gets the Unbooked Direct panel above its grid so the
@@ -345,22 +350,29 @@ function TabDropdown({
   );
 }
 
-/** Top-of-calendar legend bar. Two groups: edge (confirmation) and fill (type). */
-function CalendarLegend() {
+/** Top-of-calendar legend bar. Two groups: edge (confirmation) and fill (type). Click a label to see only those calls; again for all. */
+function CalendarLegend({ filter, onChange }: { filter: CalendarFilter; onChange: (f: CalendarFilter) => void }) {
+  const pickEdge = (edge: NonNullable<CalendarFilter["edge"]>) => onChange({ ...filter, edge: filter.edge === edge ? null : edge });
+  const pickFill = (fill: NonNullable<CalendarFilter["fill"]>) => onChange({ ...filter, fill: filter.fill === fill ? null : fill });
   return (
     <div className="shrink-0 px-6 pb-2">
       <div className="glass-pane flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl px-4 py-2 text-[11px] text-slate-300">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Edge</span>
           {EDGE_LEGEND.map((e) => (
-            <EdgeLegendChip key={e.id} edge={e.id} label={e.label} />
+            <LegendChip key={e.id} label={e.label} on={filter.edge === e.id} onClick={() => pickEdge(e.id)}>
+              <span className="h-3 w-[3px] rounded-sm" style={{ background: EDGE_COLORS[e.id] }} />
+            </LegendChip>
           ))}
+          <LegendChip label="Unclaimed" on={filter.edge === "unclaimed"} onClick={() => pickEdge("unclaimed")} />
         </div>
         <div className="h-4 w-px bg-white/10" />
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">Fill</span>
           {FILL_LEGEND.map((e) => (
-            <FillLegendChip key={e.id} type={e.id} label={e.label} />
+            <LegendChip key={e.id} label={e.label} on={filter.fill === e.id} onClick={() => pickFill(e.id)}>
+              <span className="h-3 w-4 rounded-sm" style={{ background: EVENT_KINDS[e.id].fill }} />
+            </LegendChip>
           ))}
         </div>
       </div>
@@ -368,28 +380,19 @@ function CalendarLegend() {
   );
 }
 
-function EdgeLegendChip({ edge, label }: { edge: EdgeKind; label: string }) {
+function LegendChip({ label, on, onClick, children }: { label: string; on: boolean; onClick: () => void; children?: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5">
-      <span className="h-3 w-[3px] rounded-sm" style={{ background: EDGE_COLORS[edge] }} />
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 hover:text-white ${
+        on ? "border-white/40 bg-white/[0.12] text-white" : "border-white/10"
+      }`}
+    >
+      {children}
       <span>{label}</span>
-    </span>
-  );
-}
-
-function FillLegendChip({ type, label }: { type: EventType; label: string }) {
-  const meta = EVENT_KINDS[type];
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5">
-      <span
-        className="h-3 w-4 rounded-sm"
-        style={{
-          background: meta.fill,
-          border: type === "block" ? "1px dashed rgba(255,255,255,0.22)" : undefined,
-        }}
-      />
-      <span>{label}</span>
-    </span>
+    </button>
   );
 }
 

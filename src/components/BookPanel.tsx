@@ -21,6 +21,7 @@ import { bookingPillTone, bookingType } from "../lib/labels";
 import { civilInET, formatDayYear, formatTime, shiftCivil, zonedETISO } from "../lib/format";
 import {
   buildCalendarEvents,
+  eventsInWeek,
   withGoogleCalls,
   DAY_START_HOUR,
   daysOfWeek,
@@ -147,7 +148,7 @@ export function BookPanel({
     // A single-closer tab narrows to that closer's bookings + blocks.
     // Unlike the main Calendar page, we ALWAYS show `block` events here so
     // setters can see each closer's time blocks before booking.
-    return allEvents.filter((ev) => {
+    return eventsInWeek(allEvents, weekStart).filter((ev) => {
       const meta = EVENT_KINDS[ev.type];
       if (meta.family === "meeting") {
         if (viewTab === "team") return ev.attendees === "all" || ev.attendees === "closers";
@@ -163,7 +164,7 @@ export function BookPanel({
       }
       return false;
     });
-  }, [allEvents, viewTab, closers]);
+  }, [allEvents, weekStart, viewTab, closers]);
 
   // ---------- Conflict detection for the chosen slot + closer ----------
   const conflictForSlot = useMemo(() => {
