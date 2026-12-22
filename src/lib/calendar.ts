@@ -92,6 +92,8 @@ export interface CalEvent {
   oppStatus?: OppStatus;
   confirmed?: boolean;
   bookedVia?: BookedVia;
+  /** Typed into the closer's Google Calendar: shown here, not saved as a set. */
+  fromGoogle?: boolean;
   /** For team meetings: attendee group so views can filter. */
   attendees?: "all" | "setters" | "closers";
 }
@@ -205,6 +207,47 @@ export function buildCalendarEvents(state: CrmState): CalEvent[] {
   }
 
   return events;
+}
+
+/** A call someone typed into a closer's Google Calendar (server/googleCalls.ts). */
+export interface GoogleCall {
+  id: string;
+  closer: string;
+  leadName: string;
+  leadId?: string;
+  startISO: string;
+  endISO: string;
+}
+
+/**
+ * The CRM's events plus the Google Calendar calls it doesn't have. A call is
+ * left out when that closer already has a live booking at that time; a
+ * cancelled one doesn't hide the call that replaced it.
+ */
+export function withGoogleCalls(events: CalEvent[], calls: readonly GoogleCall[]): CalEvent[] {
+  const live = events.filter((ev) => ev.oppId && ev.oppStatus !== "Cancelled" && ev.oppStatus !== "Rescheduled");
+  const inCrm = (call: GoogleCall) =>
+    live.some(
+      (ev) =>
+        ev.closer === call.closer &&
+        Math.abs(Date.parse(ev.startISO) - Date.parse(call.startISO)) < 60_000 &&
+        !(call.leadId && call.leadId !== ev.leadId),
+    );
+  const extra = calls.filter((c) => !inCrm(c)).map(
+    (c): CalEvent => ({
+      id: `google-${c.id}`,
+      title: bookingTitle(c.leadName, "", c.closer),
+      type: "booking-triaged",
+      edge: "edge-confirmed",
+      startISO: c.startISO,
+      endISO: c.endISO,
+      leadId: c.leadId,
+      leadName: c.leadName,
+      closer: c.closer,
+      fromGoogle: true,
+    }),
+  );
+  return extra.length ? [...events, ...extra] : events;
 }
 
 export interface LaidOutEvent {
