@@ -853,7 +853,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           leadMagnet: false,
           lostFromHot: false,
           files: [],
-          funnelType: "dmSetter",
+          // "offer", not "dmSetter": a referral came from a signed client, so
+          // its header reads Source: Referral / Client Referral, not DM Setter.
+          funnelType: "offer",
           channel: "organic",
           sourceDetail: "Referral",
           referrerLeadId: fromLeadId,
