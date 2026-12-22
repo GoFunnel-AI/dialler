@@ -69,6 +69,7 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
   }, []);
 
   const origin = safeOrigin(embedUrl);
+  const src = darkUrl(embedUrl);
 
   useImperativeHandle(
     ref,
@@ -102,7 +103,7 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
   return (
     <iframe
       ref={frameRef}
-      src={embedUrl}
+      src={src}
       title={title}
       allow="microphone; autoplay"
       className={className}
@@ -110,6 +111,17 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
     />
   );
 });
+
+/** The dialer in dark, like the CRM around it (guide: "Light or dark works as for the call card"). */
+function darkUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    u.searchParams.set("theme", "dark");
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
 
 function safeOrigin(url: string): string | null {
   try {
