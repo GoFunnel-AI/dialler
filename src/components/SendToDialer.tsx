@@ -167,6 +167,12 @@ function SendPopup({
         {campaign?.status === "paused" && <p className="text-slate-400">This campaign is paused: nobody is called until a dialer admin starts it.</p>}
 
         {answer && !answer.sendsOn && <p className="text-amber-200">Sending to the dialer is switched off on the server.</p>}
+        {link && answer?.onCampaign === false && (
+          <p className="text-amber-200">
+            One step left: in the dialer, open Campaigns → {link.campaignName} → Lists → Add list, and pick “CRM · {link.name}”. Until then the
+            campaign doesn't dial this list.
+          </p>
+        )}
         {link?.lastRun?.error && <p className="text-amber-200">The last sync didn't finish: {link.lastRun.error} It tries again within five minutes.</p>}
         {error && (
           <p role="alert" className="text-rose-300">

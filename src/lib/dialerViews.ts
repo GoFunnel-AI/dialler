@@ -54,4 +54,6 @@ export interface DialerListsAnswer {
   sendsOn: boolean;
   links: DialerListLink[];
   preview?: DialerListPreview;
+  /** This list is on its campaign in the dialer; false = someone still has to add it there. Null: not known. */
+  onCampaign?: boolean | null;
 }
