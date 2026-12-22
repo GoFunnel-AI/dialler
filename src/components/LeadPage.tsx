@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 // CLOSERS and SETTERS lists are no longer needed on the lead page — the
 // Setter and Closer field dropdowns were removed on 17 Dec per Raff.
-import { formatRowWhen } from "../lib/format";
+import { formatCountdown, formatRowWhen } from "../lib/format";
 import { getList } from "../lib/views";
 import { localTimeString, tzForPhone } from "../lib/leadTz";
 import {
@@ -586,18 +586,6 @@ function LeadHeaderBlock({
   );
 }
 
-function formatCountdown(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  if (total >= 3600) {
-    // 24-hr nurture window: 'Xh Ym' is readable, m:ss would be '1440:00'.
-    const h = Math.floor(total / 3600);
-    const m = Math.round((total - h * 3600) / 60);
-    return `${h}h ${m}m`;
-  }
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
 
 function tzFullLabel(tz: ReturnType<typeof tzForPhone>): string {
   switch (tz) {
