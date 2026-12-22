@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Camera, Trash2 } from "lucide-react";
 import { SMART_VIEWS, leadsInView } from "../lib/views";
@@ -10,6 +10,7 @@ import {
   setProfilePhoto,
   useProfilePhoto,
 } from "../lib/profilePhotos";
+import { serverApi } from "../lib/serverApi";
 import { Avatar, PageHeader, PILL_BASE, pillToneClass, StatusDot } from "./ui";
 
 export function ContactsPage() {
@@ -120,6 +121,7 @@ export function SettingsPage() {
           </p>
         </section>
         <TeamProfilePhotosSection />
+        <DialerListForNewLeadsSection />
         <section className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
           <h2 className="font-semibold">Notifications</h2>
           <p className="mt-1 text-slate-400">
@@ -137,6 +139,136 @@ export function SettingsPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** The /api/push/leads-settings answer (server/pushLeads.ts). */
+interface PushLeadsStatus {
+  setting: { listId: string; listName: string; chosenAt: string; chosenBy: string } | null;
+  lastRun: { at: string; on: boolean; error?: string } | null;
+  counts: Partial<Record<"waiting" | "sent" | "on_list" | "held" | "failed" | "gave_up", number>>;
+  canChange: boolean;
+  lists?: { id: string; name: string; campaigns: string[]; members: number }[];
+  listsError?: string;
+}
+
+/** "Dialer list for leads added here": the list referrals and other leads
+ *  made in the CRM go to, so the auto-dialer can call them. Admins pick it;
+ *  everyone else sees which one it is. Saved on the server, not here. */
+function DialerListForNewLeadsSection() {
+  const [status, setStatus] = useState<PushLeadsStatus | null>(null);
+  const [choice, setChoice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  const show = useCallback((next: PushLeadsStatus) => {
+    setStatus((prev) => ({ ...next, lists: next.lists ?? prev?.lists, listsError: next.lists ? undefined : (next.listsError ?? prev?.listsError) }));
+    setChoice(next.setting?.listId ?? "");
+  }, []);
+
+  const load = useCallback(() => {
+    setError(null);
+    serverApi<PushLeadsStatus>("/api/push/leads-settings")
+      .then(show)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not load this setting."));
+  }, [show]);
+  useEffect(load, [load]);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const next = await serverApi<PushLeadsStatus>("/api/push/leads-settings", { method: "POST", body: { listId: choice || null } });
+      show(next);
+      setSaved(next.setting ? `Saved. New leads added here go to ${next.setting.listName}.` : "Saved. Off: no leads go to the dialer.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The setting wasn't saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const current = status?.setting ?? null;
+  const lists = status?.lists ?? [];
+  const currentMissing = current && !lists.some((l) => l.id === current.listId);
+  const counts = status?.counts ?? {};
+  const held = (counts.held ?? 0) + (counts.on_list ?? 0);
+  const failed = (counts.failed ?? 0) + (counts.gave_up ?? 0);
+
+  return (
+    <section id="dialer-list-for-new-leads" className="rounded-xl border border-white/10 bg-[#1c1c1e] p-4">
+      <h2 className="font-semibold">Dialer list for leads added here</h2>
+      <p className="mt-1 text-[12.5px] text-slate-400">
+        Referrals and other leads added in the CRM go into this dialer list within about a minute, so the auto-dialer can call
+        them. Each lead goes once. A lead with no phone, or marked Do Not Call, waits. Leads that came from the dialer never go
+        back, and picking a list never sends leads that were already here.
+      </p>
+      {!status && !error && <p className="mt-3 text-[12.5px] text-slate-400">Loading…</p>}
+      {status && !status.canChange && (
+        <p className="mt-3 text-[13px] text-slate-200">
+          {current ? current.listName : "None (off)"}
+          <span className="text-slate-500"> · Only an admin can change this.</span>
+        </p>
+      )}
+      {status?.canChange && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Dialer list for leads added here"
+            value={choice}
+            onChange={(e) => {
+              setChoice(e.target.value);
+              setSaved(null);
+            }}
+            disabled={busy}
+            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#1c1c1e] px-3 py-2 text-[13px] text-[#f5f5f7] outline-none focus:border-[#0a84ff]"
+          >
+            <option value="">None (off)</option>
+            {currentMissing && (
+              <option value={current.listId}>
+                {current.listName}
+                {status.lists ? " (not in the dialer anymore)" : ""}
+              </option>
+            )}
+            {lists.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name} · {l.campaigns.length ? `dialed by ${l.campaigns.join(", ")}` : "no campaign"} · {l.members} on it
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={save}
+            disabled={busy || choice === (current?.listId ?? "")}
+            className="rounded-full bg-[#0a84ff] px-4 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-40"
+          >
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      )}
+      {status?.listsError && <p className="mt-2 text-[12px] text-rose-300">{status.listsError}</p>}
+      {saved && <p className="mt-2 text-[12px] text-emerald-300">{saved}</p>}
+      {error && (
+        <p className="mt-2 text-[12px] text-rose-300">
+          {error}{" "}
+          <button type="button" onClick={load} className="font-medium text-slate-200 underline hover:text-white">
+            Try again
+          </button>
+        </p>
+      )}
+      {status && (
+        <p className="mt-2 text-[12px] text-slate-500">
+          {current ? `Picked by ${current.chosenBy}. ` : ""}
+          Sent so far: {counts.sent ?? 0} · held back by the dialer (Do Not Call, not a real number or already on the list): {held}
+          {" "}· waiting for a phone or marked Do Not Call: {counts.waiting ?? 0}
+          {failed ? ` · couldn't be sent: ${failed}` : ""}
+        </p>
+      )}
+      {status?.lastRun?.on && status.lastRun.error && (
+        <p className="mt-1 text-[12px] text-amber-300">The last try didn't go through: {status.lastRun.error} It tries again every minute.</p>
+      )}
+    </section>
   );
 }
 
@@ -284,6 +416,7 @@ export function HelpPage() {
         </p>
         <p>Open a lead from the Inbox, Leads, or a pinned smart list. The arrows step through that list. Log a call, note, meeting, or task and it shows up on the timeline. SMS sends a real text from the dialer once an admin switches texting on (it is off for now). Email isn't connected: the Email button can only save your words as a note. Consecutive unanswered call attempts collapse into one line (e.g. "4x attempted to call", then the lead's name) so the feed stays clean. Status, fields, and tasks are saved for the whole team.</p>
         <p>New leads come from the dialer by themselves: within about a minute of reaching the dialer they appear in Leads, Contacts, Urgent Dials and Speed To Lead, with a New Lead card at the top right. Changes you make to a lead here are kept.</p>
+        <p>Referrals and other leads added in the CRM go the other way: within about a minute they go into the dialer list an admin picks in Settings (Dialer list for leads added here), so the auto-dialer can call them. While no list is picked, none go.</p>
         <p>Lead page header: the source block (e.g. Resource Opt-In: Agency Pricing Playbook) sits at the very top, with phone, email, time zone and the lead's live local time always visible under it. Opt-in form fields and secondary contacts live in the collapsible details line.</p>
         <p>Opportunities is a board. Drag a card between Demo Booked, Demo Completed, No Show, Cancelled, Won, and Lost. Booking Type is one of Direct, Triage, Outbound, or DM Setter (each has its own pastel pill). Sources: Organic (YouTube), Organic (Instagram), DM Setter Lead, LI/X Lead, Webinar Opt-In, Resource Opt-In, Referral, FB Ads.</p>
         <p>Reports shows the dialer's own numbers for today, this week and this month (US Eastern): dials, pickups (people reached, each person once), connect rate (people reached ÷ people dialed) and conversations, plus each agent's row on the Setter Leaderboard. Sets, set rate, show rate, speed to lead, bookings per hour and the Bookings, Opt-Ins and Show Rate heatmaps come from the CRM's saved sets and leads; a set counts for its lead's setter. Weeks start on Monday. A dash means nothing was recorded, which is not the same as zero.</p>

@@ -4,11 +4,13 @@
   "functions": {
     "api/sync/leads.ts": { "maxDuration": 90 },
     "api/push/stops.ts": { "maxDuration": 120 },
-    "api/push/dnc.ts": { "maxDuration": 90 }
+    "api/push/dnc.ts": { "maxDuration": 90 },
+    "api/push/leads.ts": { "maxDuration": 60 }
   },
   "schedules": {
     "lead-sync": { "schedule": "* * * * *", "path": "/api/sync/leads", "requestMethod": "GET" },
     "push-stops": { "schedule": "* * * * *", "path": "/api/push/stops", "requestMethod": "GET" },
-    "push-dnc": { "schedule": "* * * * *", "path": "/api/push/dnc", "requestMethod": "GET" }
+    "push-dnc": { "schedule": "* * * * *", "path": "/api/push/dnc", "requestMethod": "GET" },
+    "push-leads": { "schedule": "* * * * *", "path": "/api/push/leads", "requestMethod": "GET" }
   }
 }
