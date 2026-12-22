@@ -25,7 +25,7 @@ import { useActiveSession } from "../hooks/useActiveSession";
 import { GROUPS, SMART_VIEWS, unreadCount, viewCount, type DotKind, type ViewGroup } from "../lib/views";
 import { useCrm } from "../state/CrmContext";
 import type { SyncStatus } from "../lib/crmSync";
-import { Avatar, Menu, MenuItem, StatusDot } from "./ui";
+import { Avatar, Menu, MenuItem, StatusDot, useDismiss } from "./ui";
 import { Notifications } from "./Notifications";
 import { TopTicker } from "./TopTicker";
 
@@ -401,6 +401,8 @@ function TopBar() {
   const [open, setOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // Results close on Escape or a click anywhere outside the search box.
+  const searchBoxRef = useDismiss(open, () => setOpen(false));
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -494,7 +496,7 @@ function TopBar() {
           if (first) openLead(first);
         }}
       >
-        <div className="relative">
+        <div ref={searchBoxRef} className="relative">
           <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             id="global-search"
@@ -505,6 +507,7 @@ function TopBar() {
               setOpen(true);
             }}
             onFocus={() => setOpen(true)}
+            onClick={() => setOpen(true)}
             placeholder="Search Name, Number or Email"
             aria-label="Search leads and contacts"
             className="w-full rounded-full border border-transparent bg-[#2c2c2e] py-2.5 pl-11 pr-12 text-[15px] text-[#f5f5f7] outline-none placeholder:text-white/30 focus:border-[#0a84ff]"
