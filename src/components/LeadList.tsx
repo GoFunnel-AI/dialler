@@ -12,6 +12,8 @@ import {
   URGENT_WARNING_MS,
   URGENT_WINDOW_MS,
 } from "../lib/views";
+import { forLead } from "../lib/byLead";
+import { useGrowingRows } from "../lib/growingRows";
 import { formatRowWhen } from "../lib/format";
 import { LEAD_STATUSES, type Activity, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
@@ -134,11 +136,13 @@ export function LeadList({ listKey }: { listKey?: string }) {
 
   const latest = useMemo(() => latestByLead(state.activities), [state.activities]);
 
+  const list = getList(key, state, undefined, me);
+  const { shown, more, endRef } = useGrowingRows(list.leads.length, `${key}|${sort.key}|${sort.dir}`);
+
   if (viewId && !view) {
     return <div className="p-8 text-slate-600">That smart view doesn't exist.</div>;
   }
 
-  const list = getList(key, state, undefined, me);
   const columns = columnsForView({
     viewId,
     listKey: key,
@@ -320,7 +324,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((lead) => {
+            {rows.slice(0, shown).map((lead) => {
               const ctx: ColumnCtx = { lead, state, latest, now };
               return (
                 <tr
@@ -362,6 +366,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
             })}
           </tbody>
         </table>
+        {more && <div ref={endRef} className="h-px" aria-hidden />}
         {rows.length === 0 && <p className="px-6 py-10 text-slate-500">No leads in this view.</p>}
       </div>
     </div>
@@ -544,7 +549,7 @@ function colTimeZone(): ColumnDef {
     header: "Time Zone",
     cellClass: "px-4 py-2.5 text-slate-300",
     renderCell: ({ lead, state }) => {
-      const contact = state.contacts.find((c) => c.leadId === lead.id);
+      const contact = forLead(state.contacts, lead.id)[0];
       return <>{tzOffsetLabel(contact?.phone)}</>;
     },
   };
@@ -556,7 +561,7 @@ function colLocalTime(): ColumnDef {
     header: "Local Time",
     cellClass: "px-4 py-2.5 tabular-nums text-slate-200",
     renderCell: ({ lead, state }) => {
-      const contact = state.contacts.find((c) => c.leadId === lead.id);
+      const contact = forLead(state.contacts, lead.id)[0];
       return <>{localTimeString(tzForPhone(contact?.phone))}</>;
     },
   };
@@ -866,9 +871,8 @@ function urgentRemainingMs(
   state: ReturnType<typeof useCrm>["state"],
   nowMs = Date.now(),
 ): number {
-  const task = state.tasks.find(
+  const task = forLead(state.tasks, lead.id).find(
     (t) =>
-      t.leadId === lead.id &&
       !t.completed &&
       /callback/i.test(t.text) &&
       new Date(t.dueAt).getTime() - nowMs <= URGENT_WINDOW_MS &&
@@ -927,8 +931,8 @@ function todaysSetOpp(
   opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
 ) {
   const now = new Date();
-  return opportunities
-    .filter((o) => o.leadId === leadId && sameEtDay(o.setAt, now))
+  return forLead(opportunities, leadId)
+    .filter((o) => sameEtDay(o.setAt, now))
     .sort((a, b) => +new Date(b.setAt) - +new Date(a.setAt))[0];
 }
 
@@ -939,10 +943,9 @@ function futureSetOpp(
   opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
 ) {
   const nowMs = Date.now();
-  return opportunities
+  return forLead(opportunities, leadId)
     .filter(
       (o) =>
-        o.leadId === leadId &&
         o.status === "Demo Booked" &&
         new Date(o.demoAt).getTime() > nowMs,
     )

@@ -31,6 +31,7 @@ import {
   type EdgeKind,
   type EventType,
 } from "../lib/calendar";
+import { byId } from "../lib/byLead";
 import { bookedViaLabel, bookingPillTone, bookingType } from "../lib/labels";
 import { Avatar, OppChip, PageHeader, PILL_BASE, pillToneClass, useDismiss } from "./ui";
 
@@ -409,7 +410,7 @@ function UnbookedList({
           .slice()
           .sort((a, b) => +new Date(a.startISO) - +new Date(b.startISO))
           .map((ev) => {
-            const lead = state.leads.find((l) => l.id === ev.leadId);
+            const lead = byId(state.leads, ev.leadId);
             return (
               <li
                 key={ev.id}

@@ -1,3 +1,4 @@
+import { byId, forLead } from "./byLead";
 import { civilInET } from "./format";
 import { tzForPhone, withinBusinessHours } from "./leadTz";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
@@ -62,7 +63,7 @@ export const GROUPS: SmartGroup[] = [
  *  setter dials from runs this on top of its normal filter so leads only
  *  appear while they're actually callable in their own time zone. */
 function leadLocallyCallable(leadId: string, state: CrmState, now: Date): boolean {
-  const contact = state.contacts.find((c) => c.leadId === leadId);
+  const contact = forLead(state.contacts, leadId)[0];
   if (!contact?.phone) return true;
   return withinBusinessHours(tzForPhone(contact.phone), now);
 }
@@ -85,17 +86,16 @@ export function latestByLead(activities: Activity[], now = new Date()): Map<stri
 }
 
 export function primaryOpp(leadId: string, opportunities: Opportunity[]): Opportunity | undefined {
-  return opportunities
-    .filter((opp) => opp.leadId === leadId)
+  return [...forLead(opportunities, leadId)]
     .sort((a, b) => +new Date(b.setAt) - +new Date(a.setAt))[0];
 }
 
-function leadOpps(leadId: string, state: CrmState): Opportunity[] {
-  return state.opportunities.filter((o) => o.leadId === leadId);
+function leadOpps(leadId: string, state: CrmState): readonly Opportunity[] {
+  return forLead(state.opportunities, leadId);
 }
 
 function hasCallBy(leadId: string, state: CrmState): boolean {
-  return state.activities.some((a) => a.leadId === leadId && a.kind === "call");
+  return forLead(state.activities, leadId).some((a) => a.kind === "call");
 }
 
 function hoursSince(iso: string, now: Date): number {
@@ -138,8 +138,8 @@ export const SMART_VIEWS: SmartView[] = [
     sortBy: "last",
     sortDir: "desc",
     match: (lead, state, _now, me) =>
-      state.activities.some(
-        (a) => a.leadId === lead.id && a.kind === "call" && a.user === me && (!a.outcome || a.outcome === "attempted"),
+      forLead(state.activities, lead.id).some(
+        (a) => a.kind === "call" && a.user === me && (!a.outcome || a.outcome === "attempted"),
       ),
   },
   {
@@ -152,8 +152,7 @@ export const SMART_VIEWS: SmartView[] = [
     sortDir: "asc",
     match: (lead, state, _now, me) => {
       if (lead.setter !== me && lead.owner !== me) return false;
-      return state.opportunities.some((opp) => {
-        if (opp.leadId !== lead.id) return false;
+      return leadOpps(lead.id, state).some((opp) => {
         if (opp.status !== "Demo Booked") return false;
         // Any opp that isn't explicitly Confirmed counts — covers Unconfirmed
         // and Reschedule Requested in the richer status model.
@@ -178,8 +177,7 @@ export const SMART_VIEWS: SmartView[] = [
         const ageMs = nowMs - new Date(lead.createdAt).getTime();
         if (ageMs >= 0 && ageMs <= URGENT_WINDOW_MS) return true;
       }
-      return state.tasks.some((task) => {
-        if (task.leadId !== lead.id) return false;
+      return forLead(state.tasks, lead.id).some((task) => {
         if (task.completed) return false;
         if (!/callback/i.test(task.text)) return false;
         const diff = new Date(task.dueAt).getTime() - nowMs;
@@ -322,7 +320,7 @@ export const SMART_VIEWS: SmartView[] = [
     sortBy: "created",
     sortDir: "desc",
     match: (lead, state, now) => {
-      const contact = state.contacts.find((c) => c.leadId === lead.id);
+      const contact = forLead(state.contacts, lead.id)[0];
       if (!contact?.phone) return false;
       return withinBusinessHours(tzForPhone(contact.phone), now);
     },
@@ -363,13 +361,10 @@ export const SMART_VIEWS: SmartView[] = [
     sortBy: "last",
     sortDir: "desc",
     match: (lead, state, now) =>
-      state.activities.some(
+      forLead(state.activities, lead.id).some(
         (a) =>
-          a.leadId === lead.id &&
-          (
-            (a.direction === "inbound" && (a.kind === "sms" || a.kind === "email") && hoursSince(a.at, now) <= 7 * 24) ||
-            a.signal === "email-open"
-          ),
+          (a.direction === "inbound" && (a.kind === "sms" || a.kind === "email") && hoursSince(a.at, now) <= 7 * 24) ||
+          a.signal === "email-open",
       ) && leadLocallyCallable(lead.id, state, now),
   },
 
@@ -418,7 +413,7 @@ export const SMART_VIEWS: SmartView[] = [
     sortBy: "last",
     sortDir: "desc",
     match: (lead, state) =>
-      state.opportunities.some((o) => o.leadId === lead.id && o.status === "Won"),
+      leadOpps(lead.id, state).some((o) => o.status === "Won"),
   },
   // Dec 2026 (Raff): the Signed Clients · Referral List smart list was
   // removed. The $2,000 Add Referral action still lives on each signed
@@ -462,16 +457,38 @@ export function leadsInView(view: SmartView, state: CrmState, now = new Date(), 
   );
 }
 
+/** The sidebar redraws often: a count is reused this long while the records are the same. */
+const COUNT_FRESH_MS = 5_000;
+type CountedFrom = Pick<CrmState, "leads" | "contacts" | "opportunities" | "tasks" | "activities">;
+const counted = new Map<string, { from: CountedFrom; at: number; n: number }>();
+
 export function viewCount(view: SmartView, state: CrmState, now = new Date(), me = ""): number {
-  return leadsInView(view, state, now, me).length;
+  const key = `${view.id}|${me}`;
+  const had = counted.get(key);
+  const age = had ? now.getTime() - had.at : NaN;
+  if (
+    had &&
+    age >= 0 &&
+    age < COUNT_FRESH_MS &&
+    had.from.leads === state.leads &&
+    had.from.contacts === state.contacts &&
+    had.from.opportunities === state.opportunities &&
+    had.from.tasks === state.tasks &&
+    had.from.activities === state.activities
+  ) {
+    return had.n;
+  }
+  const n = leadsInView(view, state, now, me).length;
+  const { leads, contacts, opportunities, tasks, activities } = state;
+  counted.set(key, { from: { leads, contacts, opportunities, tasks, activities }, at: now.getTime(), n });
+  return n;
 }
 
 /** Return the detection for the Revival "signal" shown on the lead row. */
 export function revivalSignal(leadId: string, state: CrmState, now = new Date()): { label: string; at: string } | null {
   const windowStart = now.getTime() - 30 * 24 * 3600_000;
   let best: { label: string; at: string } | null = null;
-  for (const a of state.activities) {
-    if (a.leadId !== leadId) continue;
+  for (const a of forLead(state.activities, leadId)) {
     const t = new Date(a.at).getTime();
     if (t < windowStart) continue;
     let label: string | null = null;
@@ -526,14 +543,14 @@ export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
     .filter((row, i) => i < 31 || reachedOut.has(row.lead.id))
     .map((row) => row.lead);
   const unconfirmed = [...unconfirmedLeadIds]
-    .map((id) => state.leads.find((l) => l.id === id))
+    .map((id) => byId(state.leads, id))
     .filter((l): l is Lead => !!l);
   return [...unconfirmed, ...normal];
 }
 
 export function leadIsUnconfirmedSet(state: CrmState, leadId: string): boolean {
-  return state.opportunities.some((opp) => {
-    if (opp.leadId !== leadId || opp.status !== "Demo Booked") return false;
+  return leadOpps(leadId, state).some((opp) => {
+    if (opp.status !== "Demo Booked") return false;
     return opp.confirmationStatus ? opp.confirmationStatus !== "Confirmed" : opp.confirmed === false;
   });
 }
