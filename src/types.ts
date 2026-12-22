@@ -15,11 +15,18 @@ export type OppStatus = (typeof OPP_STATUSES)[number];
 /**
  * Booking types from Raff's Dec 2026 setter feedback. "Triage" is a booking
  * the setter dialed and confirmed first; "Direct" is a landing-page booking
- * with no setter; "Outbound" is a cold outbound call; "DM Setter" is a lead
- * handed over from DM conversations.
+ * with no setter; the two Outbound types are sets a phone setter booked on a
+ * cold call, and sets a DM setter booked from DM conversations.
  */
-export const BOOKING_TYPES = ["Direct", "Triage", "Outbound", "DM Setter"] as const;
+export const BOOKING_TYPES = ["Direct", "Triage", "Outbound Phone Setter", "Outbound DM Setter"] as const;
 export type BookingType = (typeof BOOKING_TYPES)[number];
+
+/**
+ * How a set was booked, as saved on the opportunity. `outbound` is only on
+ * older sets: the form's one outbound option was "Outbound DM Setter" then, so
+ * it reads as a DM setter set. New sets save `phoneSetter` or `dmSetter`.
+ */
+export type BookedVia = "setter" | "direct" | "calendly" | "outbound" | "phoneSetter" | "dmSetter";
 
 export const SET_CONFIRMATION_STATUSES = [
   "Confirmed",
@@ -183,7 +190,7 @@ export interface Opportunity {
   /** False for direct bookings that haven't been confirmed by the setter. */
   confirmed?: boolean;
   /** How the booking came in. `direct` are the ones that live on the Unbooked calendar until confirmed. */
-  bookedVia?: "setter" | "direct" | "calendly" | "outbound" | "dmSetter";
+  bookedVia?: BookedVia;
   /** Rich confirmation status (replaces just-a-boolean): Confirmed, Unconfirmed, WhatsApp, Reschedule Requested. */
   confirmationStatus?: SetConfirmationStatus;
   /** Latest Post-Call Disposition id the closer tagged on this booked

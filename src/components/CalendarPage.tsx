@@ -31,6 +31,7 @@ import {
   type EdgeKind,
   type EventType,
 } from "../lib/calendar";
+import { bookedViaLabel, bookingPillTone, bookingType } from "../lib/labels";
 import { Avatar, OppChip, PageHeader, PILL_BASE, pillToneClass, useDismiss } from "./ui";
 
 type Tab = "setter" | "closer" | "team" | "blocked";
@@ -645,8 +646,8 @@ function EventPopover({
   const isBlock = meta.family === "block";
   const isMeeting = meta.family === "meeting";
 
-  const bookingTypeLabel = isBooking ? bookingTypeFor(event) : null;
-  const bookingTone = isBooking ? bookingToneFor(bookingTypeLabel) : null;
+  const bookingTypeLabel = isBooking ? bookingType(event) : null;
+  const bookingTone = bookingTypeLabel ? bookingPillTone(bookingTypeLabel) : null;
 
   // Panel colour: near-opaque dark glass so it reads over any calendar event.
   const panelStyle: CSSProperties = {
@@ -762,7 +763,7 @@ function EventPopover({
           {event.bookedVia && (
             <>
               <dt className="text-[12px] text-slate-500">Booked Via</dt>
-              <dd className="text-slate-100">{titleCase(event.bookedVia)}</dd>
+              <dd className="text-slate-100">{bookedViaLabel(event.bookedVia)}</dd>
             </>
           )}
         </dl>
@@ -784,42 +785,4 @@ function EventPopover({
       </div>
     </div>
   );
-}
-
-function titleCase(s: string): string {
-  if (!s) return s;
-  // Keep short acronyms like DM intact but Title Case single-word enums.
-  if (s === "dmSetter") return "DM Setter";
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function bookingTypeFor(event: CalEvent): string {
-  switch (event.bookedVia) {
-    case "setter":
-      return "Triage";
-    case "direct":
-    case "calendly":
-      return "Direct";
-    case "outbound":
-      return "Outbound";
-    case "dmSetter":
-      return "DM Setter";
-    default:
-      return "Direct";
-  }
-}
-
-function bookingToneFor(label: string | null): "amber" | "sky" | "emerald" | "violet" | "rose" | "slate" {
-  switch (label) {
-    case "Triage":
-      return "amber";
-    case "Direct":
-      return "sky";
-    case "Outbound":
-      return "violet";
-    case "DM Setter":
-      return "emerald";
-    default:
-      return "slate";
-  }
 }

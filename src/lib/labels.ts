@@ -1,4 +1,4 @@
-import type { Lead, Opportunity, SourceLabel, BookingType, PillTone } from "../types";
+import type { BookedVia, Lead, Opportunity, SourceLabel, BookingType, PillTone } from "../types";
 
 /**
  * Resolve the owner-signed-off source label for a lead. See SOURCE_LABELS in
@@ -233,16 +233,17 @@ export function sourcePillTone(label: SourceLabel): PillTone {
 }
 
 /** Human-readable booking type from an opportunity, or "Direct" if nothing's set. */
-export function bookingType(opp: Opportunity | undefined): BookingType {
+export function bookingType(opp: Pick<Opportunity, "bookedVia"> | undefined): BookingType {
   if (!opp) return "Direct";
   switch (opp.bookedVia) {
     case "direct":
     case "calendly":
       return "Direct";
-    case "outbound":
-      return "Outbound";
+    case "phoneSetter":
+      return "Outbound Phone Setter";
+    case "outbound": // older sets, saved by the "Outbound DM Setter" option
     case "dmSetter":
-      return "DM Setter";
+      return "Outbound DM Setter";
     case "setter":
     default:
       return "Triage";
@@ -255,9 +256,15 @@ export function bookingPillTone(type: BookingType): PillTone {
       return "sky";
     case "Triage":
       return "amber";
-    case "Outbound":
+    case "Outbound Phone Setter":
+    case "Outbound DM Setter":
       return "violet";
-    case "DM Setter":
-      return "emerald";
   }
+}
+
+/** The "Booked Via" line on a calendar booking. */
+export function bookedViaLabel(via: BookedVia): string {
+  if (via === "setter") return "Setter";
+  if (via === "calendly") return "Calendly";
+  return bookingType({ bookedVia: via });
 }

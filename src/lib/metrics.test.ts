@@ -98,3 +98,16 @@ test("sets per hour needs 15 minutes of logged-in time; nothing recorded is not 
   assert.deepEqual(setsPerHour(3, 2 * 3600), { value: 1.5, why: null });
   assert.deepEqual(setsPerHour(0, 15 * 60), { value: 0, why: null });
 });
+
+test("top bar: phone and DM setter sets both count as outbound, direct ones do not", () => {
+  const vias = ["phoneSetter", "dmSetter", "outbound", "direct", "calendly"] as const;
+  const t = tickerCounts(
+    state(
+      [{ id: "l1", name: "Dana Ortiz", setter: "Raff Talbot", createdAt: et(18, 9) }],
+      vias.map((bookedVia) => ({ id: bookedVia, leadId: "l1", status: "Demo Booked", setAt: et(22, 9), demoAt: et(23, 14), bookedVia })),
+    ),
+    NOW,
+  );
+  assert.equal(t.setsToday, 5);
+  assert.equal(t.outboundSetsToday, 3);
+});

@@ -1,4 +1,4 @@
-import type { CrmState, OppStatus } from "../types";
+import type { BookedVia, CrmState, OppStatus } from "../types";
 import { partsET, shiftCivil, weekdayIndex } from "./format";
 
 /**
@@ -90,7 +90,7 @@ export interface CalEvent {
   oppId?: string;
   oppStatus?: OppStatus;
   confirmed?: boolean;
-  bookedVia?: "setter" | "direct" | "calendly" | "outbound" | "dmSetter";
+  bookedVia?: BookedVia;
   /** For team meetings: attendee group so views can filter. */
   attendees?: "all" | "setters" | "closers";
 }
@@ -130,9 +130,11 @@ export function daysOfWeek(start: { y: number; m: number; d: number }): { y: num
 /** Sets whose call time has been dealt with: drawn greyed out, not as an upcoming call. */
 const SETTLED = new Set<OppStatus>(["No Show", "Demo Completed", "Won", "Cancelled", "Rescheduled"]);
 
-function bookingKindForOpp(opp: { status: OppStatus; bookedVia?: string }): BookingKind {
+function bookingKindForOpp(opp: { status: OppStatus; bookedVia?: BookedVia }): BookingKind {
   if (SETTLED.has(opp.status)) return "booking-closed";
-  if (opp.bookedVia === "outbound") return "booking-outbound";
+  if (opp.bookedVia === "phoneSetter" || opp.bookedVia === "dmSetter" || opp.bookedVia === "outbound") {
+    return "booking-outbound";
+  }
   if (opp.bookedVia === "direct" || opp.bookedVia === "calendly") return "booking-direct";
   return "booking-triaged"; // setter-triaged by default
 }
