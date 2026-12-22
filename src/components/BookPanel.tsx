@@ -225,12 +225,7 @@ export function BookPanel({
       kind: "meeting",
       at: nowIso,
       user: me,
-      body: `Booked ${bookingType.shortLabel}${effectiveCloser ? ` with ${effectiveCloser}` : ""} · ${new Date(slot).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })}${whatsapp ? " · WhatsApp group created" : ""}`,
+      body: `Booked ${bookingType.shortLabel}${effectiveCloser ? ` with ${effectiveCloser}` : ""} · ${formatDayYear(slot)}, ${formatTime(slot)}${whatsapp ? " · WhatsApp group created" : ""}`,
     });
     // Persist WhatsApp group tick + updated phone/email on the lead so the
     // lead page reflects the handoff state next time it opens.
@@ -900,7 +895,7 @@ function buildDaySlots(day: { y: number; m: number; d: number }): {
   for (let h = DAY_START; h < DAY_END; h++) {
     for (let m = 0; m < 60; m += SLOT_MINUTES) {
       const iso = isoAtET(day.y, day.m, day.d, h, m);
-      const label = new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      const label = formatTime(iso);
       const startMin = (h - DAY_START_HOUR) * 60 + m;
       out.push({ iso, label, startMin });
     }

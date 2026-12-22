@@ -507,6 +507,7 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
   } else if (activity.kind === "meeting") {
     icon = <Video size={16} className="text-slate-500" />;
     title = `${future ? "Upcoming: " : ""}${activity.title || "Meeting"}`;
+    preview = activity.body || "";
   } else if (activity.kind === "note") {
     icon = <StickyNote size={16} className="text-amber-500" />;
     title = activity.body || "Note";
@@ -532,7 +533,15 @@ function ActivityRow({ activity, showLead, highlight }: { activity: Activity; sh
       <span className="mt-0.5 flex w-4 shrink-0 justify-center">{icon}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <p className="truncate font-medium text-slate-900">{title}</p>
+          {/* A note shows in full, line breaks kept (an email saved as a note is
+              subject, blank line, body); every other row stays one line. */}
+          <p
+            className={`min-w-0 font-medium text-slate-900 ${
+              activity.kind === "note" ? "whitespace-pre-wrap break-words" : "truncate"
+            }`}
+          >
+            {title}
+          </p>
           {/* Caller's full name next to the row title so a no-pickup never
               hides behind initials. 17 Dec Push 1. */}
           {activity.kind === "call" && activity.user && (
