@@ -53,6 +53,14 @@ C src/lib/texts.ts
 C keyword:/texts
 C keyword:CRM_TEXTS_ENABLED
 
+# --- C: leads added in the CRM go into a dialer list (add_leads), so the auto-dialer can call real people.
+#     The push, its settings route (admin picks the list) and the Settings picker that calls it.
+C api/push/
+C server/pushLeads
+C keyword:add_leads
+C keyword:/api/push/
+C keyword:push-leads
+
 # --- C: sign-in and accounts (none today)
 C keyword:/auth/
 C keyword:oauth
