@@ -187,13 +187,13 @@ export function TopTicker() {
           // 10px label font. Keep short labels; tooltip gives full context.
           subLabel: "Outbound",
           value: fmtCount(outboundSetsToday),
-          title: `${outboundSetsToday} outbound sets today (sets booked from outbound dials).`,
+          title: `${count(outboundSetsToday, "outbound set")} today (sets booked from outbound dials).`,
         },
         {
           id: "totalSetsToday",
           subLabel: "Total",
           value: fmtCount(bookedToday),
-          title: `${bookedToday} total sets today (outbound + inbound + callbacks).`,
+          title: `${count(bookedToday, "set")} today in total (outbound + inbound + callbacks).`,
         },
         {
           id: "dialsToday",
@@ -211,13 +211,13 @@ export function TopTicker() {
           id: "setsWtd",
           subLabel: "Sets",
           value: fmtCount(bookedWtd),
-          title: `${bookedWtd} sets WTD.`,
+          title: `${count(bookedWtd, "set")} WTD.`,
         },
         {
           id: "showedWtd",
           subLabel: "Showed",
           value: fmtCount(showedWtd),
-          title: `${showedWtd} shows WTD.`,
+          title: `${count(showedWtd, "show")} WTD.`,
         },
         {
           id: "cashWtd",
@@ -235,13 +235,13 @@ export function TopTicker() {
           id: "setsMtd",
           subLabel: "Sets",
           value: fmtCount(bookedMtd),
-          title: `${bookedMtd} sets MTD.`,
+          title: `${count(bookedMtd, "set")} MTD.`,
         },
         {
           id: "showedMtd",
           subLabel: "Showed",
           value: fmtCount(showedMtd),
-          title: `${showedMtd} shows MTD.`,
+          title: `${count(showedMtd, "show")} MTD.`,
         },
         {
           id: "cashMtd",
@@ -461,4 +461,9 @@ function TrophyBadge({
       </div>
     </div>
   );
+}
+
+/** "1 set", "3 sets". */
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
