@@ -12,6 +12,7 @@ import {
   URGENT_WARNING_MS,
   URGENT_WINDOW_MS,
 } from "../lib/views";
+import { dialerViewId } from "../lib/dialerViews";
 import { forLead } from "../lib/byLead";
 import { useGrowingRows } from "../lib/growingRows";
 import { formatRowWhen } from "../lib/format";
@@ -40,6 +41,7 @@ import {
   tzOffsetLabel,
 } from "../lib/listFormat";
 import { isMissedInbound } from "../lib/callLabels";
+import { SendToDialer } from "./SendToDialer";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
 type SortKey =
@@ -278,12 +280,20 @@ export function LeadList({ listKey }: { listKey?: string }) {
     </button>
   );
 
+  const dialerId = dialerViewId(key);
+  const rightSlot = (
+    <>
+      {dialerId && <SendToDialer viewId={dialerId} title={dialerId === "leads" ? "all callable leads" : list.title} />}
+      {emailButton}
+    </>
+  );
+
   const meta = String(list.leads.length);
   const now = new Date();
 
   return (
     <div className="flex h-full flex-col bg-black">
-      <PageHeader title={list.title} meta={meta} dot={view?.dot} leftSlot={dialerButton} rightSlot={emailButton} />
+      <PageHeader title={list.title} meta={meta} dot={view?.dot} leftSlot={dialerButton} rightSlot={rightSlot} />
       {isUrgent && (
         <div className="flex shrink-0 items-center gap-2 border-b border-red-500/20 bg-red-500/10 px-6 py-2 text-[12px] text-red-200">
           <span className="font-semibold uppercase tracking-wide">Urgent</span>

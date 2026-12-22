@@ -1,8 +1,8 @@
-import { byId, forLead } from "./byLead";
-import { civilInET } from "./format";
-import { tzForPhone, withinBusinessHours } from "./leadTz";
+import { byId, forLead } from "./byLead.js";
+import { civilInET } from "./format.js";
+import { tzForPhone, withinBusinessHours } from "./leadTz.js";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
-import { isMissedInbound } from "./callLabels";
+import { isMissedInbound } from "./callLabels.js";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
 export type ViewGroup =

@@ -28,7 +28,7 @@
 import { crmDb } from "./crmDb.js";
 import { dialerSendsOn } from "./dialerSends.js";
 import { gofunnelRest } from "./gofunnel.js";
-import { planStops, type CrmContactRow, type CrmLeadRow, type CrmSetRow, type SentStop } from "./pushStopsPlan.js";
+import { planStops, STOP_LEAD_STATUSES, STOP_SET_STATUSES, type CrmContactRow, type CrmLeadRow, type CrmSetRow, type SentStop } from "./pushStopsPlan.js";
 
 const STATE_NAME = "push-stops";
 /** The lock only this lane takes. */
@@ -93,13 +93,14 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
 
     const leads = await tx<CrmLeadRow[]>`
       select id, coalesce(data ->> 'status', '') as status, coalesce(data -> 'dnc' = 'true'::jsonb, false) as dnc
-      from crm_leads`;
+      from crm_leads l where data -> 'dnc' = 'true'::jsonb or data ->> 'status' = any(${[...STOP_LEAD_STATUSES]}::text[])
+        or exists (select 1 from crm_opportunities o where o.lead_id = l.id and o.data ->> 'status' = any(${[...STOP_SET_STATUSES]}::text[]))`;
     const sets = await tx<CrmSetRow[]>`
       select lead_id as "leadId", coalesce(data ->> 'status', '') as status
       from crm_opportunities where lead_id is not null`;
     const contacts = await tx<CrmContactRow[]>`
       select lead_id as "leadId", coalesce(data ->> 'phone', '') as phone
-      from crm_contacts where lead_id is not null`;
+      from crm_contacts where lead_id = any(${leads.map((l) => l.id)}::text[])`;
     const sent = await tx<SentStop[]>`
       select phone10, reason, lead_id as "leadId" from crm_dialer_stops where released_at is null`;
 

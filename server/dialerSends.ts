@@ -1,6 +1,7 @@
 /**
  * The switch for what the CRM sends to the dialer by itself: Do Not Call
- * numbers (dncPush.ts), stops (pushStops.ts) and new leads (pushLeads.ts).
+ * numbers (dncPush.ts), stops (pushStops.ts), new leads (pushLeads.ts) and
+ * smart lists (listSync.ts).
  *
  * OFF unless the server env CRM_DIALER_SENDS is exactly "1", so the client's
  * people never reach a dialer workspace that isn't theirs: turn it on only
