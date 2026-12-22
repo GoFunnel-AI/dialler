@@ -61,26 +61,26 @@ export function ShiftPicker({
   };
 
   return (
-    // Left-aligned: the CRM's notification stack is fixed top-right and would cover the buttons.
+    // Refresh sits by the title: the notification stack is fixed top-right and would cover it there.
     <div className="thin-scroll h-full min-h-0 overflow-auto p-6">
-      <div className="w-full max-w-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <div>
+      <div className="w-full">
+        <div>
+          <div className="flex items-center gap-3">
             <h1 className="text-[22px] font-semibold tracking-tight text-white">Power Dialer</h1>
-            <p className="mt-1 text-[13px] text-slate-400">
-              Click a campaign to open the dialer on it. It opens paused: press Resume when you're ready, and
-              everyone who answers is put through to you, right here.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={load.kind === "loading" || !!startingId}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11.5px] font-semibold text-slate-200 hover:border-white/20 disabled:opacity-50"
-          >
-            <RefreshCw size={11} className={load.kind === "loading" ? "animate-spin" : ""} />
-            Refresh
-          </button>
+            <button
+              type="button"
+              onClick={refresh}
+              disabled={load.kind === "loading" || !!startingId}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11.5px] font-semibold text-slate-200 hover:border-white/20 disabled:opacity-50"
+            >
+              <RefreshCw size={11} className={load.kind === "loading" ? "animate-spin" : ""} />
+              Refresh
+            </button>
+            </div>
+          <p className="mt-1 text-[13px] text-slate-400">
+            Click a campaign to open the dialer on it. It opens paused: press Resume when you're ready, and
+            everyone who answers is put through to you, right here.
+          </p>
         </div>
 
         {lastShift && (
