@@ -205,3 +205,22 @@ test("myDials: absent is not zero (no seat, unknown seat, a dial count the diale
   assert.equal(eyad.dials, NOT_OBSERVED);
   assert.match(eyad.why ?? "", /not counted/);
 });
+
+test("gaps in the dialer's data read in plain words, never key names", () => {
+  const withCaveats = {
+    ...overview,
+    provenance: {
+      ...overview.provenance,
+      caveats: [
+        { measure: "dialer_dials", note: "No calls since Thu, Dec 17, 9:53 AM" },
+        { measure: "dialer_unique_dials", note: "No calls since Thu, Dec 17, 9:53 AM" },
+        { measure: "dialer_hold_time", status: "not_observed" },
+      ],
+    },
+  };
+  assert.deepEqual(trimReport("today", withCaveats, agents).caveats, [
+    "Dials: No calls since Thu, Dec 17, 9:53 AM",
+    "People dialed: No calls since Thu, Dec 17, 9:53 AM",
+    "Hold time: not recorded",
+  ]);
+});

@@ -154,12 +154,31 @@ function idleRow(name: string): DialerAgentRow {
   };
 }
 
+/** The dialer's measure keys in the words the Reports page uses. */
+const MEASURE_WORDS: Record<string, string> = {
+  dialer_dials: "Dials",
+  dialer_unique_dials: "People dialed",
+  dialer_connects: "Pickups",
+  dialer_unique_connects: "Pickups",
+  dialer_conversations: "Conversations",
+  dialer_talk: "Talk time",
+};
+
+/** "dialer_unique_dials" -> "People dialed"; an unknown key loses its prefix and underscores. */
+function measureWords(key: string | null | undefined): string | undefined {
+  if (!key) return undefined;
+  if (MEASURE_WORDS[key]) return MEASURE_WORDS[key];
+  const plain = key.replace(/^dialer_/, "").replace(/_/g, " ").trim();
+  return plain ? plain[0].toUpperCase() + plain.slice(1) : undefined;
+}
+
 function caveatsOf(provenance: unknown): string[] {
   if (!isObj(provenance)) return [];
   return objs(provenance.caveats)
     .map((c) => {
-      const what = str(c.measure) ?? str(c.metric) ?? str(c.name) ?? str(c.key);
-      const why = str(c.note) ?? str(c.status);
+      const what = measureWords(str(c.measure) ?? str(c.metric) ?? str(c.name) ?? str(c.key));
+      const status = str(c.status);
+      const why = str(c.note) ?? (status === "not_observed" ? "not recorded" : status);
       return [what, why].filter(Boolean).join(": ");
     })
     .filter(Boolean);
