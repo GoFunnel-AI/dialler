@@ -44,6 +44,7 @@ import {
 import { setCallActive } from "../lib/notificationSounds";
 import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
 import { callCadence } from "../lib/callCadence";
+import { formatCountdown } from "../lib/format";
 import {
   PRE_CALL_DISPOSITIONS,
   preCallPillClass,
@@ -365,10 +366,10 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
           />
         )}
         {lead.firstDialUntil && Date.now() < +new Date(lead.firstDialUntil) && (
-          <LockChip label={`${lead.firstDialBy ?? "Setter"} · ${fmtCountdown(+new Date(lead.firstDialUntil) - Date.now())} left`} tone="amber" />
+          <LockChip label={`${lead.firstDialBy ?? "Setter"} · ${formatCountdown(+new Date(lead.firstDialUntil) - Date.now())} left`} tone="amber" />
         )}
         {lead.nurtureClaimedUntil && Date.now() < +new Date(lead.nurtureClaimedUntil) && (
-          <LockChip label={`${lead.nurtureClaimedBy ?? "Setter"} · ${fmtCountdown(+new Date(lead.nurtureClaimedUntil) - Date.now())} left`} tone="emerald" />
+          <LockChip label={`${lead.nurtureClaimedBy ?? "Setter"} · ${formatCountdown(+new Date(lead.nurtureClaimedUntil) - Date.now())} left`} tone="emerald" />
         )}
         <div className="ml-auto flex items-center gap-1.5">
           <SessionButton
@@ -852,15 +853,3 @@ function fmtDuration(totalSec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function fmtCountdown(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  if (total >= 3600) {
-    // 24-hr nurture window: 'Xh Ym' is readable, m:ss would be '1440:00'.
-    const h = Math.floor(total / 3600);
-    const m = Math.round((total - h * 3600) / 60);
-    return `${h}h ${m}m`;
-  }
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
