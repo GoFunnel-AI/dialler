@@ -181,7 +181,8 @@ async function readCandidates(tx: postgres.TransactionSql): Promise<Candidate[]>
     from crm_leads l
     left join crm_pushed_leads p on p.lead_id = l.id
     where l.id not like 'gf-%' and (p.lead_id is null or p.state in ('waiting', 'failed'))
-    order by l.id
+    -- New leads first, so leads that wait for a phone can never crowd them out of the limit.
+    order by (p.lead_id is null) desc, l.id
     limit ${MAX_CANDIDATES}
   `;
   return rows.map((r) => ({
