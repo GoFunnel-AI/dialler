@@ -25,6 +25,7 @@ import {
   findPreCallDisposition,
 } from "../lib/dispositions";
 import { dialerCallToMerge, setterLogOnto } from "../lib/dialerCallLog";
+import { leadHolder } from "../lib/leadHolder";
 
 export const COOLDOWN_SECONDS = 300;
 // A setter is signed out after 10 minutes with no user input anywhere in the
@@ -139,18 +140,6 @@ function sharedLastActivity(): number {
   } catch {
     return 0;
   }
-}
-
-/** Who other than `me` holds this lead right now (first dial, then nurture), or null.
- *  The database applies the same rule (crm_guard_lead_claim). */
-function leadHolder(lead: Lead, me: string, nowMs = Date.now()): string | null {
-  if (lead.firstDialUntil && new Date(lead.firstDialUntil).getTime() > nowMs && lead.firstDialBy && lead.firstDialBy !== me) {
-    return lead.firstDialBy;
-  }
-  if (lead.nurtureClaimedUntil && new Date(lead.nurtureClaimedUntil).getTime() > nowMs && lead.nurtureClaimedBy && lead.nurtureClaimedBy !== me) {
-    return lead.nurtureClaimedBy;
-  }
-  return null;
 }
 
 /** Merge one record someone else saved (null = they deleted it). */
