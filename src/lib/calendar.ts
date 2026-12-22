@@ -1,6 +1,6 @@
 import { byId } from "./byLead";
 import type { BookedVia, CrmState, OppStatus } from "../types";
-import { partsET, shiftCivil, weekdayIndex } from "./format";
+import { partsET, shiftCivil, weekdayIndex, zonedETISO } from "./format";
 
 /**
  * Calendar renders three visually distinct event families, each with its own rule
@@ -63,13 +63,13 @@ export const EVENT_KINDS: Record<EventType, EventKindMeta> = {
 };
 
 /** Legend groupings for the top legend bar. */
-export const EDGE_LEGEND: { id: EdgeKind; label: string }[] = [
+export const EDGE_LEGEND: { id: "edge-confirmed" | "edge-unconfirmed"; label: string }[] = [
   { id: "edge-confirmed", label: "Confirmed" },
   { id: "edge-unconfirmed", label: "Unconfirmed" },
 ];
 
 /** Only the kinds the CRM saves: team meetings and time blocks are not saved yet. */
-export const FILL_LEGEND: { id: EventType; label: string }[] = [
+export const FILL_LEGEND: { id: BookingKind; label: string }[] = [
   { id: "booking-triaged", label: "Triaged" },
   { id: "booking-outbound", label: "Outbound" },
   { id: "booking-direct", label: "Direct" },
@@ -128,6 +128,30 @@ export function startOfWeekET(now: Date): { y: number; m: number; d: number } {
 
 export function daysOfWeek(start: { y: number; m: number; d: number }): { y: number; m: number; d: number }[] {
   return Array.from({ length: 7 }, (_, i) => shiftCivil(start.y, start.m, start.d, i));
+}
+
+/** Only the events of the week shown, so the day columns don't go through every call ever booked. */
+export function eventsInWeek(events: CalEvent[], start: { y: number; m: number; d: number }): CalEvent[] {
+  const end = shiftCivil(start.y, start.m, start.d, 7);
+  const from = Date.parse(zonedETISO(start.y, start.m, start.d, 0, 0));
+  const to = Date.parse(zonedETISO(end.y, end.m, end.d, 0, 0));
+  return events.filter((ev) => {
+    const at = Date.parse(ev.startISO);
+    return at >= from && at < to;
+  });
+}
+
+/** What the legend's labels narrow the calendar to; null = everything. */
+export interface CalendarFilter {
+  edge: "edge-confirmed" | "edge-unconfirmed" | "unclaimed" | null;
+  fill: BookingKind | null;
+}
+
+/** Unclaimed: an open call on a lead no setter has claimed, dialed or booked yet. */
+export function matchesFilter(ev: CalEvent, { edge, fill }: CalendarFilter): boolean {
+  if (fill && ev.type !== fill) return false;
+  if (edge === "unclaimed") return ev.type !== "booking-closed" && !ev.setter && !ev.fromGoogle;
+  return !edge || ev.edge === edge;
 }
 
 /** Sets whose call time has been dealt with: drawn greyed out, not as an upcoming call. */
