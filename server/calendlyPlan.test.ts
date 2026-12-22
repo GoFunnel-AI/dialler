@@ -107,6 +107,11 @@ describe("records", () => {
     has(lead, { id: "cal-lead-in1", source: "instagram", channel: "paid", closer: "Raff Talbot" });
     has(contact, { leadId: "cal-lead-in1", email: "dana@example.com", phone: "+1 312-555-0100" });
   });
+  it("an odd utm_source is just organic", () => {
+    for (const utm_source of ["constructor", "__proto__", "newsletter", null]) {
+      assert.equal(newLead(event, { ...invitee, tracking: { utm_source } }, "").lead.source, "organic");
+    }
+  });
   it("timeline lines", () => {
     assert.match(timelineEntry(event, invitee, who, "booked", "Raff Talbot").body ?? "", /^Booked in Calendly with Raff Talbot · Wed, Dec 23.* ET$/);
     assert.match(timelineEntry(event, { ...invitee, cancellation: { reason: " Sick " } }, who, "cancelled", "").body ?? "", /· "Sick"$/);
