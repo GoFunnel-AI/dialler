@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCalendarEvents } from "./calendar";
+import { buildCalendarEvents, etDayLabel, etWeekRangeLabel } from "./calendar";
 import { emptyEntities } from "./crmRecords";
 import type { CrmState, Lead, Opportunity } from "../types";
 
@@ -43,4 +43,18 @@ test("a closed (Won) set stays on the calendar, greyed like any held call; a Los
     ),
   );
   assert.deepEqual(events.map((e) => [e.oppId, e.type, e.edge, e.oppStatus]), [["won", "booking-closed", "edge-closed", "Won"]]);
+});
+
+test("the day and week labels show the same date whatever time zone the viewer is in", () => {
+  const before = process.env.TZ;
+  try {
+    for (const tz of ["America/Los_Angeles", "America/New_York", "Africa/Cairo", "Asia/Tokyo"]) {
+      process.env.TZ = tz;
+      assert.equal(etDayLabel({ y: 2026, m: 12, d: 22 }), "Tue, Dec 22", tz);
+      assert.equal(etWeekRangeLabel({ y: 2026, m: 12, d: 21 }, { y: 2026, m: 12, d: 27 }), "Dec 21 – Dec 27, 2026", tz);
+    }
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });

@@ -298,16 +298,17 @@ export function layoutDay(events: CalEvent[]): LaidOutEvent[] {
   }));
 }
 
+/** Civil dates are held as UTC midnight, so format in UTC: the viewer's own zone shows the day before anywhere west of it. */
 export function etDayLabel(civil: { y: number; m: number; d: number }): string {
   const date = new Date(Date.UTC(civil.y, civil.m - 1, civil.d));
-  return new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short" }).format(date);
+  return new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(date);
 }
 
 export function etWeekRangeLabel(start: { y: number; m: number; d: number }, end: { y: number; m: number; d: number }): string {
   const s = new Date(Date.UTC(start.y, start.m - 1, start.d));
   const e = new Date(Date.UTC(end.y, end.m - 1, end.d));
   const fmt = (d: Date, withYear: boolean) =>
-    new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) }).format(d);
+    new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC", ...(withYear ? { year: "numeric" } : {}) }).format(d);
   return `${fmt(s, false)} – ${fmt(e, true)}`;
 }
 
