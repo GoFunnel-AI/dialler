@@ -108,7 +108,7 @@ describe("records", () => {
     has(contact, { leadId: "cal-lead-in1", email: "dana@example.com", phone: "+1 312-555-0100" });
   });
   it("timeline lines", () => {
-    assert.match(timelineEntry(event, invitee, who, "booked", "Raff Talbot").body, /^Booked in Calendly with Raff Talbot · Wed, Dec 23.* ET$/);
-    assert.match(timelineEntry(event, { ...invitee, cancellation: { reason: " Sick " } }, who, "cancelled", "").body, /· "Sick"$/);
+    assert.match(timelineEntry(event, invitee, who, "booked", "Raff Talbot").body ?? "", /^Booked in Calendly with Raff Talbot · Wed, Dec 23.* ET$/);
+    assert.match(timelineEntry(event, { ...invitee, cancellation: { reason: " Sick " } }, who, "cancelled", "").body ?? "", /· "Sick"$/);
   });
 });
