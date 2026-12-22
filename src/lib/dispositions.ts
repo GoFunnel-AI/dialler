@@ -1,3 +1,5 @@
+import type { OppStatus } from "../types";
+
 /**
  * Centralized Pre-Call and Post-Call dispositions.
  *
@@ -84,6 +86,36 @@ export const POST_CALL_DISPOSITIONS: readonly PostCallDisposition[] = [
   { id: "cancelled",            label: "Cancelled Booking",           tone: "orange" },
   { id: "rescheduling",         label: "Rescheduling Booking",        tone: "orange" },
 ];
+
+/**
+ * What each post-call outcome does to the set itself, so the calendar, My Future Sets,
+ * the show rate and the dialer's stop list follow it. Showed-but-not-closed outcomes
+ * count as a held call (Demo Completed); Closed and Deposit count as Won.
+ */
+const POST_CALL_SET_STATUS: Record<string, OppStatus> = {
+  "showed-fu": "Demo Completed",
+  "showed-no-fu": "Demo Completed",
+  "showed-lost": "Demo Completed",
+  "showed-disqualified": "Demo Completed",
+  "showed-closed": "Won",
+  "showed-deposit": "Won",
+  "no-show": "No Show",
+  cancelled: "Cancelled",
+  rescheduling: "Rescheduled",
+};
+
+/** The set status a post-call outcome means, or null for an unknown id. */
+export function setStatusForOutcome(dispositionId: string | null | undefined): OppStatus | null {
+  return (dispositionId && POST_CALL_SET_STATUS[dispositionId]) || null;
+}
+
+/**
+ * The set's status after its outcome is cleared: back to Demo Booked when the outcome
+ * set it, otherwise unchanged (someone changed it another way since).
+ */
+export function setStatusAfterClear(current: OppStatus, clearedId: string | null | undefined): OppStatus {
+  return setStatusForOutcome(clearedId) === current ? "Demo Booked" : current;
+}
 
 /** Look up a Pre-Call disposition by id. */
 export function findPreCallDisposition(id: string | undefined | null): PreCallDisposition | undefined {
