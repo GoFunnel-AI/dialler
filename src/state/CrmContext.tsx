@@ -23,6 +23,8 @@ import { fillTemplate } from "../lib/textTemplate";
 import {
   findPostCallDisposition,
   findPreCallDisposition,
+  setStatusAfterClear,
+  setStatusForOutcome,
 } from "../lib/dispositions";
 import { dialerCallToMerge, setterLogOnto } from "../lib/dialerCallLog";
 import { leadHolder } from "../lib/leadHolder";
@@ -774,9 +776,11 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const nowIso = new Date().toISOString();
       if (!dispositionId) {
         if (oppId) {
+          const opp = current.opportunities.find((o) => o.id === oppId);
           updateOpportunity(oppId, {
             postCallDisposition: undefined,
             postCallDispositionAt: undefined,
+            ...(opp ? { status: setStatusAfterClear(opp.status, opp.postCallDisposition) } : {}),
           });
         } else {
           updateLead(leadId, {
@@ -790,9 +794,12 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       const disp = findPostCallDisposition(dispositionId);
       if (!disp) return;
       if (oppId) {
+        // The outcome moves the set too (Cancelled, No Show, Won…), not just its label.
+        const status = setStatusForOutcome(dispositionId);
         updateOpportunity(oppId, {
           postCallDisposition: dispositionId,
           postCallDispositionAt: nowIso,
+          ...(status ? { status } : {}),
         });
       } else {
         updateLead(leadId, {
