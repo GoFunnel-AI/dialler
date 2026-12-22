@@ -97,6 +97,10 @@ describe("records", () => {
     const moved = { bookedVia: "dmSetter", note: "Wants pricing", value: 5, confidence: 60, confirmed: true } as Opportunity;
     has(newSet(event, invitee, who, { moved }), { bookedVia: "dmSetter", note: "Wants pricing", value: 5, confidence: 60, confirmed: true, status: "Demo Booked" });
   });
+  it("the set keeps the closer Calendly gave the call to", () => {
+    assert.equal(newSet(event, invitee, who, { closer: "Raff Talbot" }).closer, "Raff Talbot");
+    assert.equal("closer" in newSet(event, invitee, who, { closer: "" }), false);
+  });
   it("finds the set already at that time", () => {
     const set = { id: "o1", demoAt: "2026-12-23T23:00:00.000Z" } as Opportunity;
     assert.equal(setAtTime([set], event.start_time)?.id, "o1");

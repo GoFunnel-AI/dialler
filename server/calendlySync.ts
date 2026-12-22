@@ -47,6 +47,15 @@ async function patch(tx: Tx, table: string, id: string, fields: object): Promise
   await tx`update ${tx(table)} set data = data || ${tx.json(fields as never)}, writer = 'server' where id = ${id}`;
 }
 
+/** The call is on the calendar of whoever Calendly gave it to, even if the lead has another closer. */
+async function setCloser(tx: Tx, id: string, closer: string): Promise<void> {
+  if (!closer) return;
+  await tx`
+    update crm_opportunities set data = data || ${tx.json({ closer })}, writer = 'server'
+    where id = ${id} and data ->> 'closer' is distinct from ${closer}
+  `;
+}
+
 async function readSets(tx: Tx, where: { id: string } | { leadId: string }): Promise<Opportunity[]> {
   const rows =
     "id" in where
@@ -61,7 +70,10 @@ async function saveInvitee(tx: Tx, event: CalendlyEvent, invitee: CalendlyInvite
     select opp_id, lead_id from crm_calendly_bookings where invitee_id = ${inviteeId}
   `;
   const cancelled = invitee.status === "canceled" || event.status === "canceled";
-  if (known && !cancelled) return "nothing";
+  if (known && !cancelled) {
+    await setCloser(tx, known.opp_id, closer);
+    return "nothing";
+  }
 
   // Who it is: the lead this booking (or the one it replaces) is already on, the lead a setter booked, else email / phone.
   const [asked] = await tx<{ lead_id: string; booked_via: string }[]>`
@@ -122,6 +134,7 @@ async function saveInvitee(tx: Tx, event: CalendlyEvent, invitee: CalendlyInvite
 
   if (who && set) {
     await remember(set.id, who.leadId);
+    await setCloser(tx, set.id, closer);
     return "alreadyInCrm";
   }
 
@@ -136,7 +149,7 @@ async function saveInvitee(tx: Tx, event: CalendlyEvent, invitee: CalendlyInvite
     await patch(tx, "crm_leads", on.leadId, { closer });
   }
   const moved = before ? (await readSets(tx, { id: before.opp_id }))[0] : undefined;
-  const made = newSet(event, invitee, on, { via: asked?.booked_via, moved });
+  const made = newSet(event, invitee, on, { via: asked?.booked_via, moved, closer });
   await insertNew(tx, "crm_opportunities", made);
   await insertNew(tx, "crm_activities", timelineEntry(event, invitee, on, "booked", closer));
   await remember(made.id, on.leadId);

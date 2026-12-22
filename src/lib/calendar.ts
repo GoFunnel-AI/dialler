@@ -180,7 +180,7 @@ export function buildCalendarEvents(state: CrmState): CalEvent[] {
     if (!opp.demoAt) continue;
     const lead = byId(state.leads, opp.leadId);
     if (!lead) continue;
-    const closer = lead.closer || "";
+    const closer = opp.closer || lead.closer || "";
     const setter = lead.setter || "";
     const startISO = opp.demoAt;
     const endISO = new Date(new Date(opp.demoAt).getTime() + 45 * 60_000).toISOString();

@@ -157,9 +157,9 @@ export function newSet(
   event: CalendlyEvent,
   invitee: CalendlyInvitee,
   who: { leadId: string; contactId: string },
-  from: { via?: string; moved?: Opportunity },
+  from: { via?: string; moved?: Opportunity; closer?: string },
 ): Opportunity {
-  const { via, moved } = from;
+  const { via, moved, closer } = from;
   const confirmed = moved ? moved.confirmed ?? true : !!via;
   return {
     id: `cal-${calendlyId(invitee.uri)}`,
@@ -171,6 +171,7 @@ export function newSet(
     note: moved?.note ?? "",
     setAt: new Date(invitee.created_at).toISOString(),
     demoAt: new Date(event.start_time).toISOString(),
+    ...(closer ? { closer } : {}),
     bookedVia: moved?.bookedVia ?? ((via as BookedVia | undefined) || "calendly"),
     confirmed,
     confirmationStatus: confirmed ? "Confirmed" : "Unconfirmed",
