@@ -1,6 +1,6 @@
 /**
  * The running shift outside the Power Dialer page: leaving pauses, nothing
- * resumes by itself, and click-to-call is refused while a shift runs.
+ * resumes by itself, and calling a lead closes the shift unless it is on a call.
  * Run: `npx tsx --test src/lib/shiftStore.test.ts`
  */
 
@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import {
   attachShiftFrame,
   blockedByShift,
+  closeShiftForCall,
   endShift,
   getShift,
   hostShifts,
@@ -81,14 +82,44 @@ test("ending: one end_shift, then the summary", () => {
   assert.deepEqual(getShift().lastShift, { campaignName: "Fresh leads", calls: 1, outcomes: 0, reason: null });
 });
 
-test("a shift blocks click-to-call and sign-out until it ends", () => {
+test("a shift blocks sign-out until it ends, and a click-to-call only while on a call", () => {
   assert.equal(blockedByShift("call"), false);
   openShift(link, campaign);
+  assert.equal(blockedByShift("sign-out"), true);
+  assert.equal(getShift().endFirst, "sign-out");
+  say("ready");
+  assert.equal(blockedByShift("call"), false);
+  say("on_call");
   assert.equal(blockedByShift("call"), true);
   assert.equal(getShift().endFirst, "call");
+  say("wrap_up");
+  assert.equal(blockedByShift("call"), true);
   onShiftMessage({ type: "shift_ended", reason: "ended" });
   assert.equal(getShift().endFirst, null);
   assert.equal(blockedByShift("sign-out"), false);
+});
+
+test("calling a lead during a paused shift ends the shift, then goes ahead", async () => {
+  assert.equal(await closeShiftForCall(), true, "no shift: nothing to close");
+  openShift(link, campaign);
+  say("paused");
+  const free = closeShiftForCall();
+  await Promise.resolve();
+  assert.deepEqual(sent, ["end_shift"]);
+  onShiftMessage({ type: "shift_ended", reason: "ended" });
+  assert.equal(await free, true);
+  assert.equal(getShift().running, null);
+});
+
+test("calling a lead while ready pauses first; someone who got through is not dropped", async () => {
+  openShift(link, campaign);
+  say("ready");
+  const free = closeShiftForCall();
+  assert.deepEqual(sent, ["pause"]);
+  say("on_call");
+  assert.equal(await free, false);
+  assert.deepEqual(sent, ["pause"], "the shift is not ended");
+  assert.equal(getShift().endFirst, "call");
 });
 
 test("opening a shift pauses a list being dialed; a second shift can't replace the first", () => {

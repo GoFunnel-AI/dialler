@@ -8,7 +8,7 @@
  *   ends the shift.
  * - `ShiftBar`: the slim bar above the other pages: status, Back to dialer, End shift.
  * - `EndShiftFirst`: the box shown when something needs the shift ended first
- *   (a click-to-call, signing out).
+ *   (signing out, or calling a lead while on a call of the shift's own).
  */
 
 import { useEffect, useRef } from "react";

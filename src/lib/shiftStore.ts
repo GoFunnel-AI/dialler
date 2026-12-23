@@ -8,9 +8,10 @@
  *   pages, the click-to-call buttons and Sign out read it from here.
  * - Click-to-call uses the same dialer agent. While a shift is open GoFunnel
  *   either refuses the call (agent on a call) or takes the agent off Ready and
- *   rings it inside the shift's frame, where the CRM can't follow it. So the
- *   CRM places no click-to-call during a shift: `blockedByShift` asks the
- *   person to end the shift first.
+ *   rings it inside the shift's frame, where the CRM can't follow it. So
+ *   calling a lead closes the shift by itself first (`closeShiftForCall`).
+ *   Only while someone is on the line (or their outcome isn't saved) does
+ *   `blockedByShift` ask the person to finish that first.
  */
 
 import { useSyncExternalStore } from "react";
@@ -18,6 +19,7 @@ import { setPaused } from "./powerDialerStore";
 import type { ShiftCampaign, ShiftLink } from "./shiftApi";
 import {
   SHIFT_START,
+  isShiftInCall,
   leavingNeedsPause,
   pendingAfterStatus,
   shiftEndReason,
@@ -172,11 +174,58 @@ export function closeShift(reason: string | null): void {
   });
 }
 
-/** True while a shift runs, and then the "End your shift first" box opens. */
+/**
+ * Does the running shift stand in the way? Then the "End your shift first" box
+ * opens. Signing out: always. Calling a lead: only during a call of the
+ * shift's own, else `closeShiftForCall` ends the shift when the call is placed.
+ */
 export function blockedByShift(reason: EndFirstReason): boolean {
-  if (!snapshot.running) return false;
+  const running = snapshot.running;
+  if (!running) return false;
+  if (reason === "call" && !isShiftInCall(running.shift.status)) return false;
   set({ ...snapshot, endFirst: reason });
   return true;
+}
+
+/** Resolves once `done` is true, or after `maxMs`. */
+function until(done: () => boolean, maxMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (done()) {
+      resolve();
+      return;
+    }
+    const finish = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const timer = setTimeout(finish, maxMs);
+    const unsubscribe = subscribe(() => {
+      if (done()) finish();
+    });
+  });
+}
+
+/** Longest wait for the dialer to say it is paused, then for the shift to be over (the console gives up on it after 8 s). */
+const PAUSE_WAIT_MS = 6_000;
+const END_WAIT_MS = 12_000;
+
+/**
+ * Frees the agent for a click-to-call: pauses first, so nobody who is just
+ * answering is dropped, then ends the shift. False when someone got through
+ * meanwhile (the box opens: that call comes first) or it didn't end in time.
+ */
+export async function closeShiftForCall(): Promise<boolean> {
+  if (!snapshot.running) return true;
+  pauseForLeaving();
+  await until(() => {
+    const r = snapshot.running;
+    return !r || r.ending || isShiftInCall(r.shift.status) || (r.pending === null && r.shift.status !== "ready");
+  }, PAUSE_WAIT_MS);
+  if (blockedByShift("call")) return false;
+  endShift();
+  await until(() => !snapshot.running, END_WAIT_MS);
+  return !snapshot.running;
 }
 
 export function dismissEndFirst(): void {

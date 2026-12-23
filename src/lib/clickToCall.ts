@@ -32,7 +32,7 @@ import {
   type CallMark,
   type LiveCall,
 } from "./powerDialerStore";
-import { blockedByShift } from "./shiftStore";
+import { closeShiftForCall } from "./shiftStore";
 import type { DialerMessage } from "../components/DialerFrame";
 
 /** How long a lead the dialer won't call stays on screen before the next one
@@ -148,18 +148,22 @@ function attemptKey(leadId: string): { key: string; atMs: number } {
 
 /**
  * Calls the session's current lead. Does nothing if that lead already has a
- * call. During an auto-dial shift no call is placed: the session pauses and
- * the person is asked to end the shift first.
+ * call. An open auto-dial shift is closed first (same dialer agent); if it is
+ * on a call of its own, nothing is placed and the session pauses.
  */
 export async function placeCall(target: CallTarget): Promise<void> {
   const session = getSnapshot();
   if (!session || session.call) return;
-  if (blockedByShift("call")) {
+  const call = newCall(target.leadId);
+  setCall(call);
+  const free = await closeShiftForCall();
+  // Ended, or left the lead page, while the shift was closing: no call.
+  if (current(call.id)?.status !== "placing") return;
+  if (!free) {
+    setCall(null);
     setPaused(true);
     return;
   }
-  const call = newCall(target.leadId);
-  setCall(call);
   const attempt = attemptKey(target.leadId);
 
   const [firstName, ...rest] = target.name.trim().split(/\s+/);
