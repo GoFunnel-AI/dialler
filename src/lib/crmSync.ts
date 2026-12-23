@@ -12,6 +12,9 @@
  * - Changes other people make arrive over Supabase Realtime and are merged into
  *   the state. Each save carries this tab's id (`writer`), so a tab skips the
  *   echo of its own saves.
+ * - Realtime doesn't replay what it sent while the connection was down (a
+ *   laptop asleep, wifi gone), and people stay signed in for days, so every
+ *   reconnect reads the records again and merges what was missed (`catchUp`).
  */
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
@@ -20,6 +23,7 @@ import {
   KEYS,
   SYNCED_TABLES,
   diffEntities,
+  missedChanges,
   emptyEntities,
   sortEntity,
   type Entities,
@@ -34,6 +38,7 @@ export { emptyEntities, sortEntity, type Entities, type SyncedKey };
 const PAGE = 1000;
 const FLUSH_DELAY_MS = 250;
 const MAX_BACKOFF_MS = 30_000;
+const CATCH_UP_RETRY_MS = 15_000;
 
 /** This browser tab, so it can skip realtime echoes of its own saves. */
 export const TAB_ID = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `tab-${Date.now()}`;
@@ -56,6 +61,10 @@ async function loadTable(table: string): Promise<Rec[]> {
 
 /** Every record the signed-in person can see. */
 export async function loadEntities(): Promise<Entities> {
+  // Without a session (its refresh failed: no network yet) the database answers
+  // with no rows, which would look like an empty CRM.
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new Error("Not connected yet");
   const lists = await Promise.all(KEYS.map((key) => loadTable(SYNCED_TABLES[key])));
   const out = emptyEntities();
   KEYS.forEach((key, i) => {
@@ -67,6 +76,8 @@ export async function loadEntities(): Promise<Entities> {
 export interface CrmSyncHandlers {
   /** Merge another person's change into the state (`rec` null = deleted). */
   apply: (key: SyncedKey, id: string, rec: Rec | null) => void;
+  /** Merge many at once (after a reconnect), as one change to the state. */
+  applyAll: (changes: Pending[]) => void;
   status: (status: SyncStatus, detail?: string) => void;
   /** The database refused a change (a rule, not a network problem): it has
    *  been undone here, and `message` says why. */
@@ -87,6 +98,12 @@ export class CrmSync {
   private flushing = false;
   private channel: RealtimeChannel | null = null;
   private stopped = false;
+  /** Records `saveNow` is sending right now. */
+  private direct = new Set<string>();
+  private joined = false;
+  private catchingUp = false;
+  private catchUpAgain = false;
+  private catchUpTimer: number | null = null;
 
   constructor(private handlers: CrmSyncHandlers) {}
 
@@ -113,6 +130,7 @@ export class CrmSync {
   stop() {
     if (this.timer) window.clearTimeout(this.timer);
     this.timer = null;
+    if (this.catchUpTimer) window.clearTimeout(this.catchUpTimer);
     if (this.channel) void supabase.removeChannel(this.channel);
     this.channel = null;
     if (this.pending.size) void this.flush(true);
@@ -184,6 +202,15 @@ export class CrmSync {
   async saveNow(key: SyncedKey, rec: Rec): Promise<boolean> {
     if (this.stopped) return false;
     const k = `${key}:${rec.id}`;
+    this.direct.add(k);
+    try {
+      return await this.sendNow(k, key, rec);
+    } finally {
+      this.direct.delete(k);
+    }
+  }
+
+  private async sendNow(k: string, key: SyncedKey, rec: Rec): Promise<boolean> {
     this.known.get(key)!.set(rec.id, rec);
     this.pending.delete(k);
     // A batch already on its way may hold an older copy: let it land first.
@@ -216,6 +243,40 @@ export class CrmSync {
     this.handlers.apply(key, id, rec);
   }
 
+  /** Reads everything again and merges what this tab missed while it was cut off. */
+  private async catchUp() {
+    if (this.catchingUp) {
+      this.catchUpAgain = true;
+      return;
+    }
+    this.catchingUp = true;
+    this.catchUpAgain = false;
+    if (this.catchUpTimer) window.clearTimeout(this.catchUpTimer);
+    this.catchUpTimer = null;
+    const before: Known = new Map(KEYS.map((k) => [k, new Map(this.known.get(k))]));
+    // Being saved when the read began: it may have read the copy from before.
+    const sending = new Set([...this.pending.keys(), ...this.direct]);
+    let ok = false;
+    try {
+      const loaded = await loadEntities();
+      if (this.stopped) return;
+      const busy = (key: SyncedKey, id: string) => {
+        const k = `${key}:${id}`;
+        return sending.has(k) || this.pending.has(k) || this.direct.has(k);
+      };
+      const missed = missedChanges(this.known, before, loaded, busy);
+      if (missed.length) this.handlers.applyAll(missed);
+      ok = true;
+    } catch (err) {
+      console.warn("[crm] could not catch up yet", err);
+    } finally {
+      this.catchingUp = false;
+      if (!this.stopped && (!ok || this.catchUpAgain)) {
+        this.catchUpTimer = window.setTimeout(() => void this.catchUp(), ok ? 0 : CATCH_UP_RETRY_MS);
+      }
+    }
+  }
+
   private subscribe() {
     if (this.channel) return;
     let channel = supabase.channel(`crm-${TAB_ID}`);
@@ -246,6 +307,11 @@ export class CrmSync {
         },
       );
     }
-    this.channel = channel.subscribe();
+    this.channel = channel.subscribe((status) => {
+      if (status !== "SUBSCRIBED" || this.stopped) return;
+      // The first time everything was just loaded; after that it's a reconnect.
+      if (this.joined) void this.catchUp();
+      this.joined = true;
+    });
   }
 }

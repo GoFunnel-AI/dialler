@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diffEntities, emptyEntities, sortEntity, type Known } from "./crmRecords";
+import { diffEntities, emptyEntities, missedChanges, sortEntity, type Known } from "./crmRecords";
 import type { Lead, Task } from "../types";
 
 const lead = (id: string, name: string, createdAt = "2026-12-21T15:00:00Z") =>
@@ -53,4 +53,28 @@ test("leads are kept newest first, chat oldest first", () => {
     { id: "m1", at: "2026-12-21T10:00:00Z" },
   ] as never);
   assert.deepEqual((chat as { id: string }[]).map((m) => m.id), ["m1", "m2"]);
+});
+
+test("after a reconnect: what others changed, added and deleted comes in", () => {
+  const a = lead("l1", "Dana Ortiz");
+  const b = lead("l2", "Sam Reyes");
+  const known: Known = new Map([["leads", new Map([["l1", a], ["l2", b]])]]) as Known;
+  const before: Known = new Map([["leads", new Map([["l1", a], ["l2", b]])]]) as Known;
+  const changed = lead("l1", "Dana Ortiz-Lee");
+  const added = lead("l3", "Kim Vale");
+  const out = missedChanges(known, before, { ...emptyEntities(), leads: [changed, added] }, () => false);
+  assert.deepEqual(out.map((c) => [c.id, c.rec ? "set" : "gone"]), [["l1", "set"], ["l3", "set"], ["l2", "gone"]]);
+  assert.deepEqual(diffEntities(known, { ...emptyEntities(), leads: [changed, added] }), [], "nothing is saved back");
+});
+
+test("after a reconnect: unchanged records and changes made here are left alone", () => {
+  const same = lead("l1", "Dana Ortiz");
+  const old = lead("l2", "Sam Reyes");
+  const mine = lead("l2", "Sam Reyes Jr");
+  const sending = lead("l3", "Kim Vale");
+  const known = new Map([["leads", new Map([["l1", same], ["l2", mine], ["l3", sending]])]]) as Known;
+  const before = new Map([["leads", new Map([["l1", same], ["l2", old], ["l3", sending]])]]) as Known;
+  const reordered = { createdAt: same.createdAt, name: same.name, id: "l1" } as unknown as Lead;
+  const loaded = { ...emptyEntities(), leads: [reordered, old, lead("l3", "Kim")] };
+  assert.deepEqual(missedChanges(known, before, loaded, (_key, id) => id === "l3"), []);
 });

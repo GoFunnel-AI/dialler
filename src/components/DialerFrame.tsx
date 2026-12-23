@@ -15,14 +15,14 @@
  * time the frame is (re)mounted. Keep the frame mounted for a whole call or
  * shift: removing it ends the shift.
  *
- * While mounted it keeps the CRM's 10-minute idle sign-out from firing
+ * While mounted it keeps the person from showing as Inactive in the CRM
  * (activity inside the cross-origin frame is invisible to this page).
  */
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useCrm } from "../state/CrmContext";
 
-/** While a dialer frame is open, count as active this often (the CRM signs out after 10 idle minutes). */
+/** While a dialer frame is open, count as active this often (the CRM shows Inactive after 10 idle minutes). */
 const KEEP_ACTIVE_MS = 60_000;
 
 export interface DialerMessage {
@@ -59,9 +59,8 @@ export const DialerFrame = forwardRef<DialerFrameHandle, Props>(function DialerF
   const touchRef = useRef(touchDial);
   touchRef.current = touchDial;
 
-  // Clicks inside the frame never reach this page, so the CRM's idle sign-out
-  // would fire while someone works only in the dialer, and signing out removes
-  // the frame (ending a shift or call). An open frame counts as activity.
+  // Clicks inside the frame never reach this page, so someone working only in
+  // the dialer would show as Inactive. An open frame counts as activity.
   useEffect(() => {
     touchRef.current();
     const id = window.setInterval(() => touchRef.current(), KEEP_ACTIVE_MS);

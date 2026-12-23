@@ -97,10 +97,6 @@ export function SettingsPage() {
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [location.hash]);
   const email = state.session.email ?? `${me.split(" ")[0]?.toLowerCase()}@licenseandscale.com`;
-  const sessionStart = state.session.sessionStart ? new Date(state.session.sessionStart) : null;
-  const hoursInSession = sessionStart
-    ? ((Date.now() - sessionStart.getTime()) / 3600_000).toFixed(1)
-    : "0.0";
   return (
     <div className="h-full overflow-auto">
       <PageHeader title="Settings" />
@@ -109,9 +105,8 @@ export function SettingsPage() {
           <h2 className="font-semibold">Signed In As</h2>
           <p className="mt-1 text-slate-700">{me} · {email}</p>
           <p className="text-[12px] text-slate-500">
-            Hours worked this session: {hoursInSession}h. Signed out automatically after 10 min with no activity (clicks,
-            keypresses or tab changes; being on a call never counts as idle); verification uses the email + password sign-in
-            screen.
+            You stay signed in on this browser until you sign out. After 10 min with no activity (clicks, keypresses or tab
+            changes; being on a call never counts as idle) you show as Inactive, until your next click.
           </p>
           <p className="mt-2 text-[12px] text-slate-500">
             Sign-in is real: a @licenseandscale.com account an admin set up, checked on every request. Calls and call numbers come from the dialer; leads, sets, tasks and the calendar are saved for the whole team.
@@ -437,7 +432,7 @@ export function HelpPage() {
         <p>Calendar: every event is a saved set with a call time. Team View is the default tab, then Setter View and Closer View (pick one person or all), then Blocked View. Closer View lists direct bookings that still need confirming above the week. Time blocks and team meetings aren't saved in the CRM yet, so they don't show.</p>
         <p>Tasks and Inbox are separate sidebar items. Tasks has three columns: Due Today (overdue tasks sit at its top), Due This Week, and Due Over 7 Days; tick a task to complete it.</p>
         <p>Top-right notifications are the Apple-style claim stack — three kinds only: New Lead, New Offer Opt-In, and New Direct Booking (plus the 30-min first-dial SMS behaviour on the Power Dialer). There's no dial-count milestone, confetti, or team broadcast. The side chat sits on a button at the bottom right.</p>
-        <p>Signed out after 10 minutes with no activity (clicks, keypresses or tab changes; an open dialer or a call never counts as idle). Sign in with your @licenseandscale.com email and password; an admin creates accounts. The Apple and Google buttons aren't connected yet.</p>
+        <p>You stay signed in on your browser until you press Sign out. After 10 minutes with no activity (clicks, keypresses or tab changes; an open dialer or a call never counts as idle) you show as Inactive next to your name. Sign in with your @licenseandscale.com email and password; an admin creates accounts. The Apple and Google buttons aren't connected yet.</p>
         <p>Press / to jump to search.</p>
       </div>
     </div>

@@ -72,6 +72,54 @@ export type Pending = { key: SyncedKey; id: string; rec: Rec | null };
 export type Known = Map<SyncedKey, Map<string, Rec>>;
 
 /**
+ * What changed in the database while this tab wasn't hearing about it:
+ * `loaded` is everything read just now, `before` what the tab knew when that
+ * read began. A record saved here, or heard of, since then (`known` holds
+ * another object now) or still on its way out (`busy`) is left alone: the read
+ * may be older. Updates `known`; the caller puts the changes on screen.
+ */
+export function missedChanges(
+  known: Known,
+  before: Known,
+  loaded: Entities,
+  busy: (key: SyncedKey, id: string) => boolean,
+): Pending[] {
+  const out: Pending[] = [];
+  for (const key of KEYS) {
+    const now = known.get(key) ?? new Map<string, Rec>();
+    known.set(key, now);
+    const then = before.get(key) ?? new Map<string, Rec>();
+    const untouched = (id: string) => now.get(id) === then.get(id) && !busy(key, id);
+    const seen = new Set<string>();
+    for (const rec of loaded[key] as Rec[]) {
+      seen.add(rec.id);
+      if (!untouched(rec.id) || sameJson(now.get(rec.id), rec)) continue;
+      now.set(rec.id, rec);
+      out.push({ key, id: rec.id, rec });
+    }
+    for (const id of [...then.keys()]) {
+      if (seen.has(id) || !now.has(id) || !untouched(id)) continue;
+      now.delete(id);
+      out.push({ key, id, rec: null });
+    }
+  }
+  return out;
+}
+
+/** Same content, whatever the order of the fields (Postgres reorders them). */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  // A field set to undefined is not saved, so it counts as absent.
+  const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+  for (const k of keys) if (!sameJson(x[k], y[k])) return false;
+  return true;
+}
+
+/**
  * What to save so the database matches `state`: every record whose object is
  * not the one `known` holds (added or changed), and every id `known` has that
  * `state` no longer does (deleted, rec null). Updates `known` to match.
