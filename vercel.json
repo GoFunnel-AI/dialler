@@ -4,6 +4,7 @@
   "functions": {
     "api/sync/leads.ts": { "maxDuration": 90 },
     "api/sync/calendly.ts": { "maxDuration": 120 },
+    "api/sync/close.ts": { "maxDuration": 120 },
     "api/calendly/booking.ts": { "maxDuration": 90 },
     "api/push/stops.ts": { "maxDuration": 120 },
     "api/push/dnc.ts": { "maxDuration": 90 },
@@ -14,6 +15,7 @@
   "schedules": {
     "lead-sync": { "schedule": "* * * * *", "path": "/api/sync/leads", "requestMethod": "GET" },
     "calendly-sync": { "schedule": "* * * * *", "path": "/api/sync/calendly", "requestMethod": "GET" },
+    "close-sync": { "schedule": "* * * * *", "path": "/api/sync/close", "requestMethod": "GET" },
     "push-stops": { "schedule": "* * * * *", "path": "/api/push/stops", "requestMethod": "GET" },
     "push-dnc": { "schedule": "* * * * *", "path": "/api/push/dnc", "requestMethod": "GET" },
     "push-leads": { "schedule": "* * * * *", "path": "/api/push/leads", "requestMethod": "GET" },
