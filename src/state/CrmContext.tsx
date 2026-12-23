@@ -98,7 +98,6 @@ interface CrmApi {
   cooldownRemaining: (leadId: string) => number;
   /** No input for 10 minutes; back to false on the next one. */
   inactive: boolean;
-  clearReauth: () => void;
   /** One-click Nurture/Callback tag. Auto-fills setter=me, time=now, 24-hr lock. */
   markNurture: (leadId: string) => void;
   /** Explicit Picked Up from the dialer or lead bar. Counts as a pickup in Reports. */
@@ -867,7 +866,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [addActivity, flash, updateLead, updateOpportunity],
   );
 
-  const clearReauth = useCallback(() => setNeedsReauth(false), []);
 
   const addReferral = useCallback<CrmApi["addReferral"]>(
     (fromLeadId, args) => {
@@ -967,7 +965,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       sendWhisperflow,
       cooldownRemaining,
       inactive,
-      clearReauth,
       markNurture,
       markPickup,
       confirmSet,
@@ -1007,7 +1004,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       sendWhisperflow,
       cooldownRemaining,
       inactive,
-      clearReauth,
       markNurture,
       markPickup,
       confirmSet,
