@@ -5,9 +5,11 @@
  *
  * A run asks Close which leads (or their deals) changed since the last complete
  * run, less ten minutes, and handles the ones it hasn't seen at that version,
- * oldest first, up to MAX_PER_RUN. Until everything is handled the start point
+ * oldest first, up to MAX_PER_RUN. Until everything is looked at the start point
  * stays where it is, so a run cut short loses nothing. Each lead is saved in
- * its own transaction: one that fails is tried again, five times at most.
+ * its own transaction: one that fails is kept in `retry` and tried again after
+ * the others, every run, until it is saved. A lead is never given up on: it
+ * could be a Do Not Call.
  */
 
 import type postgres from "postgres";
@@ -35,7 +37,8 @@ const OVERLAP_MS = 10 * 60_000;
 const MAX_PER_RUN = 150;
 const PAGE = 200;
 const BUDGET_MS = 50_000;
-const MAX_TRIES = 5;
+/** The function's time limit (vercel.json): after this a run is over, however it ended. */
+const MAX_RUN_MS = 120_000;
 const FIELDS = "id,name,display_name,description,status_label,date_created,date_updated,contacts,opportunities,custom";
 
 type Tx = postgres.TransactionSql;
@@ -43,9 +46,12 @@ type Counts = Record<"newLeads" | "matched" | "leadsChanged" | "contactsAdded" |
 
 interface State {
   since?: string;
-  tries?: Record<string, number>;
+  /** Leads that failed: Close lead id → the version to save. */
+  retry?: Record<string, string>;
   /** Leads left out (test, staff, no email or phone) at this version: looked at again when they change. */
   left?: Record<string, string>;
+  /** A run is going on until then: two at once would overwrite each other's `retry`. */
+  busyUntil?: string;
   lastRun?: unknown;
 }
 
@@ -182,9 +188,24 @@ class DryRun extends Error {}
 export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
   const started = Date.now();
   const db = crmDb();
-  const [stateRow] = await db<{ data: State }[]>`select data from crm_sync_state where name = ${STATE_NAME}`;
-  const state: State = stateRow?.data ?? {};
+  let state: State;
+  if (options.dry) {
+    const [row] = await db<{ data: State }[]>`select data from crm_sync_state where name = ${STATE_NAME}`;
+    state = row?.data ?? {};
+  } else {
+    const busy = { busyUntil: new Date(started + MAX_RUN_MS).toISOString() };
+    const [row] = await db<{ data: State }[]>`
+      insert into crm_sync_state as s (name, data, updated_at) values (${STATE_NAME}, ${db.json(busy)}, now())
+      on conflict (name) do update set data = s.data || excluded.data, updated_at = now()
+      where coalesce((s.data ->> 'busyUntil')::timestamptz, '-infinity') < now()
+      returning data
+    `;
+    if (!row) return { busy: true };
+    state = row.data;
+  }
   const changed = await changedLeads(state.since ?? IMPORTED_AT);
+  const retry: Record<string, string> = { ...state.retry };
+  for (const [id, at] of Object.entries(retry)) if (!changed.has(id)) changed.set(id, at);
   const seen = new Map(
     (
       await db<{ close_id: string; at: Date | null }[]>`
@@ -192,13 +213,13 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
       `
     ).map((r) => [r.close_id, r.at?.getTime() ?? 0]),
   );
-  const tries: Record<string, number> = {};
   const left: Record<string, string> = {};
   const todo = [...changed]
-    .filter(([id, at]) => Date.parse(at) > (seen.get(id) ?? 0) && state.left?.[id] !== at && (state.tries?.[id] ?? 0) < MAX_TRIES)
-    .sort((a, b) => a[1].localeCompare(b[1]));
+    .filter(([id, at]) => Date.parse(at) > (seen.get(id) ?? 0) && state.left?.[id] !== at)
+    .sort((a, b) => Number(a[0] in retry) - Number(b[0] in retry) || a[1].localeCompare(b[1]));
+  const open = new Set(todo.map(([id]) => id));
+  for (const id of Object.keys(retry)) if (!open.has(id)) delete retry[id];
   const batch = todo.slice(0, options.max ?? MAX_PER_RUN);
-  for (const [id, n] of Object.entries(state.tries ?? {})) if (changed.has(id)) tries[id] = n;
   for (const [id, at] of Object.entries(state.left ?? {})) if (changed.has(id)) left[id] = at;
 
   const users = new Map<string, string>();
@@ -227,7 +248,8 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
           // Deleted or merged away in Close: nothing is deleted here.
           if (answer.reason instanceof HttpError && answer.reason.status === 404) {
             handled++;
-            tries[id] = MAX_TRIES;
+            delete retry[id];
+            left[id] = at;
             return;
           }
           throw answer.reason;
@@ -250,10 +272,10 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
         add(counts);
         if (counts.leftOut) left[id] = at;
         handled++;
-        delete tries[id];
+        delete retry[id];
       } catch (err) {
         failed++;
-        tries[id] = (tries[id] ?? 0) + 1;
+        retry[id] = at;
         console.error("[close-sync]", id, "failed", (err as Error)?.message);
       }
     };
@@ -264,12 +286,12 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
     }));
   }
 
-  const complete = handled === todo.length;
-  const result = { dry: !!options.dry, changed: changed.size, toDo: todo.length, handled, failed, complete, seconds: Math.round((Date.now() - started) / 1000), ...totals, fields };
+  const complete = handled + failed === todo.length;
+  const result = { dry: !!options.dry, changed: changed.size, toDo: todo.length, handled, failed, retrying: Object.keys(retry).length, complete, seconds: Math.round((Date.now() - started) / 1000), ...totals, fields };
   if (!options.dry) {
     const next: State = {
       since: complete ? new Date(started - OVERLAP_MS).toISOString() : (state.since ?? IMPORTED_AT),
-      tries,
+      retry,
       left,
       lastRun: { at: new Date(started).toISOString(), ...result },
     };
