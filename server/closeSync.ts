@@ -98,7 +98,7 @@ async function saveLead(
     on conflict (close_id) do update set snapshot = excluded.snapshot, close_updated_at = excluded.close_updated_at, seen_at = now()
   `;
 
-  let leadId = row?.lead_id;
+  let leadId: string | undefined = row?.lead_id;
   if (!leadId) {
     if (leftOut(close)) return { leftOut: 1 };
     // The Calendly sync makes leads too: one at a time, so a new person comes in once.
@@ -164,7 +164,10 @@ async function saveLead(
     const sets = setChanges(close, leadId, rows.map((s) => ({ ...s.data, id: s.id })), before, now);
     if (sets.added.length) {
       const [first] = await tx<{ id: string }[]>`select id from crm_contacts where lead_id = ${leadId} order by id limit 1`;
-      for (const s of sets.added) counts.setsAdded = (counts.setsAdded ?? 0) + (await insertNew(tx, "crm_opportunities", { ...s, contactId: first?.id ?? "" }));
+      for (const s of sets.added) {
+        const set: Opportunity = { ...s, contactId: first?.id ?? "" };
+        counts.setsAdded = (counts.setsAdded ?? 0) + (await insertNew(tx, "crm_opportunities", set));
+      }
     }
     for (const s of sets.changed) await patch(tx, "crm_opportunities", s.id, s.changes);
     if (sets.changed.length) counts.setsChanged = sets.changed.length;
