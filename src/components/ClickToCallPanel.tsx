@@ -44,8 +44,8 @@ export function ClickToCallPanel() {
 
   // Leaving the lead page removes the frame; a call still in it is over.
   useEffect(() => () => closeDialerFrame(), []);
-  // So does ending the session: an open frame keeps the CRM from signing an
-  // idle person out, so it only stays while someone is dialing.
+  // So does ending the session: an open frame counts as activity, so it only
+  // stays while someone is dialing.
   const sessionOn = !!session;
   useEffect(() => {
     if (!sessionOn) closeDialerFrame();

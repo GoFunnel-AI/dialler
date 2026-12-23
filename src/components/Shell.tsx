@@ -348,7 +348,7 @@ function SyncNote({ status, error }: { status: SyncStatus; error: string | null 
 }
 
 function UserMenu() {
-  const { state, signOut } = useCrm();
+  const { state, signOut, inactive } = useCrm();
   const [open, setOpen] = useState(false);
   const navigate = useLockAwareNavigate();
   const name = state.session.signedInAs ?? "";
@@ -394,6 +394,7 @@ function UserMenu() {
       <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-white/5">
         <Avatar name={name} size={26} />
         <span className="min-w-0 flex-1 truncate font-medium text-white">{name}</span>
+        {inactive && <span role="status" className="shrink-0 text-[10.5px] text-amber-300">Inactive</span>}
         <ChevronDown size={14} className="text-slate-400" />
       </button>
     </Menu>

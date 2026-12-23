@@ -16,6 +16,7 @@ import type {
   Task,
 } from "../types";
 import { DEFAULT_FIRST_DIAL_TEMPLATE } from "../types";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { serverApi } from "../lib/serverApi";
 import { sendText, textingEnabled } from "../lib/texts";
@@ -30,9 +31,12 @@ import { dialerCallToMerge, setterLogOnto } from "../lib/dialerCallLog";
 import { leadHolder } from "../lib/leadHolder";
 
 export const COOLDOWN_SECONDS = 300;
-// A setter is signed out after 10 minutes with no user input anywhere in the
-// app (clicks, key presses, or tab becoming visible). Calls pause the timer.
-export const IDLE_SIGNOUT_SECONDS = 10 * 60;
+// Someone shows as Inactive after 10 minutes with no input anywhere in the app
+// (clicks, key presses, or tab becoming visible). Calls pause the timer. They
+// stay signed in: only Sign out signs them out (Raff's team, 23 Dec).
+export const INACTIVE_SECONDS = 10 * 60;
+/** The records didn't load (no network yet): try again this often. */
+const LOAD_RETRY_MS = 5_000;
 export const DPL_TARGET_LOW = 2.5;
 export const DPL_TARGET_HIGH = 3.5;
 export const COMPANY_DOMAIN = "licenseandscale.com";
@@ -79,7 +83,7 @@ interface CrmApi {
   // --- Setter dashboard additions ---
   /** Real sign-in (Supabase Auth). Resolves once the profile is loaded. */
   signIn: (email: string, password: string) => Promise<SignInResult>;
-  signOut: (reason?: string) => void;
+  signOut: () => void;
   touchDial: () => void;
   setOnCall: (active: boolean) => void;
   /** Claims the lead for the signed-in person; resolves once the database has
@@ -92,8 +96,8 @@ interface CrmApi {
   logDial: (args: { leadId: string; outcome: Activity["outcome"]; durationSec: number; mode?: CallMode; fromMole?: boolean; voicemailDrop?: boolean; clickToCall?: { requestId: string | null; startedAtMs: number | null } }) => { ok: boolean; reason?: string };
   sendWhisperflow: (leadId: string) => void;
   cooldownRemaining: (leadId: string) => number;
-  needsReauth: boolean;
-  clearReauth: () => void;
+  /** No input for 10 minutes; back to false on the next one. */
+  inactive: boolean;
   /** One-click Nurture/Callback tag. Auto-fills setter=me, time=now, 24-hr lock. */
   markNurture: (leadId: string) => void;
   /** Explicit Picked Up from the dialer or lead bar. Counts as a pickup in Reports. */
@@ -165,7 +169,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<CrmState>(() => loadState());
   const [toast, setToast] = useState<string | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
-  const [needsReauth, setNeedsReauth] = useState(false);
+  const [inactive, setInactive] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
   const flash = useCallback((message: string) => {
@@ -184,6 +188,17 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     const sync = new CrmSync({
       apply: (key, id, rec) => setState((prev) => applyRemote(prev, key, id, rec)),
+      applyAll: (changes) =>
+        setState((prev) => {
+          const next = { ...prev };
+          for (const key of new Set(changes.map((c) => c.key))) {
+            const mine = changes.filter((c) => c.key === key);
+            const ids = new Set(mine.map((c) => c.id));
+            const kept = (prev[key] as { id: string }[]).filter((r) => !ids.has(r.id));
+            Object.assign(next, { [key]: sortEntity(key, [...kept, ...mine.flatMap((c) => c.rec ?? [])] as never) });
+          }
+          return next;
+        }),
       status: (status, detail) => {
         setSyncStatus(status);
         setSyncError(status === "error" ? (detail ?? "Could not save") : null);
@@ -191,7 +206,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       refused: (message) => flash(`Not saved: ${message}`),
     });
     setSyncStatus("loading");
-    loadEntities().then(
+    let retry = 0;
+    const load = () => loadEntities().then(
       (entities) => {
         if (cancelled) return;
         setState((prev) => ({ ...prev, ...entities }));
@@ -202,10 +218,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setSyncStatus("error");
         setSyncError(err instanceof Error ? err.message : "Could not load the CRM");
+        retry = window.setTimeout(() => void load(), LOAD_RETRY_MS);
       },
     );
+    void load();
     return () => {
       cancelled = true;
+      window.clearTimeout(retry);
       sync.stop();
       if (syncRef.current === sync) syncRef.current = null;
       setSyncStatus("idle");
@@ -369,7 +388,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
           lastDialAt: nowIso,
         },
       }));
-      setNeedsReauth(false);
       flash(`Signed in as ${trimmed}`);
       return { ok: true };
     },
@@ -377,21 +395,21 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback<CrmApi["signOut"]>(
-    (reason) => {
+    () => {
       void supabase.auth.signOut({ scope: "local" });
       setState((current) => ({
         ...current,
         session: { ...current.session, signedInAs: null, email: null, sessionStart: null, lastDialAt: null },
       }));
-      if (reason === "idle") setNeedsReauth(true);
-      flash(reason === "idle" ? "Signed out — 10 min with no activity" : "Signed out");
+      flash("Signed out");
     },
     [flash],
   );
 
   // The CRM's own "signed in" flag follows the real Supabase session: if the
   // session is gone (expired, signed out in another tab, never existed), the
-  // sign-in screen shows. The idle 10-min sign-out above still applies.
+  // sign-in screen shows. A check that failed only for want of a network (a
+  // laptop just waking up) says nothing about the session: stay signed in.
   useEffect(() => {
     const clearIfSignedOut = (hasSession: boolean) => {
       if (hasSession) return;
@@ -401,7 +419,9 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         session: { ...current.session, signedInAs: null, email: null, sessionStart: null, lastDialAt: null },
       }));
     };
-    void supabase.auth.getSession().then(({ data }) => clearIfSignedOut(Boolean(data.session)));
+    void supabase.auth.getSession().then(({ data, error }) =>
+      clearIfSignedOut(Boolean(data.session) || isAuthRetryableFetchError(error)),
+    );
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") clearIfSignedOut(Boolean(session));
     });
@@ -410,8 +430,8 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   const touchDial = useCallback(() => {
     const nowIso = new Date().toISOString();
-    // Shared by every tab: the Supabase session is shared too, so a tab left
-    // in the background must not sign out a tab the person is working in.
+    setInactive(false);
+    // Shared by every tab: working in one tab counts for all of them.
     try {
       localStorage.setItem(LAST_ACTIVITY_KEY, nowIso);
     } catch {
@@ -422,7 +442,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   // A setter on a call (ringing or connected) never counts as idle, however
   // long the call runs. The Power Dialer flips this when its phase changes;
-  // the idle timer skips signing the user out while it is true, and refreshes
+  // the idle timer doesn't mark the user inactive while it is true, and refreshes
   // the stamp on both edges so the moment a call ends the full 10 minutes
   // starts fresh.
   const onCallRef = useRef(false);
@@ -709,24 +729,25 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  // Idle timer: sign the user out after 10 min with no user input anywhere in
+  // Idle timer: mark the user inactive after 10 min with no user input anywhere in
   // the app. Any click, keypress or tab becoming visible resets it (see the
   // global listener effect below). Mouse movement alone does not count. While
   // onCallRef is true the check is paused.
   useEffect(() => {
     if (!state.session.signedInAs || !state.session.lastDialAt) return;
     const interval = window.setInterval(() => {
-      if (onCallRef.current) return;
+      if (onCallRef.current) {
+        setInactive(false);
+        return;
+      }
       const current = stateRef.current;
       if (!current.session.signedInAs || !current.session.lastDialAt) return;
       const lastActive = Math.max(new Date(current.session.lastDialAt).getTime(), sharedLastActivity());
       const idleMs = Date.now() - lastActive;
-      if (idleMs >= IDLE_SIGNOUT_SECONDS * 1000) {
-        signOut("idle");
-      }
+      setInactive(idleMs >= INACTIVE_SECONDS * 1000);
     }, 15_000);
     return () => window.clearInterval(interval);
-  }, [signOut, state.session.signedInAs, state.session.lastDialAt, onCallTick]);
+  }, [state.session.signedInAs, state.session.lastDialAt, onCallTick]);
 
   // Any click, key press or tab becoming visible counts as activity and
   // refreshes the idle timer. Mouse movement on its own does not — the owner
@@ -738,6 +759,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     const onVisible = () => {
       if (document.visibilityState === "visible") touch();
     };
+    onVisible(); // opening the CRM is activity too
     document.addEventListener("pointerdown", touch, { passive: true });
     document.addEventListener("keydown", touch, { passive: true });
     document.addEventListener("visibilitychange", onVisible);
@@ -844,7 +866,6 @@ export function CrmProvider({ children }: { children: ReactNode }) {
     [addActivity, flash, updateLead, updateOpportunity],
   );
 
-  const clearReauth = useCallback(() => setNeedsReauth(false), []);
 
   const addReferral = useCallback<CrmApi["addReferral"]>(
     (fromLeadId, args) => {
@@ -943,8 +964,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       logDial,
       sendWhisperflow,
       cooldownRemaining,
-      needsReauth,
-      clearReauth,
+      inactive,
       markNurture,
       markPickup,
       confirmSet,
@@ -983,8 +1003,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
       logDial,
       sendWhisperflow,
       cooldownRemaining,
-      needsReauth,
-      clearReauth,
+      inactive,
       markNurture,
       markPickup,
       confirmSet,
