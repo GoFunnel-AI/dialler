@@ -10,6 +10,11 @@
  * its own transaction: one that fails is kept in `retry` and tried again after
  * the others, every run, until it is saved. A lead is never given up on: it
  * could be a Do Not Call.
+ *
+ * Every read also refreshes the lead's `close` copy (Close's raw Source,
+ * funnels, webinar fields, statuses and deal stages, plan §5.3) and keeps it in
+ * the snapshot. `scripts/closeCopyBackfill.ts` fills it for leads Close hasn't
+ * changed since.
  */
 
 import type postgres from "postgres";

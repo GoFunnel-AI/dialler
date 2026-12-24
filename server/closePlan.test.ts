@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Contact, Lead, Opportunity } from "../src/types.js";
-import { contactChanges, leadChanges, leftOut, newLead, sameLead, setChanges, snapshotOf, type CloseLead } from "./closePlan.js";
+import { closeCopyOf, contactChanges, leadChanges, leftOut, newLead, sameLead, setChanges, snapshotOf, type CloseLead } from "./closePlan.js";
 
 const users = new Map([["user_1", "Harry Mundi"]]);
 const NOW = new Date("2026-12-23T19:00:00Z");
@@ -33,10 +33,12 @@ test("only what changed in Close is written, and a CRM edit stays", () => {
   const before = snapshotOf(close(), users);
   const now = snapshotOf(close({ status_label: "Call Booked" }), users);
   const lead = { name: "Dana O. (edited)", status: "Potential" } as Lead;
-  assert.deepEqual(leadChanges(lead, now, before, null), { status: "Qualified" });
-  assert.deepEqual(leadChanges(lead, before, before, null), {});
+  // Close's raw copy is checked in its own test below.
+  const fields = (changes: Partial<Lead>) => Object.fromEntries(Object.entries(changes).filter(([k]) => k !== "close"));
+  assert.deepEqual(fields(leadChanges(lead, now, before, null)), { status: "Qualified" });
+  assert.deepEqual(fields(leadChanges(lead, before, before, null)), {});
   // First read: the name was edited in the CRM since the import, the status wasn't.
-  assert.deepEqual(leadChanges(lead, now, null, { name: "Dana", status: "Potential" } as Lead), { status: "Qualified" });
+  assert.deepEqual(fields(leadChanges(lead, now, null, { name: "Dana", status: "Potential" } as Lead)), { status: "Qualified" });
 });
 
 test("Do Not Call is added, never taken off", () => {
@@ -68,4 +70,53 @@ test("a deal's result lands on the booked call, once", () => {
   assert.deepEqual(setChanges(won, "l1", [booked], null, NOW).changed, [{ id: "s1", changes: { status: "Won", confidence: 100, value: 6500 } }]);
   assert.equal(setChanges(won, "l1", [], null, NOW).added.length, 1);
   assert.deepEqual(setChanges(won, "l1", [{ ...booked, status: "Won" }], null, NOW), { added: [], changed: [] });
+});
+
+const webinar = {
+  Source: "IG Organic | Lead Magnet", "Campaign Name": "ORGANIC // All Stages", "Funnels Entered": ["lead-magnet:Agency Pricing Playbook", "webinar:Evergreen"],
+  "Current Funnel": "Evergreen Webinar", Tags: "free course lead", "Webinar Evergreen Pipeline (Amplivert)": "Registered",
+  "Webinar Date (Amplivert)": "2026-12-28", "Current Webinar": "Agency Systems Masterclass",
+};
+
+test("Close's raw values are kept: every field the engine reads, the 12-way status and each deal's stage", () => {
+  const l = close({ status_label: "Call Booked", custom: webinar, opportunities: [deal({ pipeline_name: "Sales" })] });
+  assert.deepEqual(closeCopyOf(l), {
+    id: "lead_dana", source: "IG Organic | Lead Magnet", campaignName: "ORGANIC // All Stages", skCampaignName: "",
+    funnelsEntered: ["lead-magnet:Agency Pricing Playbook", "webinar:Evergreen"], currentFunnel: "Evergreen Webinar", tags: "free course lead",
+    webinarPipeline: "Registered", webinarDate: "2026-12-28", currentWebinar: "Agency Systems Masterclass", status: "Call Booked",
+    deals: [{ id: "oppo_1", status: "Demo Booked", type: "active", pipeline: "Sales", updatedAt: "2026-12-22T20:00:00Z" }],
+  });
+  assert.deepEqual(snapshotOf(l, users).close, closeCopyOf(l));
+  assert.deepEqual(newLead(l, snapshotOf(l, users)).lead.close, closeCopyOf(l));
+});
+
+test("the copy refreshes on every read, and nothing edited in the CRM is overwritten", () => {
+  const first = close({ custom: webinar });
+  const later = close({ status_label: "Cancelled", custom: { ...webinar, "Webinar Evergreen Pipeline (Amplivert)": "VIP Registered", Tags: "" } });
+  const before = snapshotOf(first, users);
+  const now = snapshotOf(later, users);
+  // The team renamed the lead and retyped the campaign in the CRM.
+  const lead = { name: "Dana O. (edited)", status: "Potential", campaignName: "Retyped in the CRM", close: before.close } as Lead;
+  const changes = leadChanges(lead, now, before, null);
+  assert.deepEqual(Object.keys(changes).sort(), ["close", "status"]);
+  assert.equal(changes.close!.webinarPipeline, "VIP Registered");
+  assert.equal(changes.close!.status, "Cancelled");
+  // An emptied field in Close is emptied in the copy: it is Close's value, not the CRM's.
+  assert.equal(changes.close!.tags, "");
+  // Same values in another key order (as the database returns them): nothing to write.
+  const reordered = Object.fromEntries(Object.entries(now.close!).reverse()) as unknown as Lead["close"];
+  assert.deepEqual(leadChanges({ ...lead, status: "Qualified", close: reordered }, now, before, null), {});
+  // A copy a CRM tab saved over with an old one comes back on the next read, even if Close didn't change.
+  assert.deepEqual(Object.keys(leadChanges({ ...lead, status: "Qualified", close: before.close }, now, now, null)), ["close"]);
+  // A lead read before this copy existed gets it on its next read; its old snapshot has none.
+  const old = { ...before, close: undefined };
+  assert.deepEqual(Object.keys(leadChanges({ ...lead, close: undefined }, before, old, null)), ["close"]);
+});
+
+test("a deal moved to Demo Cancelled marks the booked call Cancelled", () => {
+  const cancelled = close({ opportunities: [deal({ status_label: "Demo Cancelled" })] });
+  assert.deepEqual(setChanges(cancelled, "l1", [booked], null, NOW).changed, [{ id: "s1", changes: { status: "Cancelled" } }]);
+  // Already Cancelled at the last read: not written again.
+  const before = snapshotOf(cancelled, users);
+  assert.deepEqual(setChanges(cancelled, "l1", [booked], before, NOW).changed, []);
 });
