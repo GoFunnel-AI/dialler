@@ -4,11 +4,13 @@
  * (api/push/stops.ts); the rule and the diff are in ./pushStopsPlan.ts.
  *
  * Dialer side (guide: "Stops"): POST /stops takes people off the lists in its
- * `scope` and out of the dialing queue. The CRM always sends a scope: every
- * list in the workspace (GET /lists) except the list engine's own
- * (crm_engine_lists.gf_list_id), so the engine's lists keep the people it put
- * there (plan §6, Phase 1 PR 6). No list left: no stop is sent, never an
- * unscoped one (which would reach every list). It is not Do Not
+ * `scope` (none: every list) and out of the dialing queue. While no engine list
+ * has a GoFunnel list (crm_engine_lists.gf_list_id all null), the CRM sends it
+ * unscoped, as it always has. Once one does, the scope is every list in the
+ * workspace (GET /lists) except the engine's own, so the engine's lists keep
+ * the people it put there (plan §6, Phase 1 PR 6); hand-dial and inbound lists,
+ * which GET /lists doesn't return, then get no stops. No list left: no stop is
+ * sent, never an unscoped one. It is not Do Not
  * Call: a later list, trigger or hand-pick can add them back, and a rep can
  * still dial them by hand. POST /stops/release only clears the stop record:
  * nobody is put back on a list.
@@ -39,12 +41,14 @@ import {
   readDialerListIds,
   STOP_LEAD_STATUSES,
   STOP_SET_STATUSES,
+  engineListsLive,
   stopBodies,
   stopScopes,
   type CrmContactRow,
   type CrmLeadRow,
   type CrmSetRow,
   type SentStop,
+  type StopScopes,
 } from "./pushStopsPlan.js";
 
 const STATE_NAME = "push-stops";
@@ -62,8 +66,8 @@ export interface PushStopsResult {
   wanted: number;
   /** Phones stopped by this run (accepted by the dialer). */
   stopped: number;
-  /** Lists this run's stops were scoped to (every dialer list except the engine's). */
-  scopeLists: number;
+  /** Lists this run's stops were scoped to (every dialer list except the engine's); null: unscoped (every list). */
+  scopeLists: number | null;
   /** Phones whose CRM stop this run released. */
   released: number;
   /** Stops and releases left for the next run. */
@@ -71,7 +75,7 @@ export interface PushStopsResult {
   /** Requests the dialer didn't accept this run (retried next run). */
   errors: string[];
   /** Dry run only: what a real run would send. */
-  plan?: { stop: { phone: string; reason: string }[]; release: string[]; scope: string[] };
+  plan?: { stop: { phone: string; reason: string }[]; release: string[]; scope: string[] | "unscoped" };
 }
 
 type DialerError = { error?: { code?: string; message?: string } };
@@ -128,7 +132,7 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
     result.waiting = plan.waiting;
 
     // Which lists the stops may reach: only needed when there is something to stop.
-    let scopes: { list_ids: string[] }[] = [];
+    let scopes: StopScopes = [];
     if (plan.stop.length) {
       // The engine's lists. Guarded so the job keeps working on a database where the
       // engine migration (20261224100000_crm_engine.sql) isn't applied yet: no engine lists then.
@@ -136,20 +140,26 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
       const engine = engineTable?.ready
         ? await tx<{ id: string }[]>`select gf_list_id as id from crm_engine_lists where gf_list_id is not null`
         : [];
-      try {
-        scopes = stopScopes(await readDialerListIds(gofunnelRest), engine.map((r) => r.id));
-      } catch (err) {
-        // The dialer's lists couldn't be read: no stop this run (never an unscoped one); retried next run.
-        result.errors.push(err instanceof Error ? err.message : String(err));
+      if (!engineListsLive(engine.map((r) => r.id))) {
+        // The engine isn't live: the stop goes out unscoped, exactly as before.
+        scopes = "unscoped";
+        result.scopeLists = null;
+      } else {
+        try {
+          scopes = stopScopes(await readDialerListIds(gofunnelRest), engine.map((r) => r.id));
+        } catch (err) {
+          // The dialer's lists couldn't be read: no stop this run (never an unscoped one); retried next run.
+          result.errors.push(err instanceof Error ? err.message : String(err));
+        }
+        result.scopeLists = scopes.reduce((n, s) => n + s.list_ids.length, 0);
       }
-      result.scopeLists = scopes.reduce((n, s) => n + s.list_ids.length, 0);
     }
 
     if (dryRun) {
       result.plan = {
         stop: plan.stop.map((s) => ({ phone: e164(s.phone10), reason: s.reason })),
         release: plan.release.map(e164),
-        scope: scopes.flatMap((s) => s.list_ids),
+        scope: scopes === "unscoped" ? "unscoped" : scopes.flatMap((s) => s.list_ids),
       };
       return result;
     }
@@ -159,7 +169,7 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
       scopes,
     );
     if (bodies.length) {
-      // One request per scope chunk (normally one). The stops count only when every chunk was accepted.
+      // One request (unscoped), or one per scope chunk (normally one). The stops count only when every request was accepted.
       const answers: { accepted?: number; invalid?: string[] }[] = [];
       for (const body of bodies) {
         const res = await ask<{ accepted?: number; invalid?: string[] } & DialerError>("stops", "/stops", body, result.errors);
@@ -189,7 +199,7 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
         result.stopped = rows.length;
       }
     } else if (plan.stop.length && !result.errors.length) {
-      // Every list is the engine's (or the workspace has none): nothing to scope a stop to, so nothing is sent.
+      // Engine live and every list is the engine's (or there are none): nothing to scope a stop to, so nothing is sent.
       console.warn("[push-stops] no non-engine dialer list to scope stops to; sent none");
     }
 

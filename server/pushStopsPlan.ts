@@ -12,8 +12,11 @@
  * - a phone two leads share is stopped if either lead needs it;
  * - only stops the CRM made (`sent`, from its own table) are ever released.
  *
- * Which lists a stop reaches (plan §6, Phase 1 PR 6): every dialer list in the
- * workspace EXCEPT the list engine's own lists (crm_engine_lists.gf_list_id), so
+ * Which lists a stop reaches (plan §6, Phase 1 PR 6). While no engine list has
+ * a GoFunnel list (no crm_engine_lists.gf_list_id set: the engine isn't live),
+ * the stop is sent exactly as before, unscoped (every list, hidden hand-dial
+ * and inbound lists included). From the first gf_list_id on: every dialer list
+ * in the workspace EXCEPT the list engine's own lists, so
  * a booked lead the engine keeps on a post-booking list (Direct Bookings,
  * Webinar Direct, NS/CA/RS) isn't taken off it. The stop names those lists in
  * `scope: { list_ids }` (`stopScopes`); with no list left to name, nothing is
@@ -161,11 +164,24 @@ export function stopScopes(dialerListIds: readonly string[], engineListIds: read
   return scopes;
 }
 
-/** The POST /stops bodies for these people: one per scope, none without a scope. */
+/** True once any engine list has a GoFunnel list: from then on stops are scoped (`stopScopes`). */
+export function engineListsLive(engineListIds: readonly (string | null)[]): boolean {
+  return engineListIds.some((id) => !!id);
+}
+
+/** "unscoped": the engine isn't live, send the stop as before (no `scope`, every list). */
+export type StopScopes = "unscoped" | readonly { list_ids: string[] }[];
+
+/**
+ * The POST /stops bodies for these people: unscoped, one body with no `scope`
+ * (as before the engine); scoped, one per scope chunk, and none when no
+ * non-engine list is left (never an unscoped stop once the engine is live).
+ */
 export function stopBodies(
   stops: readonly { phone: string; reason: string }[],
-  scopes: readonly { list_ids: string[] }[],
-): { stops: { phone: string; reason: string }[]; scope: { list_ids: string[] } }[] {
+  scopes: StopScopes,
+): { stops: { phone: string; reason: string }[]; scope?: { list_ids: string[] } }[] {
   if (!stops.length) return [];
+  if (scopes === "unscoped") return [{ stops: [...stops] }];
   return scopes.filter((s) => s.list_ids.length > 0).map((scope) => ({ stops: [...stops], scope }));
 }

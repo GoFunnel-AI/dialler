@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { OPP_STATUSES, LEAD_STATUSES } from "../src/types.js";
 import {
   dialablePhone,
+  engineListsLive,
   MAX_SCOPE_LISTS,
   planStops,
   readDialerListIds,
@@ -170,7 +171,7 @@ test("scope never names an engine list, whatever the letter case", () => {
   assert.deepEqual(named, [OLD_SMART]);
 });
 
-test("scope today: engine lists have no GoFunnel list yet (all null), so it is every current list", () => {
+test("stopScopes with no engine ids keeps every list (not used while the engine is not live: the stop is unscoped then)", () => {
   assert.deepEqual(stopScopes([OLD_SMART, OLD_REFERRALS], [null, null, null]), [{ list_ids: [OLD_SMART, OLD_REFERRALS] }]);
   assert.deepEqual(stopScopes([OLD_SMART, OLD_REFERRALS], []), [{ list_ids: [OLD_SMART, OLD_REFERRALS] }]);
 });
@@ -219,4 +220,20 @@ test("the dialer's lists can't be read: it throws, so no stop goes out with a pa
   const brokenSecondPage: StopsRest = async () =>
     ++page === 1 ? { status: 200, body: { data: [{ id: OLD_SMART }], has_more: true, next_after: OLD_SMART } } : { status: 429, body: {} };
   await assert.rejects(readDialerListIds(brokenSecondPage), /lists: 429/);
+});
+
+test("engine not live (no gf_list_id anywhere, today): the stop goes out unscoped, exactly as before", () => {
+  assert.equal(engineListsLive([]), false);
+  assert.equal(engineListsLive([null, null, null]), false);
+  const bodies = stopBodies([STOP], "unscoped");
+  assert.deepEqual(bodies, [{ stops: [STOP] }]);
+  assert.ok(!("scope" in bodies[0]), "no scope key at all: every list, hidden hand-dial and inbound lists included");
+});
+
+test("engine live (one gf_list_id set): the stop is scoped to every list but the engine's", () => {
+  const engine = [null, ENGINE_DIRECT, null];
+  assert.equal(engineListsLive(engine), true);
+  const bodies = stopBodies([STOP], stopScopes([OLD_SMART, OLD_REFERRALS, ENGINE_DIRECT], engine));
+  assert.deepEqual(bodies, [{ stops: [STOP], scope: { list_ids: [OLD_SMART, OLD_REFERRALS] } }]);
+  assert.deepEqual(stopBodies([STOP], stopScopes([ENGINE_DIRECT], engine)), [], "only engine lists: nothing sent, never unscoped");
 });
