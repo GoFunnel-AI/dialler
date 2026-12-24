@@ -87,15 +87,18 @@ export function tzOffsetLabel(phone: string | undefined | null): string {
 }
 
 /**
- * The booked demo time for the lead's primary open opportunity. Used by the
- * Direct Bookings list's Time of Booking column and for sorting.
+ * The next booked call on the lead: the soonest still-"Demo Booked" call that hasn't
+ * happened yet (calls already past are left out). Used by the Direct Bookings list's
+ * Time of Booking column and for sorting.
  */
 export function timeOfBookingFor(
   leadId: string,
   opportunities: Opportunity[],
+  now = new Date(),
 ): string | undefined {
+  const nowMs = now.getTime();
   const opp = forLead(opportunities, leadId)
-    .filter((o) => o.status === "Demo Booked")
+    .filter((o) => o.status === "Demo Booked" && Date.parse(o.demoAt) > nowMs)
     .sort((a, b) => +new Date(a.demoAt) - +new Date(b.demoAt))[0];
   return opp?.demoAt;
 }

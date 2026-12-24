@@ -1,8 +1,8 @@
 import { byId, forLead } from "./byLead.js";
-import { civilInET } from "./format.js";
 import { tzForPhone, withinBusinessHours } from "./leadTz.js";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
 import { isMissedInbound } from "./callLabels.js";
+import { isFutureSet, isTodaysSet, isUnconfirmedSet } from "./sets.js";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
 export type ViewGroup =
@@ -68,12 +68,6 @@ function leadLocallyCallable(leadId: string, state: CrmState, now: Date): boolea
   return withinBusinessHours(tzForPhone(contact.phone), now);
 }
 
-function sameETCivilDay(iso: string, now: Date): boolean {
-  const target = civilInET(new Date(iso));
-  const today = civilInET(now);
-  return target.y === today.y && target.m === today.m && target.d === today.d;
-}
-
 export function latestByLead(activities: Activity[], now = new Date()): Map<string, Activity> {
   const cutoff = now.getTime();
   const sorted = [...activities].sort((a, b) => +new Date(b.at) - +new Date(a.at));
@@ -113,8 +107,9 @@ export const SMART_VIEWS: SmartView[] = [
     group: "setter",
     sortBy: "demo",
     sortDir: "asc",
+    // The call is today (ET), whenever the set was made.
     match: (lead, state, now, me) =>
-      lead.setter === me && leadOpps(lead.id, state).some((opp) => sameETCivilDay(opp.setAt, now)),
+      (lead.setter === me || lead.owner === me) && leadOpps(lead.id, state).some((opp) => isTodaysSet(opp, now)),
   },
   {
     id: "my-future-sets",
@@ -125,9 +120,8 @@ export const SMART_VIEWS: SmartView[] = [
     sortDir: "asc",
     match: (lead, state, now, me) => {
       if (lead.setter !== me && lead.owner !== me) return false;
-      return leadOpps(lead.id, state).some(
-        (opp) => opp.status === "Demo Booked" && new Date(opp.demoAt).getTime() > now.getTime(),
-      );
+      // The call is on a day after today (ET); today's calls are in Today's Sets.
+      return leadOpps(lead.id, state).some((opp) => isFutureSet(opp, now));
     },
   },
   {
@@ -150,16 +144,10 @@ export const SMART_VIEWS: SmartView[] = [
     group: "setter",
     sortBy: "demo",
     sortDir: "asc",
-    match: (lead, state, _now, me) => {
-      if (lead.setter !== me && lead.owner !== me) return false;
-      return leadOpps(lead.id, state).some((opp) => {
-        if (opp.status !== "Demo Booked") return false;
-        // Any opp that isn't explicitly Confirmed counts — covers Unconfirmed
-        // and Reschedule Requested in the richer status model.
-        if (opp.confirmationStatus) return opp.confirmationStatus !== "Confirmed";
-        return opp.confirmed === false;
-      });
-    },
+    // Team-wide: every set still to happen that nobody has confirmed, whoever
+    // booked it (Calendly self-bookings have no setter). Anything not explicitly
+    // Confirmed counts, Reschedule Requested included.
+    match: (lead, state, now) => leadOpps(lead.id, state).some((opp) => isUnconfirmedSet(opp, now)),
   },
 
   {
@@ -526,11 +514,7 @@ export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
   // items so the setter can clear them quickly.
   const unconfirmedLeadIds = new Set<string>();
   for (const opp of state.opportunities) {
-    if (opp.status !== "Demo Booked") continue;
-    const isUnconfirmed = opp.confirmationStatus
-      ? opp.confirmationStatus !== "Confirmed"
-      : opp.confirmed === false;
-    if (isUnconfirmed) unconfirmedLeadIds.add(opp.leadId);
+    if (isUnconfirmedSet(opp, now)) unconfirmedLeadIds.add(opp.leadId);
   }
   const normal = state.leads
     .filter((lead) => lead.status === "Potential" || lead.status === "Qualified" || reachedOut.has(lead.id))
@@ -548,11 +532,9 @@ export function inboxLeads(state: CrmState, now = new Date()): Lead[] {
   return [...unconfirmed, ...normal];
 }
 
-export function leadIsUnconfirmedSet(state: CrmState, leadId: string): boolean {
-  return leadOpps(leadId, state).some((opp) => {
-    if (opp.status !== "Demo Booked") return false;
-    return opp.confirmationStatus ? opp.confirmationStatus !== "Confirmed" : opp.confirmed === false;
-  });
+/** Same rule as the Unconfirmed view and the Inbox's "Needs Confirming" group. */
+export function leadIsUnconfirmedSet(state: CrmState, leadId: string, now = new Date()): boolean {
+  return leadOpps(leadId, state).some((opp) => isUnconfirmedSet(opp, now));
 }
 
 export function unreadCount(state: CrmState, now = new Date()): number {

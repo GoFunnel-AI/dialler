@@ -14,7 +14,8 @@ const CALLED_OFF = new Set<OppStatus>(["Cancelled", "Rescheduled"]);
 
 /**
  * Every booked call on a lead: upcoming ones soonest first, then the rest newest first.
- * Upcoming means the same as in My Future Sets: still "Demo Booked", with a time ahead of now.
+ * Upcoming means still "Demo Booked", with a time ahead of now: a call later today (Today's Sets)
+ * counts, as does every call in My Future Sets (a day after today).
  * Lost deals are not calls (the calendar leaves them out too).
  */
 export function bookedCallsForLead(leadId: string, opportunities: Opportunity[], now: Date): BookedCall[] {

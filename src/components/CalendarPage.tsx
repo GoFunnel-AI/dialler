@@ -37,6 +37,7 @@ import {
 import { byId } from "../lib/byLead";
 import { useGoogleCalls } from "../lib/googleCalls";
 import { bookedViaLabel, bookingPillTone, bookingType } from "../lib/labels";
+import { confirmationPatch } from "../lib/sets";
 import { Avatar, OppChip, PageHeader, PILL_BASE, pillToneClass, useDismiss } from "./ui";
 
 type Tab = "setter" | "closer" | "team" | "blocked";
@@ -261,7 +262,8 @@ export function CalendarPage() {
             state={state}
             now={now}
             onConfirm={(oppId, name) => {
-              updateOpportunity(oppId, { confirmed: true });
+              // Both fields, the same as confirmSet: the Unconfirmed view reads confirmationStatus.
+              updateOpportunity(oppId, confirmationPatch());
               flash(`Confirmed ${name}`);
             }}
             onSelect={(ev) => setSelected(ev)}
@@ -284,7 +286,7 @@ export function CalendarPage() {
           onClose={() => setSelected(null)}
           onConfirm={() => {
             if (selected.oppId) {
-              updateOpportunity(selected.oppId, { confirmed: true });
+              updateOpportunity(selected.oppId, confirmationPatch());
               flash(`Confirmed ${selected.leadName ?? "booking"}`);
               setSelected({ ...selected, confirmed: true, edge: "edge-confirmed" });
             }

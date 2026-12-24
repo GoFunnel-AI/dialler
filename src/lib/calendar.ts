@@ -1,6 +1,7 @@
 import { byId } from "./byLead";
-import type { BookedVia, CrmState, OppStatus } from "../types";
+import type { BookedVia, CrmState, Opportunity, OppStatus } from "../types";
 import { partsET, shiftCivil, weekdayIndex, zonedETISO } from "./format";
+import { setIsConfirmed } from "./sets";
 
 /**
  * Calendar renders three visually distinct event families, each with its own rule
@@ -166,9 +167,10 @@ function bookingKindForOpp(opp: { status: OppStatus; bookedVia?: BookedVia }): B
   return "booking-triaged"; // setter-triaged by default
 }
 
-function edgeForOpp(opp: { status: OppStatus; confirmed?: boolean }): EdgeKind {
+function edgeForOpp(opp: Pick<Opportunity, "status" | "confirmed" | "confirmationStatus">): EdgeKind {
   if (SETTLED.has(opp.status)) return "edge-closed";
-  return opp.confirmed === false ? "edge-unconfirmed" : "edge-confirmed";
+  // Same confirmed rule as the Unconfirmed view: confirmationStatus first.
+  return setIsConfirmed(opp) ? "edge-confirmed" : "edge-unconfirmed";
 }
 
 /** Block label is ALWAYS literally "Block" — the underlying event name is suppressed. */
@@ -225,7 +227,7 @@ export function buildCalendarEvents(state: CrmState): CalEvent[] {
       setter,
       oppId: opp.id,
       oppStatus: opp.status,
-      confirmed: opp.confirmed,
+      confirmed: setIsConfirmed(opp),
       bookedVia: opp.bookedVia,
     });
   }

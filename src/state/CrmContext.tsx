@@ -29,6 +29,7 @@ import {
 } from "../lib/dispositions";
 import { dialerCallToMerge, setterLogOnto } from "../lib/dialerCallLog";
 import { leadHolder } from "../lib/leadHolder";
+import { confirmationPatch } from "../lib/sets";
 
 export const COOLDOWN_SECONDS = 300;
 // Someone shows as Inactive after 10 minutes with no input anywhere in the app
@@ -673,7 +674,7 @@ export function CrmProvider({ children }: { children: ReactNode }) {
 
   const confirmSet = useCallback<CrmApi["confirmSet"]>(
     (oppId, status = "Confirmed") => {
-      updateOpportunity(oppId, { confirmed: status === "Confirmed", confirmationStatus: status });
+      updateOpportunity(oppId, confirmationPatch(status));
       flash(`Set marked ${status}`);
     },
     [flash, updateOpportunity],
