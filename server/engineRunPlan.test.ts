@@ -163,3 +163,38 @@ test("Nurture's owner is the claimant saved last time", () => {
     [{ listId: "nurture", owner: "Harry Mundi" }, { listId: "frt7" }],
   );
 });
+
+test("M2: a member the dialer has gets its remove queued in shadow mode too (rollback from live)", () => {
+  const plan = planLeadWrites(input({ mode: "shadow", evaluation: evaluation([], ["organic7"]), members: [{ id: 9, list_id: "organic7", phone10: "2125550123", dialer_status: "in_dialer" }] }));
+  assert.deepEqual(plan.removes, [{ memberId: 9, phone10: "2125550123", afterOutboxId: null }]);
+});
+
+test("M2: a list whose sync is off still gets the remove of a member the dialer has", () => {
+  const lists = new Map(LISTS);
+  lists.set("organic7", list("organic7", { sync_enabled: false }));
+  const plan = planLeadWrites(input({ lists, evaluation: evaluation([], ["organic7"]), members: [{ id: 9, list_id: "organic7", phone10: "2125550123", dialer_status: "in_dialer" }] }));
+  assert.equal(plan.removes.length, 1);
+});
+
+test("M6: a staying member whose phone changed: old number removed, new number added after it", () => {
+  const plan = planLeadWrites(input({ phone10: "2125550199", members: [{ id: 5, list_id: "organic7", phone10: "2125550123", dialer_status: "in_dialer" }] }));
+  assert.deepEqual(plan.removes, [{ memberId: 5, phone10: "2125550123", afterOutboxId: null }]);
+  assert.deepEqual(plan.rephones, [{ memberId: 5, listId: "organic7", phone10: "2125550199", dialerStatus: "pending", dialerReason: null, add: true, afterOutboxId: null, afterRemoveOfMember: 5 }]);
+});
+
+test("M6: no phone at entry, then a phone: the member goes in", () => {
+  const plan = planLeadWrites(input({ phone10: "2125550199", members: [{ id: 5, list_id: "organic7", phone10: null, dialer_status: "not_in_dialer" }] }));
+  assert.deepEqual(plan.removes, []);
+  assert.deepEqual(plan.rephones.map((r) => [r.phone10, r.dialerStatus, r.add]), [["2125550199", "pending", true]]);
+});
+
+test("M6: the phone goes away: old number removed, member not_in_dialer with the reason", () => {
+  const plan = planLeadWrites(input({ phone10: null, phoneReason: "There's no phone number on file.", members: [{ id: 5, list_id: "organic7", phone10: "2125550123", dialer_status: "in_dialer" }] }));
+  assert.equal(plan.removes.length, 1);
+  assert.deepEqual(plan.rephones.map((r) => [r.phone10, r.dialerStatus, r.dialerReason, r.add]), [[null, "not_in_dialer", "There's no phone number on file.", false]]);
+});
+
+test("M6: same phone, or Nurture: nothing changes", () => {
+  assert.deepEqual(planLeadWrites(input({ members: [{ id: 5, list_id: "organic7", phone10: "2125550123", dialer_status: "in_dialer" }] })).rephones, []);
+  assert.deepEqual(planLeadWrites(input({ phone10: "2125550199", members: [{ id: 6, list_id: "nurture", phone10: "2125550123", dialer_status: null }] })).rephones, []);
+});

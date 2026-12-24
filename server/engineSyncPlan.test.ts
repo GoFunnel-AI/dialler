@@ -9,6 +9,9 @@ import {
   decide,
   FAILED_RETRY_MS,
   idempotencyKey,
+  keyPrefix,
+  addContacts,
+  slotLimit,
   IN_FLIGHT_RETRY_MS,
   MAX_ATTEMPTS,
   planSends,
@@ -29,15 +32,37 @@ const ALL: ListId[] = ["urgent", "stl", "direct", "optin", "organic7", "paid7", 
 const ctx = (over: Partial<SendContext> = {}): SendContext => ({
   afterStates: new Map(),
   sendableLists: new Set(ALL),
+  removableLists: new Set([...ALL, "rga"]),
+  keyPrefix: "lsengine-test",
   sortOf: new Map(ALL.map((l, i) => [l, i + 1])),
   activeInDialer: new Map(),
   ...over,
 });
 
-test("removes before adds; then Urgent first, then Webinar Direct, then list order", () => {
+test("B3: Urgent adds go before every other remove; then removes; then Webinar Direct, then list order", () => {
   const rows = [row({ list_id: "organic7" }), row({ list_id: "web_direct" }), row({ op: "remove", list_id: "stl" }), row({ list_id: "urgent" }), row({ list_id: "stl" })];
   const plan = planSends(rows, ctx());
-  assert.deepEqual(plan.batches.map((b) => `${b.op}:${b.listId}`), ["remove:stl", "add:urgent", "add:web_direct", "add:stl", "add:organic7"]);
+  assert.deepEqual(plan.batches.map((b) => `${b.op}:${b.listId}`), ["add:urgent", "remove:stl", "add:web_direct", "add:stl", "add:organic7"]);
+  assert.deepEqual(plan.batches.map((b) => b.urgent), [true, false, false, false, false]);
+});
+
+test("B3: the remove an Urgent add waits for goes first, and counts as Urgent", () => {
+  const dep = row({ op: "remove", list_id: "stl" });
+  const other = row({ op: "remove", list_id: "organic7" });
+  const urgentAdd = row({ list_id: "urgent", after_outbox_id: dep.id });
+  const plan = planSends([other, dep, urgentAdd], ctx({ afterStates: new Map([[dep.id, "pending"]]) }));
+  assert.deepEqual(plan.batches.map((b) => `${b.op}:${b.listId}:${b.urgent}`), ["remove:stl:true", "remove:organic7:false"]);
+});
+
+test("M2: removes go on a list whose sync is off (rollback); adds there don't", () => {
+  const plan = planSends([row({ op: "remove", list_id: "rga" }), row({ list_id: "rga" })], ctx());
+  assert.deepEqual(plan.batches.map((b) => `${b.op}:${b.listId}`), ["remove:rga"]);
+});
+
+test("an in-flight add of a member who left is resent only while its list still sends", () => {
+  const inFlight = row({ list_id: "rga", state: "sending", batch_key: "k1", member_exited: true });
+  assert.equal(planSends([inFlight], ctx()).batches.length, 0);
+  assert.equal(planSends([{ ...inFlight, list_id: "organic7" }], ctx()).batches.length, 1);
 });
 
 test("one batch per list and op, at most 500 people each, oldest rows first", () => {
@@ -93,7 +118,10 @@ test("Idempotency-Key lsengine-<op>-<first id>-<count>; a re-formed batch gets a
   assert.equal(idempotencyKey("add", 41, 3, 0), "lsengine-add-41-3");
   assert.equal(idempotencyKey("remove", 41, 3, 2), "lsengine-remove-41-3-r2");
   const plan = planSends([row({ id: 900, attempts: 0 }), row({ id: 901, attempts: 0 })], ctx());
-  assert.equal(plan.batches[0]!.key, "lsengine-add-900-2");
+  assert.equal(plan.batches[0]!.key, "lsengine-test-add-900-2");
+  assert.equal(keyPrefix("production"), "lsengine-production");
+  assert.equal(keyPrefix("preview"), "lsengine-preview");
+  assert.equal(keyPrefix(undefined), "lsengine-local");
 });
 
 test("a batch sent with no answer is sent again with the SAME key and rows, before anything new", () => {
@@ -105,15 +133,28 @@ test("a batch sent with no answer is sent again with the SAME key and rows, befo
   assert.deepEqual(plan.batches[0]!.rows.map((r) => r.id), [a.id, b.id]);
 });
 
-test("write counter: 8 a minute, a new minute starts again at 1", () => {
-  let c = takeSlot(null, "2026-12-24T15:00:00Z");
-  assert.deepEqual(c, { minute: "2026-12-24T15:00:00Z", used: 1 });
-  for (let i = 2; i <= 8; i++) {
-    c = takeSlot(c, "2026-12-24T15:00:00Z");
-    assert.equal(c?.used, i);
+test("write counter: 8 in any 60 seconds (rolling), 2 of them kept for Urgent", () => {
+  let sent: string[] | null = [];
+  for (let i = 1; i <= 8; i++) {
+    sent = takeSlot(sent, NOW + i * 1000);
+    assert.equal(sent?.length, i);
   }
-  assert.equal(takeSlot(c, "2026-12-24T15:00:00Z"), null);
-  assert.deepEqual(takeSlot({ minute: "2026-12-24T15:00:00Z", used: 8 }, "2026-12-24T15:01:00Z"), { minute: "2026-12-24T15:01:00Z", used: 1 });
+  assert.equal(takeSlot(sent, NOW + 30_000), null);
+  // A minute boundary doesn't reset it: only writes older than 60 s drop out.
+  assert.equal(takeSlot(sent, NOW + 61_500)?.length, 8);
+  assert.equal(takeSlot(sent, NOW + 70_000)?.length, 1);
+  assert.equal(slotLimit(true), 8);
+  assert.equal(slotLimit(false), 6);
+  assert.equal(takeSlot(sent!.slice(0, 6), NOW + 10_000, slotLimit(false)), null);
+  assert.equal(takeSlot(sent!.slice(0, 6), NOW + 10_000, slotLimit(true))?.length, 7);
+});
+
+test("M3: a resend goes out with exactly the saved people; a first send uses fresh ones", () => {
+  const rows = [{ id: 1 }, { id: 2 }];
+  const saved = new Map([[1, "saved-1"], [2, "saved-2"]]);
+  const fresh = new Map([[1, "fresh-1"], [2, "fresh-2"]]);
+  assert.deepEqual(addContacts(rows, saved, fresh), ["saved-1", "saved-2"]);
+  assert.deepEqual(addContacts(rows, new Map(), fresh), ["fresh-1", "fresh-2"]);
 });
 
 test("answers: 2xx done; 409 with Retry-After waits (same key); 409 without fails", () => {
