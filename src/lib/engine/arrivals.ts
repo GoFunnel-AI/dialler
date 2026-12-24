@@ -21,9 +21,12 @@ export interface Arrival {
  */
 export const WEBINAR_BOOKING_CALENDAR: string | null = null;
 
-/** Close "Webinar Evergreen Pipeline (Amplivert)" values that are a registration ([@11:34]). */
+/**
+ * Close "Webinar Evergreen Pipeline (Amplivert)" values that are a registration ([@11:34]). Close's choices carry an
+ * emoji prefix ("🎟️ | Registered", "🎫 | VIP Registered"), so only the part after the last "|" is compared.
+ */
 export function isWebinarRegistration(pipelineStatus: string | null | undefined): boolean {
-  const v = (pipelineStatus ?? "").trim().toLowerCase();
+  const v = (pipelineStatus ?? "").split("|").pop()!.trim().toLowerCase();
   return v === "registered" || v === "vip registered";
 }
 

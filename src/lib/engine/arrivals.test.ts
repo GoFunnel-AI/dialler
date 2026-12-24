@@ -90,3 +90,10 @@ test("a return after a webinar self-booking makes the path the return's", () => 
   const f = lead({ webinarJoinedAt: T0, sets: [set({ bookedVia: "calendly", setAt: T0 + hr(2) })], returns: [T0 + day(2)] });
   assert.equal(path(f), "standard");
 });
+
+test("Close's webinar pipeline choices carry an emoji prefix and still count as a registration", () => {
+  assert.equal(isWebinarRegistration("🎟️ | Registered"), true);
+  assert.equal(isWebinarRegistration("🎫 | VIP Registered"), true);
+  assert.equal(isWebinarRegistration("🎥 | Attended"), false);
+  assert.equal(isWebinarRegistration(""), false);
+});

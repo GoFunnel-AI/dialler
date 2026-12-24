@@ -61,6 +61,12 @@ C keyword:add_leads
 C keyword:/api/push/
 C keyword:push-leads
 
+# --- C: the list engine adds and removes real people on dialer lists (auto-dialed), with its own key.
+C api/engine/
+C server/engine
+C keyword:GOFUNNEL_ENGINE_API_KEY
+C keyword:CRM_ENGINE
+
 # --- C: Calendly. A booking emails and texts the lead and takes a closer's slot.
 C api/calendly/
 C server/calendly
