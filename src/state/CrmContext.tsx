@@ -29,6 +29,7 @@ import {
 } from "../lib/dispositions";
 import { dialerCallToMerge, setterLogOnto } from "../lib/dialerCallLog";
 import { leadHolder } from "../lib/leadHolder";
+import { claimRenewalRefusal, claimUntilText } from "../lib/claims";
 import { confirmationPatch } from "../lib/sets";
 
 export const COOLDOWN_SECONDS = 300;
@@ -49,12 +50,12 @@ export const COMPANY_DOMAIN = "licenseandscale.com";
 export const EXCLUSIVE_HOLD_MS = 30 * 60 * 1000;
 
 /**
- * The 24-hour exclusive window a setter gets when they tag a lead for
- * callback / nurture. Longer than the first-dial lock because the setter is
- * explicitly signing up to work the lead over the next day, not just
- * handling an inbound burst.
+ * How long a claim (Nurture / Callback / WhatsApp) lasts: 48 hours (plan
+ * §4.2, [@5:41]). The lead sits on the claimant's own Nurture list and on no
+ * other list; it can't be renewed while live (§8a.12). The database caps it
+ * too (crm_guard_lock_length, 20261224200000_crm_claim_48h.sql).
  */
-export const NURTURE_HOLD_MS = 24 * 60 * 60 * 1000;
+export const NURTURE_HOLD_MS = 48 * 60 * 60 * 1000;
 
 export interface SignInResult {
   ok: boolean;
@@ -99,8 +100,10 @@ interface CrmApi {
   cooldownRemaining: (leadId: string) => number;
   /** No input for 10 minutes; back to false on the next one. */
   inactive: boolean;
-  /** One-click Nurture/Callback tag. Auto-fills setter=me, time=now, 24-hr lock. */
-  markNurture: (leadId: string) => void;
+  /** One-click claim (Nurture / Callback / WhatsApp): the lead is mine for 48 hours.
+   *  Refused while someone else holds it, or while my own claim is live (no renewal).
+   *  `extra` is saved with it either way (the pre-call disposition that claimed it). */
+  markNurture: (leadId: string, extra?: Partial<Lead>) => void;
   /** Explicit Picked Up from the dialer or lead bar. Counts as a pickup in Reports. */
   markPickup: (leadId: string) => string | undefined;
   /** Confirms a set (defaults to Confirmed; also accepts WhatsApp / Reschedule Requested). */
@@ -110,8 +113,8 @@ interface CrmApi {
   sendFirstDialSms: (leadId: string) => Promise<string | null>;
   /**
    * Tag a lead with a Pre-Call Disposition (setter-side). Updates the lead,
-   * logs a "status" activity, and applies side-effects: Nurture flips the
-   * 24-hr nurture lock, DNC toggles `lead.dnc`. Pass `id: null` to clear.
+   * logs a "status" activity, and applies side-effects: Nurture claims the
+   * lead for 48 hours, DNC toggles `lead.dnc`. Pass `id: null` to clear.
    */
   applyPreCallDisposition: (leadId: string, dispositionId: string | null) => void;
   /**
@@ -605,23 +608,35 @@ export function CrmProvider({ children }: { children: ReactNode }) {
   );
 
   const markNurture = useCallback<CrmApi["markNurture"]>(
-    (leadId) => {
+    (leadId, extra) => {
       const current = stateRef.current;
       const lead = current.leads.find((l) => l.id === leadId);
       if (!lead) return;
       const me = current.session.signedInAs ?? "";
       const holder = leadHolder(lead, me);
-      if (holder) {
-        flash(`${holder} is holding this lead right now`);
+      // No renewal while my own claim is live (§8a.12; the database refuses it too).
+      const refusal = holder ? `${holder} is holding this lead right now` : claimRenewalRefusal(lead, me);
+      if (refusal) {
+        if (extra) updateLead(leadId, extra);
+        flash(refusal);
         return;
       }
       const nowIso = new Date().toISOString();
       const until = new Date(Date.now() + NURTURE_HOLD_MS).toISOString();
-      updateLead(leadId, {
+      const claimed: Lead = {
+        ...lead,
+        ...extra,
         nurtureTaggedAt: nowIso,
         nurtureClaimedBy: me,
         nurtureClaimedUntil: until,
-      });
+      };
+      // Saved straight away (like claimLead) so the engine can be told once the
+      // database has the claim.
+      const saved = syncRef.current ? syncRef.current.saveNow("leads", claimed) : Promise.resolve(false);
+      setState((prev) => ({
+        ...prev,
+        leads: prev.leads.map((item) => (item.id === leadId ? claimed : item)),
+      }));
       const contact = current.contacts.find((c) => c.leadId === leadId);
       addActivity({
         leadId,
@@ -629,9 +644,14 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         kind: "note",
         at: nowIso,
         user: me,
-        body: `Tagged for callback / nurture: 24-hr lock to ${me}.`,
+        body: `Claimed for callback / nurture by ${me} for 48 hours.`,
       });
-      flash("Tagged for callback · 24-hr lock");
+      flash(`Claimed for 48 hours · until ${claimUntilText(until)}`);
+      // Ask the list engine to look at this lead now instead of on its next
+      // pass (POST /api/engine/poke). Best effort: the save marks it anyway.
+      void saved.then((ok) => {
+        if (ok) void serverApi("/api/engine/poke", { body: { leadId } }).catch(() => undefined);
+      });
     },
     [addActivity, flash, updateLead],
   );
@@ -793,10 +813,13 @@ export function CrmProvider({ children }: { children: ReactNode }) {
         preCallDispositionAt: nowIso,
       };
       if (disp.isDnc) patch.dnc = true;
-      updateLead(leadId, patch);
       if (disp.isNurture) {
-        // markNurture logs its own status note + applies the 24-hr lock.
-        markNurture(leadId);
+        // The second way into a claim (plan §8.12 default: keep both ways in).
+        // markNurture saves the disposition with the claim, logs its own note
+        // and toasts (or says why the claim was refused).
+        markNurture(leadId, patch);
+      } else {
+        updateLead(leadId, patch);
       }
       const contact = current.contacts.find((c) => c.leadId === leadId);
       addActivity({

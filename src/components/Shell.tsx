@@ -14,6 +14,7 @@ import {
   ChevronRight,
   CircleHelp,
   Inbox,
+  Lock,
   LogOut,
   PhoneCall,
   Search,
@@ -27,6 +28,9 @@ import { useCrm } from "../state/CrmContext";
 import type { SyncStatus } from "../lib/crmSync";
 import { Avatar, Menu, MenuItem, StatusDot, useDismiss } from "./ui";
 import { Notifications } from "./Notifications";
+import { ClaimBadge } from "./ClaimBadge";
+import { isAdminName } from "../lib/team";
+import { useTeam } from "../state/TeamContext";
 import { TopTicker } from "./TopTicker";
 import { EndShiftFirst, ShiftBar, ShiftHost } from "./ShiftHost";
 import { blockedByShift } from "../lib/shiftStore";
@@ -88,6 +92,8 @@ export function Shell() {
                 ? "contacts"
                 : pathname === "/reports"
                   ? "reports"
+                  : pathname === "/claims"
+                  ? "claims"
                   : pathname === "/settings"
                     ? "settings"
                     : pathname === "/help"
@@ -98,6 +104,8 @@ export function Shell() {
 
   const unread = unreadCount(state);
   const me = state.session.signedInAs ?? "";
+  // All Claims is for admins (Raff's QC view, [@7:51]).
+  const isAdmin = isAdminName(useTeam().members, me);
   const taskCount = myDueOrOverdueCount(state, me);
   const [pinQuery, setPinQuery] = useState("");
   const [pinSearch, setPinSearch] = useState(false);
@@ -144,6 +152,7 @@ export function Shell() {
           <SideLink to="/contacts" active={active === "contacts"} icon={<BookUser size={16} />} label="Contacts" />
           <div className="my-2 border-t border-white/10" />
           <SideLink to="/reports" active={active === "reports"} icon={<BarChart3 size={16} />} label="Reports" />
+          {isAdmin && <SideLink to="/claims" active={active === "claims"} icon={<Lock size={16} />} label="All Claims" />}
         </nav>
         <div className="mt-3 flex items-center justify-between px-3">
           <span className="text-[10px] font-semibold tracking-[0.14em] text-slate-500">SMART LISTS</span>
@@ -530,7 +539,10 @@ function TopBar() {
                 <button key={lead.id} type="button" onClick={() => openLead(lead.id)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50">
                   <Avatar name={lead.name} size={24} rounded="lg" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{lead.name}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-medium">{lead.name}</span>
+                      <ClaimBadge lead={lead} me={state.session.signedInAs ?? ""} othersOnly compact />
+                    </span>
                     <span className="block truncate text-[12px] text-slate-500">
                       {lead.status} · {lead.owner}
                     </span>

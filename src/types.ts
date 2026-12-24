@@ -138,9 +138,9 @@ export interface Lead {
   firstDialUntil?: string;
   /** ISO timestamp when the first-dial auto SMS was sent. */
   firstDialSmsAt?: string;
-  /** Setter who tagged this lead for callback/nurture (holds a 24-hr exclusive). */
+  /** Setter who claimed this lead (Nurture / Callback / WhatsApp; a 48-hr exclusive, no renewal while live). */
   nurtureClaimedBy?: string;
-  /** ISO timestamp when the nurture 24-hr exclusive window ends. */
+  /** ISO timestamp when the 48-hr claim ends. */
   nurtureClaimedUntil?: string;
   /** Yes/No tick: has the setter opened a WhatsApp group with this lead? Push 2
    *  (17 Dec) moved the UI for this flag OUT of the lead-page Fields panel

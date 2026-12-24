@@ -181,7 +181,7 @@ export function firstName(name: string): string {
 
 
 /**
- * Time left on a lead lock: "23h 59m" for the 24-hr nurture window, "4:05"
+ * Time left on a lead lock: "47h 59m" for the 48-hr claim, "4:05"
  * under an hour. Minutes round down, so it never reads "23h 60m".
  */
 export function formatCountdown(ms: number): string {
