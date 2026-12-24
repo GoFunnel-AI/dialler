@@ -11,9 +11,17 @@
  *   released): the push-dnc lane owns those;
  * - a phone two leads share is stopped if either lead needs it;
  * - only stops the CRM made (`sent`, from its own table) are ever released.
+ *
+ * Which lists a stop reaches (plan §6, Phase 1 PR 6): every dialer list in the
+ * workspace EXCEPT the list engine's own lists (crm_engine_lists.gf_list_id), so
+ * a booked lead the engine keeps on a post-booking list (Direct Bookings,
+ * Webinar Direct, NS/CA/RS) isn't taken off it. The stop names those lists in
+ * `scope: { list_ids }` (`stopScopes`); with no list left to name, nothing is
+ * sent: never an unscoped stop, which would reach every list.
  */
 
 import type { LeadStatus, OppStatus } from "../src/types.js";
+import type { GofunnelAnswer } from "./gofunnel.js";
 import { nanpPhone10 } from "../src/lib/callable.js";
 
 /** A set in one of these means the lead is booked: stop dialing. Most advanced first (it names the reason). */
@@ -106,4 +114,58 @@ export function planStops(input: {
     wanted: wanted.size,
     waiting: Math.max(0, stop.length - input.max) + Math.max(0, release.length - input.max),
   };
+}
+
+/** The dialer takes at most 100 list ids in one stop's scope (`POST /stops`, `scope.list_ids`). */
+export const MAX_SCOPE_LISTS = 100;
+/** GET /lists answers at most 100 a page. */
+const LISTS_PAGE = 100;
+/** Stop paging after this many pages (10,000 lists): a longer answer is treated as an error. */
+const MAX_LIST_PAGES = 100;
+
+export type StopsRest = (method: "GET" | "POST", path: string, body?: unknown) => Promise<GofunnelAnswer<unknown>>;
+
+type ListsPage = { data?: { id?: string }[]; has_more?: boolean; next_after?: string | null; error?: { code?: string; message?: string } };
+
+/**
+ * Every list in the dialer workspace (GET /lists, page by page). The dialer
+ * answers root lists only; a stop scoped to a root also reaches its per-campaign
+ * copies. Throws when a page isn't answered, so the run sends no stop at all
+ * rather than one with a partial scope.
+ */
+export async function readDialerListIds(rest: StopsRest): Promise<string[]> {
+  const ids: string[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    const path: string = `/lists?limit=${LISTS_PAGE}${after ? `&after=${encodeURIComponent(after)}` : ""}`;
+    const { status, body } = (await rest("GET", path)) as { status: number; body: ListsPage };
+    if (status !== 200) throw new Error(`lists: ${status} ${body?.error?.code ?? ""} ${body?.error?.message ?? ""}`.trim());
+    for (const l of body.data ?? []) if (typeof l.id === "string" && l.id) ids.push(l.id);
+    if (!body.has_more) return ids;
+    if (!body.next_after) throw new Error("lists: has_more without next_after");
+    after = body.next_after;
+  }
+  throw new Error(`lists: more than ${MAX_LIST_PAGES * LISTS_PAGE} lists`);
+}
+
+/**
+ * The `scope` of each stop request: the dialer's lists minus the engine's,
+ * at most MAX_SCOPE_LISTS per request. Empty when no list is left: the caller
+ * then sends nothing.
+ */
+export function stopScopes(dialerListIds: readonly string[], engineListIds: readonly (string | null)[]): { list_ids: string[] }[] {
+  const engine = new Set(engineListIds.filter((id): id is string => !!id).map((id) => id.toLowerCase()));
+  const keep = [...new Set(dialerListIds.map((id) => id.toLowerCase()))].filter((id) => !engine.has(id)).sort();
+  const scopes: { list_ids: string[] }[] = [];
+  for (let i = 0; i < keep.length; i += MAX_SCOPE_LISTS) scopes.push({ list_ids: keep.slice(i, i + MAX_SCOPE_LISTS) });
+  return scopes;
+}
+
+/** The POST /stops bodies for these people: one per scope, none without a scope. */
+export function stopBodies(
+  stops: readonly { phone: string; reason: string }[],
+  scopes: readonly { list_ids: string[] }[],
+): { stops: { phone: string; reason: string }[]; scope: { list_ids: string[] } }[] {
+  if (!stops.length) return [];
+  return scopes.filter((s) => s.list_ids.length > 0).map((scope) => ({ stops: [...stops], scope }));
 }

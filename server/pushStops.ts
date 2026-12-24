@@ -3,8 +3,12 @@
  * bad fit) comes off the dialer's lists. Run every minute by the schedule
  * (api/push/stops.ts); the rule and the diff are in ./pushStopsPlan.ts.
  *
- * Dialer side (guide: "Stops"): POST /stops with no scope takes people off
- * EVERY list in the workspace and out of the dialing queue. It is not Do Not
+ * Dialer side (guide: "Stops"): POST /stops takes people off the lists in its
+ * `scope` and out of the dialing queue. The CRM always sends a scope: every
+ * list in the workspace (GET /lists) except the list engine's own
+ * (crm_engine_lists.gf_list_id), so the engine's lists keep the people it put
+ * there (plan §6, Phase 1 PR 6). No list left: no stop is sent, never an
+ * unscoped one (which would reach every list). It is not Do Not
  * Call: a later list, trigger or hand-pick can add them back, and a rep can
  * still dial them by hand. POST /stops/release only clears the stop record:
  * nobody is put back on a list.
@@ -18,8 +22,10 @@
  * 1. Takes the lane's lock; a second run at the same moment answers "busy".
  * 2. Reads every lead's status and Do Not Call flag, every set's status,
  *    every contact's phone, and the stops it already sent.
- * 3. Sends only the difference: new stops in one request, releases in
- *    another (at most MAX_PER_RUN each; the rest go next minute). A request
+ * 3. Sends only the difference: new stops in one request per 100 lists of
+ *    scope (normally one), releases in another (at most MAX_PER_RUN each; the
+ *    rest go next minute). A stop counts only once every request for it was
+ *    accepted. A request
  *    the dialer doesn't accept, or that gets no answer, is logged and retried
  *    next run; nothing is recorded for it, and what the other request
  *    confirmed still commits. Re-running changes nothing.
@@ -28,7 +34,18 @@
 import { crmDb } from "./crmDb.js";
 import { dialerSendsOn } from "./dialerSends.js";
 import { gofunnelRest } from "./gofunnel.js";
-import { planStops, STOP_LEAD_STATUSES, STOP_SET_STATUSES, type CrmContactRow, type CrmLeadRow, type CrmSetRow, type SentStop } from "./pushStopsPlan.js";
+import {
+  planStops,
+  readDialerListIds,
+  STOP_LEAD_STATUSES,
+  STOP_SET_STATUSES,
+  stopBodies,
+  stopScopes,
+  type CrmContactRow,
+  type CrmLeadRow,
+  type CrmSetRow,
+  type SentStop,
+} from "./pushStopsPlan.js";
 
 const STATE_NAME = "push-stops";
 /** The lock only this lane takes. */
@@ -45,6 +62,8 @@ export interface PushStopsResult {
   wanted: number;
   /** Phones stopped by this run (accepted by the dialer). */
   stopped: number;
+  /** Lists this run's stops were scoped to (every dialer list except the engine's). */
+  scopeLists: number;
   /** Phones whose CRM stop this run released. */
   released: number;
   /** Stops and releases left for the next run. */
@@ -52,7 +71,7 @@ export interface PushStopsResult {
   /** Requests the dialer didn't accept this run (retried next run). */
   errors: string[];
   /** Dry run only: what a real run would send. */
-  plan?: { stop: { phone: string; reason: string }[]; release: string[] };
+  plan?: { stop: { phone: string; reason: string }[]; release: string[]; scope: string[] };
 }
 
 type DialerError = { error?: { code?: string; message?: string } };
@@ -81,12 +100,12 @@ async function ask<T>(what: string, path: string, body: unknown, errors: string[
 export async function pushStops(options: { dryRun?: boolean } = {}): Promise<PushStopsResult> {
   const dryRun = options.dryRun === true;
   if (!dryRun && !dialerSendsOn()) {
-    return { at: new Date().toISOString(), ran: false, dryRun, wanted: 0, stopped: 0, released: 0, waiting: 0, errors: [] };
+    return { at: new Date().toISOString(), ran: false, dryRun, wanted: 0, stopped: 0, scopeLists: 0, released: 0, waiting: 0, errors: [] };
   }
   const db = crmDb();
   const at = new Date().toISOString();
   return db.begin(async (tx) => {
-    const result: PushStopsResult = { at, ran: false, dryRun, wanted: 0, stopped: 0, released: 0, waiting: 0, errors: [] };
+    const result: PushStopsResult = { at, ran: false, dryRun, wanted: 0, stopped: 0, scopeLists: 0, released: 0, waiting: 0, errors: [] };
     const [lock] = await tx<{ locked: boolean }[]>`select pg_try_advisory_xact_lock(${LOCK_KEY}) as locked`;
     if (!lock?.locked) return result;
     result.ran = true;
@@ -107,20 +126,53 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
     const plan = planStops({ leads, sets, contacts, sent, max: MAX_PER_RUN });
     result.wanted = plan.wanted;
     result.waiting = plan.waiting;
+
+    // Which lists the stops may reach: only needed when there is something to stop.
+    let scopes: { list_ids: string[] }[] = [];
+    if (plan.stop.length) {
+      // The engine's lists. Guarded so the job keeps working on a database where the
+      // engine migration (20261224100000_crm_engine.sql) isn't applied yet: no engine lists then.
+      const [engineTable] = await tx<{ ready: boolean }[]>`select to_regclass('public.crm_engine_lists') is not null as ready`;
+      const engine = engineTable?.ready
+        ? await tx<{ id: string }[]>`select gf_list_id as id from crm_engine_lists where gf_list_id is not null`
+        : [];
+      try {
+        scopes = stopScopes(await readDialerListIds(gofunnelRest), engine.map((r) => r.id));
+      } catch (err) {
+        // The dialer's lists couldn't be read: no stop this run (never an unscoped one); retried next run.
+        result.errors.push(err instanceof Error ? err.message : String(err));
+      }
+      result.scopeLists = scopes.reduce((n, s) => n + s.list_ids.length, 0);
+    }
+
     if (dryRun) {
-      result.plan = { stop: plan.stop.map((s) => ({ phone: e164(s.phone10), reason: s.reason })), release: plan.release.map(e164) };
+      result.plan = {
+        stop: plan.stop.map((s) => ({ phone: e164(s.phone10), reason: s.reason })),
+        release: plan.release.map(e164),
+        scope: scopes.flatMap((s) => s.list_ids),
+      };
       return result;
     }
 
-    if (plan.stop.length) {
-      const res = await ask<{ accepted?: number; invalid?: string[] } & DialerError>("stops", "/stops", {
-        stops: plan.stop.map((s) => ({ phone: e164(s.phone10), reason: dialerReason(s.reason) })),
-      }, result.errors);
-      if (!res) {
-        // No answer: nothing recorded, so the next run sends these again (a stop is safe to repeat).
-      } else if (res.status === 202 || res.status === 200) {
+    const bodies = stopBodies(
+      plan.stop.map((s) => ({ phone: e164(s.phone10), reason: dialerReason(s.reason) })),
+      scopes,
+    );
+    if (bodies.length) {
+      // One request per scope chunk (normally one). The stops count only when every chunk was accepted.
+      const answers: { accepted?: number; invalid?: string[] }[] = [];
+      for (const body of bodies) {
+        const res = await ask<{ accepted?: number; invalid?: string[] } & DialerError>("stops", "/stops", body, result.errors);
+        if (!res) break; // No answer: nothing recorded, so the next run sends these again (a stop is safe to repeat).
+        if (res.status !== 202 && res.status !== 200) {
+          result.errors.push(refusal("stops", res.status, res.body));
+          break;
+        }
+        answers.push(res.body);
+      }
+      if (answers.length === bodies.length) {
         // A number the dialer calls invalid isn't recorded, so it's tried again (dialablePhone rules these out).
-        const invalid = new Set((res.body.invalid ?? []).map((raw) => raw.replace(/\D/g, "").slice(-10)));
+        const invalid = new Set(answers.flatMap((a) => a.invalid ?? []).map((raw) => raw.replace(/\D/g, "").slice(-10)));
         if (invalid.size) console.warn("[push-stops] the dialer called numbers invalid:", invalid.size);
         const rows = plan.stop
           .filter((s) => !invalid.has(s.phone10))
@@ -135,9 +187,10 @@ export async function pushStops(options: { dryRun?: boolean } = {}): Promise<Pus
           `;
         }
         result.stopped = rows.length;
-      } else {
-        result.errors.push(refusal("stops", res.status, res.body));
       }
+    } else if (plan.stop.length && !result.errors.length) {
+      // Every list is the engine's (or the workspace has none): nothing to scope a stop to, so nothing is sent.
+      console.warn("[push-stops] no non-engine dialer list to scope stops to; sent none");
     }
 
     if (plan.release.length) {
