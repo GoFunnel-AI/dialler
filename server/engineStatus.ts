@@ -97,8 +97,7 @@ export async function engineStatus() {
   const [lastError] = await db<{ id: number; op: string; state: string; last_error: string; at: string }[]>`
     select id::int as id, op, state, last_error, updated_at::text as at from crm_engine_outbox
     where last_error is not null and state <> 'cancelled' order by updated_at desc limit 1`;
-  // Urgent speed so far: from joining Urgent to the dialer confirming the add (the Close event and first call
-  // times come with the Close webhook and dialer list ids, PR 5).
+  // Urgent speed so far: from joining Urgent to the dialer confirming the add.
   const [speed] = await db<{ n: number; p50: number | null; p95: number | null }[]>`
     select count(*)::int as n,
       percentile_cont(0.5) within group (order by s) as p50,
@@ -107,6 +106,15 @@ export async function engineStatus() {
       select extract(epoch from (o.updated_at - m.entered_at)) as s
       from crm_engine_members m join crm_engine_outbox o on o.member_id = m.id and o.op = 'add' and o.state = 'done'
       where m.list_id = 'urgent' and m.entered_at > now() - interval '7 days'
+    ) x`;
+  // From the Close event to the first call, for Urgent members that have both (the §5.6 trigger: median over 60 s).
+  const [firstCall] = await db<{ n: number; p50: number | null; p95: number | null }[]>`
+    select count(*)::int as n,
+      percentile_cont(0.5) within group (order by s) as p50,
+      percentile_cont(0.95) within group (order by s) as p95
+    from (
+      select extract(epoch from (first_call_at - arrival_event_at)) as s from crm_engine_members
+      where list_id = 'urgent' and entered_at > now() - interval '7 days' and arrival_event_at is not null and first_call_at is not null
     ) x`;
   const lists = await db<{ list_id: string; gf_campaign_id: string | null; gf_list_id: string | null; sync_enabled: boolean; dialed: boolean }[]>`
     select list_id, gf_campaign_id, gf_list_id, sync_enabled, dialed from crm_engine_lists order by sort`;
@@ -120,6 +128,7 @@ export async function engineStatus() {
     lastTick: tick?.lastRun ?? null,
     writeCounter: state.find((s) => s.name === "engine-writes")?.data ?? null,
     urgentSeconds: { count: speed!.n, p50: speed!.p50, p95: speed!.p95 },
+    closeEventToFirstCallSeconds: { count: firstCall!.n, p50: firstCall!.p50, p95: firstCall!.p95 },
     outbox: outbox.map((o) => ({ op: o.op, state: o.state, count: o.n, oldest: o.oldest })),
     lastError: lastError ?? null,
     lists: (await membersByList()).map((m) => ({ ...m, ...lists.find((l) => l.list_id === m.listId) })),

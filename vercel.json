@@ -11,7 +11,8 @@
     "api/push/leads.ts": { "maxDuration": 90 },
     "api/push/lists.ts": { "maxDuration": 120 },
     "api/push/lists-sync.ts": { "maxDuration": 120 },
-    "api/engine/tick.ts": { "maxDuration": 120 }
+    "api/engine/tick.ts": { "maxDuration": 120 },
+    "api/webhooks/close.ts": { "maxDuration": 60 }
   },
   "schedules": {
     "lead-sync": { "schedule": "* * * * *", "path": "/api/sync/leads", "requestMethod": "GET" },

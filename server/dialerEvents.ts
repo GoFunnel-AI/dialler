@@ -96,6 +96,9 @@ export interface CallFacts {
   outcomeLabel: string | null;
   notes: string | null;
   campaign: string | null;
+  /** The dialer campaign and list the call came from (`call.campaign.id`, `call.list.id`); null for click-to-call. */
+  campaignId: string | null;
+  listId: string | null;
   repName: string | null;
   dialerLeadId: string | null;
   leadName: string | null;
@@ -160,6 +163,7 @@ function readCall(raw: unknown): CallFacts | string {
   const lead = obj(c.lead);
   const fields = obj(lead?.custom_fields);
   const campaign = obj(c.campaign);
+  const list = obj(c.list);
   const analysis = obj(c.analysis);
   const name = [str(lead?.first_name, 80), str(lead?.last_name, 80)].filter(Boolean).join(" ");
   return {
@@ -172,6 +176,8 @@ function readCall(raw: unknown): CallFacts | string {
     outcomeLabel: str(disposition?.label, 120),
     notes: str(c.notes, 2000),
     campaign: str(campaign?.name, 200),
+    campaignId: id(campaign?.id),
+    listId: id(list?.id),
     repName: str(rep?.name, 120),
     dialerLeadId: id(lead?.id),
     leadName: name || null,
@@ -606,4 +612,43 @@ function applyText(event: EventBase & { text: TextFacts }, ctx: EventContext): E
 /** The records one event writes, given what the store read for it. */
 export function applyDialerEvent(event: DialerEvent, ctx: EventContext): EventResult {
   return event.kind === "call" ? applyCall(event, ctx) : applyText(event, ctx);
+}
+
+// ---------------------------------------------------------------------------
+// The list engine (plan §5.4, §8a.3, §5.6)
+
+/** What the store knows about the lead's engine lists when a call is saved. */
+export interface EngineCallContext {
+  /** GoFunnel list ids of the engine's chain and webinar lists (crm_engine_lists.gf_list_id). */
+  flowListIds: readonly string[];
+  /** The lead is on a chain or webinar list right now (an active crm_engine_members row). */
+  onFlowList: boolean;
+  /** When the lead joined Urgent, if it is on it now. */
+  urgentEnteredAt: string | null;
+}
+
+/** Calls this long before joining Urgent still count as its first call (clocks differ a little). */
+const URGENT_CALL_SKEW_MS = 60_000;
+
+/**
+ * What a saved call does to the list engine:
+ * - every call marks the lead dirty (the engine looks again on its next tick);
+ * - an answered call made from one of the engine's chain or webinar lists (`call.list.id`), or answered while the
+ *   lead is on one (click-to-call included), is a connection: `connected_at`, which takes the lead off every chain and
+ *   webinar list, every Urgent copy included (§8a.3). 7FRT and post-booking lists don't care (§5.4);
+ * - the first outbound call while the lead is on Urgent is its `first_call_at` (Urgent speed, §5.6).
+ */
+export function engineCallEffect(
+  activity: Pick<Activity, "kind" | "outcome" | "at" | "direction">,
+  call: Pick<CallFacts, "listId">,
+  ctx: EngineCallContext,
+): { dirty: true; connectedAt: string | null; firstCallAt: string | null } {
+  const fromFlowList = !!call.listId && ctx.flowListIds.includes(call.listId);
+  const connectedAt = activity.kind === "call" && activity.outcome === "answered" && (fromFlowList || ctx.onFlowList) ? activity.at : null;
+  const firstCallAt =
+    activity.kind === "call" && activity.direction === "outbound" && ctx.urgentEnteredAt &&
+    Date.parse(activity.at) >= Date.parse(ctx.urgentEnteredAt) - URGENT_CALL_SKEW_MS
+      ? activity.at
+      : null;
+  return { dirty: true, connectedAt, firstCallAt };
 }

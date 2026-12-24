@@ -194,3 +194,22 @@ test("Close call history: the latest answered call, by activity time", () => {
   );
   assert.equal(lastAnsweredCloseCall([{ disposition: "busy", activity_at: iso(NOW) }]), null);
 });
+
+test("a connection the dialer webhook saved (connected_at) takes the lead off every chain list, Urgent included; 7FRT stays", () => {
+  const lead = rows({}, { createdAt: iso(NOW - 60_000), close: close({ campaignName: "7FRT // Paid" }) });
+  const before = buildFacts(lead, seen({ evaluated_at: iso(NOW - 30_000) }), NOW);
+  assert.ok(evaluate(before.facts, [], NOW).enter.some((e) => e.listId === "urgent"));
+  const after = buildFacts(lead, seen({ evaluated_at: iso(NOW - 30_000), connected_at: iso(NOW - 10_000) }), NOW);
+  const out = evaluate(after.facts, [{ listId: "urgent" }, { listId: "frt7" }], NOW);
+  assert.deepEqual(out.exit.map((x) => [x.listId, x.reason]), [["urgent", "connected"]]);
+  assert.deepEqual(out.enter, []);
+});
+
+test("a return the Close webhook saved (returned_at) is a dated return: A moves to it", () => {
+  const lead = rows({}, { createdAt: iso(NOW - 20 * DAY) });
+  const { facts } = buildFacts(lead, seen({ returned_at: iso(NOW - 60_000) }), NOW);
+  assert.deepEqual(facts.returns, [NOW - 60_000]);
+  const out = evaluate(facts, [], NOW);
+  assert.equal(out.derived.arrivalKind, "return");
+  assert.ok(out.enter.some((e) => e.listId === "urgent"));
+});

@@ -30,7 +30,7 @@ import { sendOutbox, setLocalTimeouts, type SendResult } from "./engineSync.js";
 
 const STATE_NAME = "engine-tick";
 /** The advisory lock class of the engine's per-lead lock (plan §5.1). */
-const LEAD_LOCK = 7_160_421;
+export const LEAD_LOCK = 7_160_421;
 const DRAIN_LIMIT = 300;
 const DUE_LIMIT = 300;
 /** Changed rows looked at per table per sweep. */
@@ -83,12 +83,13 @@ export async function readLists(db: postgres.Sql | Tx): Promise<Map<ListId, Engi
   return new Map(rows.map((r) => [r.list_id, r]));
 }
 
-interface Loaded {
+export interface Loaded {
   lead: LeadRows["lead"];
   contacts: LeadRows["contacts"];
   sets: LeadRows["sets"];
   calls: (string | null)[];
   cached: CachedLead | null;
+  close_links: { total: number; live: number };
   members: ActiveMember[];
   open_outbox: OpenOutbox[];
 }
@@ -109,8 +110,11 @@ async function load(tx: Tx, leadId: string): Promise<Loaded> {
        from crm_opportunities where lead_id = ${leadId}), '[]'::jsonb) as sets,
       coalesce((select jsonb_agg(data ->> 'at')
        from crm_activities where lead_id = ${leadId} and data ->> 'kind' = 'call' and data ->> 'outcome' = 'answered'), '[]'::jsonb) as calls,
-      (select jsonb_build_object('evaluated_at', evaluated_at, 'webinar_joined_at', webinar_joined_at, 'connected_at', connected_at, 'claimed_by', claimed_by, 'close_seen_at', close_seen_at)
+      (select jsonb_build_object('evaluated_at', evaluated_at, 'webinar_joined_at', webinar_joined_at, 'connected_at', connected_at, 'claimed_by', claimed_by, 'close_seen_at', close_seen_at,
+         'returned_at', returned_at)
        from crm_engine_leads where lead_id = ${leadId}) as cached,
+      (select jsonb_build_object('total', count(*), 'live', count(*) filter (where lead_id = ${leadId} and deleted_at is null))
+       from crm_close_leads where lead_id = ${leadId} or merged_from_lead_id = ${leadId}) as close_links,
       coalesce((select jsonb_agg(jsonb_build_object('id', id, 'list_id', list_id, 'phone10', phone10, 'dialer_status', dialer_status))
        from crm_engine_members where lead_id = ${leadId} and exited_at is null), '[]'::jsonb) as members,
       coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'member_id', o.member_id, 'op', o.op, 'state', o.state, 'list_id', m.list_id))
@@ -119,7 +123,18 @@ async function load(tx: Tx, leadId: string): Promise<Loaded> {
   return row!;
 }
 
-interface EvalContext {
+/** The facts and the rules' answer for one lead's loaded rows (pure: no database). */
+export function decideLead(leadId: string, data: Loaded, now: number) {
+  const built = buildFacts(
+    { leadId, lead: data.lead, contacts: data.contacts, sets: data.sets, answeredCalls: data.calls, closeLinks: data.close_links },
+    data.cached,
+    now,
+  );
+  const evaluation = evaluate(built.facts, membersForEvaluate(data.members, data.cached?.claimed_by ?? null), now);
+  return { built, evaluation };
+}
+
+export interface EvalContext {
   mode: EngineMode;
   sendsOn: boolean;
   lists: Map<ListId, EngineList>;
@@ -135,8 +150,7 @@ export async function evaluateLead(leadId: string, ctx: EvalContext): Promise<{ 
     if (!data.lead && !data.cached && !data.members.length) return { entered: 0, exited: 0 };
 
     const now = Date.now();
-    const built = buildFacts({ leadId, lead: data.lead, contacts: data.contacts, sets: data.sets, answeredCalls: data.calls }, data.cached, now);
-    const evaluation = evaluate(built.facts, membersForEvaluate(data.members, data.cached?.claimed_by ?? null), now);
+    const { built, evaluation } = decideLead(leadId, data, now);
 
     const othersInDialer = new Set<string>();
     const phones = [...new Set([built.facts.phone10, ...data.members.map((m) => m.phone10)].filter((p): p is string => !!p))];
@@ -230,6 +244,49 @@ export async function evaluateLead(leadId: string, ctx: EvalContext): Promise<{ 
       on conflict (lead_id) do update set ${tx(row as never, Object.keys(row).filter((k) => k !== "lead_id") as never)}, updated_at = now()`;
     return { entered: plan.enters.length + plan.rephones.length, exited: plan.exits.length };
   });
+}
+
+/** How long an instant send (the Close webhook's, §5.2) may hold the tick's lock. */
+const INSTANT_SEND_MS = 30_000;
+
+/**
+ * Which lists the sender may touch, for the tick and the webhook's instant send alike: adds only on sending lists
+ * (sync_enabled); removes on every dialed list with a GoFunnel list id, sync_enabled or not, so switching a list
+ * off (a rollback) never strands people in the dialer.
+ */
+export function sendSets(lists: ReadonlyMap<ListId, EngineList>, mode: EngineMode, sendsOn: boolean) {
+  const all = [...lists.values()];
+  const live = mode === "live" && sendsOn;
+  return {
+    on: new Set(all.filter((l) => sendable(l, mode, sendsOn)).map((l) => l.list_id)),
+    removable: new Set(live ? all.filter((l) => l.dialed && !!l.gf_list_id).map((l) => l.list_id) : []),
+  };
+}
+
+/**
+ * Sends the outbox right away (live mode only), for the Close webhook's new leads (§5.2: "evaluated and sent straight
+ * away"). The sender isn't safe to run twice at once, so this takes the tick's own `busyUntil` lock for 30 s, and
+ * does nothing while a tick is running (that tick sends it).
+ */
+export async function sendOutboxNow(lists: Map<ListId, EngineList>, mode: EngineMode, sendsOn: boolean): Promise<SendResult | { busy: true } | null> {
+  if (mode !== "live" || !sendsOn) return null;
+  const { on, removable } = sendSets(lists, mode, sendsOn);
+  if (!removable.size) return null;
+  const db = crmDb();
+  const started = Date.now();
+  const until = new Date(started + INSTANT_SEND_MS).toISOString();
+  const [held] = await db`
+    update crm_sync_state set data = data || ${db.json({ busyUntil: until })}, updated_at = now()
+    where name = ${STATE_NAME} and coalesce((data ->> 'busyUntil')::timestamptz, '-infinity') < now()
+    returning name`;
+  if (!held) return { busy: true };
+  try {
+    return await sendOutbox(lists, on, removable, started + INSTANT_SEND_MS - 2_000);
+  } finally {
+    await db`
+      update crm_sync_state set data = data - 'busyUntil', updated_at = now()
+      where name = ${STATE_NAME} and data ->> 'busyUntil' = ${until}`;
+  }
 }
 
 /** Changed crm_* rows since the watermarks: their lead ids, and the watermarks to save. */
@@ -338,9 +395,7 @@ export async function runEngineTick(): Promise<TickResult> {
     }
 
     if (mode === "live" && sendsOn) {
-      const on = new Set([...lists.values()].filter((l) => sendable(l, mode, sendsOn)).map((l) => l.list_id));
-      // Removes go on every list the dialer has, sync_enabled or not (a rollback never strands people).
-      const removable = new Set([...lists.values()].filter((l) => l.dialed && !!l.gf_list_id).map((l) => l.list_id));
+      const { on, removable } = sendSets(lists, mode, sendsOn);
       result.sends = await sendOutbox(lists, on, removable, started + RUN_BUDGET_MS);
     }
     await db`delete from crm_engine_inbound_events where received_at < now() - ${INBOUND_EVENTS_KEEP}::interval`;
