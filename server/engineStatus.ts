@@ -8,14 +8,34 @@ import { dialerSendsOn } from "./dialerSends.js";
 import { engineMode } from "./engineRunPlan.js";
 import { env } from "./http.js";
 
-/** Every lead, marked to be evaluated by the next ticks (300 a minute). Each lead's first evaluation reads it from its history (§4.5). */
+/**
+ * Every lead, marked to be evaluated by the next ticks (300 a minute). Each lead's first evaluation reads it from
+ * its history (§4.5). The marks sort LAST (marked_at = infinity), so a real change or new arrival (marked now by
+ * the capture triggers, which keep the earliest mark) never waits behind the go-live backlog.
+ */
 export async function markEveryLead(): Promise<{ marked: number; leads: number }> {
   const db = crmDb();
   const marked = await db`
-    insert into crm_engine_dirty (lead_id) select id from crm_leads
+    insert into crm_engine_dirty (lead_id, marked_at) select id, 'infinity'::timestamptz from crm_leads
     on conflict (lead_id) do nothing returning lead_id`;
   const [{ n }] = (await db`select count(*)::int as n from crm_leads`) as unknown as [{ n: number }];
   return { marked: marked.length, leads: n };
+}
+
+/** Where a lead came from, by its id: `close` (`close-…`, the Close sync/import), `dialer` (`gf-…`, the dialer's lead sync and webhooks), else `crm` (made in the CRM). */
+export function leadSource(leadId: string): "close" | "dialer" | "crm" {
+  return leadId.startsWith("close-") ? "close" : leadId.startsWith("gf-") ? "dialer" : "crm";
+}
+
+/** `{ close: { leads, lists: { urgent: n, … } }, dialer: …, crm: … }` from evaluated leads and current members. */
+export function leadSourceSplit(leads: readonly { lead_id: string }[], members: readonly { lead_id: string; list_id: string }[]) {
+  const out: Record<string, { leads: number; lists: Record<string, number> }> = {};
+  for (const l of leads) (out[leadSource(l.lead_id)] ??= { leads: 0, lists: {} }).leads++;
+  for (const m of members) {
+    const s = (out[leadSource(m.lead_id)] ??= { leads: 0, lists: {} });
+    s.lists[m.list_id] = (s.lists[m.list_id] ?? 0) + 1;
+  }
+  return out;
 }
 
 /** Members now on each list, by what the dialer said, with the reasons people are held back. */
@@ -49,6 +69,10 @@ export async function bootstrapReport() {
       (select count(*)::int from crm_engine_leads where next_due_at <= now()) as due`;
   const paths = await db<{ path: string | null; n: number }[]>`
     select path, count(*)::int as n from crm_engine_leads where evaluated_at is not null group by path order by n desc`;
+  // Split by where the lead came from (its id): bulk-imported dialer leads (gf-…) carry a recent createdAt, so a
+  // crowd of them on Urgent / Speed To Lead shows up here before go-live.
+  const evaluatedLeads = await db<{ lead_id: string }[]>`select lead_id from crm_engine_leads where evaluated_at is not null`;
+  const activeMembers = await db<{ lead_id: string; list_id: string }[]>`select lead_id, list_id from crm_engine_members where exited_at is null`;
   const phones = await db<{ phone_state: string | null; n: number }[]>`
     select phone_state, count(*)::int as n from crm_engine_leads where evaluated_at is not null group by phone_state order by n desc`;
   return {
@@ -60,6 +84,7 @@ export async function bootstrapReport() {
     paths: Object.fromEntries(paths.map((p) => [p.path ?? "none", p.n])),
     phones: Object.fromEntries(phones.map((p) => [p.phone_state ?? "unknown", p.n])),
     lists: await membersByList(),
+    byLeadSource: leadSourceSplit(evaluatedLeads, activeMembers),
   };
 }
 

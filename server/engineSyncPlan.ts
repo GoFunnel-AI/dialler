@@ -6,7 +6,7 @@
  * - Removes before adds; then Urgent first, then Webinar Direct, then the rest by list order (§5.1).
  * - An add waits until the row in its `after_outbox_id` is done or cancelled (a person is in a campaign once, §3).
  * - One batch per list and op, up to 500 people. Each batch is one write, and takes one slot of the write counter
- *   (at most 8 a minute: GoFunnel allows 10 writes a minute per key, §1).
+ *   (at most 8 in any 60 seconds, 2 of them kept for Urgent: GoFunnel allows 10 writes a minute per key, §1).
  * - The Idempotency-Key `lsengine-<op>-<first outbox id>-<count>` is saved with the rows before the request, so a
  *   batch whose answer never came is sent again with the same key and the same rows.
  * - Stale adds (the member already left the list) and removes of a phone another active member on that list still
@@ -19,7 +19,7 @@ import { phoneKey } from "./engineRunPlan.js";
 
 /** The dialer's limits: 1,000 people per add, 500 per remove. 500 for both keeps batches alike. */
 export const BATCH_SIZE = 500;
-/** Writes a minute the engine allows itself (GoFunnel: 10 per key). */
+/** Writes the engine allows itself in any 60 seconds (GoFunnel: 10 a minute per key). */
 export const WRITE_CAP = 8;
 /** After this many tries a row is `failed`, then tried again every hour. */
 export const MAX_ATTEMPTS = 10;
@@ -52,12 +52,19 @@ export interface OutboxRow {
 export interface SendContext {
   /** The state of every row named in an `after_outbox_id` (a row missing here counts as not done). */
   afterStates: ReadonlyMap<number, OutboxState>;
-  /** Lists whose sends are on (live, CRM_DIALER_SENDS, sync_enabled, a GoFunnel list id). */
+  /** Lists whose ADDS go (live, CRM_DIALER_SENDS, sync_enabled, a GoFunnel list id). */
   sendableLists: ReadonlySet<ListId>;
+  /**
+   * Lists whose REMOVES go: every list with a GoFunnel list id while live with CRM_DIALER_SENDS, sync_enabled or
+   * not, so switching a list off (a rollback) never strands people in the dialer.
+   */
+  removableLists: ReadonlySet<ListId>;
   /** List order (`crm_engine_lists.sort`). */
   sortOf: ReadonlyMap<ListId, number>;
   /** `phoneKey(list, phone10)` → ids of the ACTIVE members that have it in the dialer or on its way there. */
   activeInDialer: ReadonlyMap<string, readonly number[]>;
+  /** Start of every new Idempotency-Key, per environment (`lsengine-production`, `lsengine-preview`, …). */
+  keyPrefix: string;
 }
 
 export interface Batch {
@@ -68,6 +75,8 @@ export interface Batch {
   key: string;
   /** Sent before with this key and no answer came: send it again unchanged. */
   resend: boolean;
+  /** An Urgent add, or a remove an Urgent add waits for: may use the write slots kept for Urgent. */
+  urgent: boolean;
 }
 
 export interface SendPlan {
@@ -77,9 +86,15 @@ export interface SendPlan {
   batches: Batch[];
 }
 
-/** `lsengine-<op>-<first outbox id>-<count>`; from the second try on, `-r<try>` so a re-formed batch never reuses an old key. */
-export function idempotencyKey(op: Op, firstId: number, count: number, attempt: number): string {
-  return `lsengine-${op}-${firstId}-${count}${attempt > 0 ? `-r${attempt}` : ""}`;
+/** The environment part of the key prefix (VERCEL_ENV: production / preview / development; else local). */
+export function keyPrefix(vercelEnv: string | undefined): string {
+  const env = (vercelEnv ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "") || "local";
+  return `lsengine-${env}`;
+}
+
+/** `<prefix>-<op>-<first outbox id>-<count>`; from the second try on, `-r<try>` so a re-formed batch never reuses an old key. */
+export function idempotencyKey(op: Op, firstId: number, count: number, attempt: number, prefix = "lsengine"): string {
+  return `${prefix}-${op}-${firstId}-${count}${attempt > 0 ? `-r${attempt}` : ""}`;
 }
 
 /** Urgent first, then Webinar Direct, then by list order. */
@@ -91,18 +106,28 @@ export function listPriority(listId: ListId, sortOf: ReadonlyMap<ListId, number>
 
 const DONE = new Set<OutboxState>(["done", "cancelled"]);
 
+/**
+ * Send order (§5.1, review B3): an Urgent lead has only 3 minutes, and the counter allows 8 writes a minute, so
+ * 1. batches sent before with no answer (same key);
+ * 2. the removes an Urgent add waits for (a person is in a campaign once);
+ * 3. Urgent adds;
+ * 4. every other remove;
+ * 5. Webinar Direct adds, then the other adds by list order.
+ */
 export function planSends(rows: readonly OutboxRow[], ctx: SendContext): SendPlan {
   const cancel: SendPlan["cancel"] = [];
   const shared: number[] = [];
   const addedPhones = new Set<string>();
   const resends = new Map<string, OutboxRow[]>();
-  const fresh = new Map<string, OutboxRow[]>();
+  const fresh = new Map<string, { rank: number; rows: OutboxRow[] }>();
+  const urgentWaitsOn = new Set(rows.filter((r) => r.op === "add" && r.list_id === "urgent" && r.after_outbox_id !== null).map((r) => r.after_outbox_id!));
+  const opens = (row: OutboxRow) => (row.op === "add" ? ctx.sendableLists : ctx.removableLists).has(row.list_id);
 
   for (const row of rows) {
     if (row.op === "add" && row.member_exited) {
       // In flight already: it can't be taken back; its member's remove waits for it (after_outbox_id).
       if (row.state !== "sending") cancel.push({ id: row.id, reason: "stale add: the member left the list" });
-      else push(resends, row.batch_key ?? `row-${row.id}`, row);
+      else if (opens(row)) push(resends, row.batch_key ?? `row-${row.id}`, row);
       continue;
     }
     if (!row.phone10) {
@@ -115,7 +140,7 @@ export function planSends(rows: readonly OutboxRow[], ctx: SendContext): SendPla
       cancel.push({ id: row.id, reason: "another active member on this list still has this phone" });
       continue;
     }
-    if (!ctx.sendableLists.has(row.list_id)) continue;
+    if (!opens(row)) continue;
     if (row.state === "sending" && row.batch_key) {
       push(resends, row.batch_key, row);
       continue;
@@ -129,26 +154,34 @@ export function planSends(rows: readonly OutboxRow[], ctx: SendContext): SendPla
       }
       addedPhones.add(key);
     }
-    push(fresh, `${row.op}:${row.list_id}`, row);
+    const rank = row.op === "remove" ? (urgentWaitsOn.has(row.id) ? 2 : 4) : row.list_id === "urgent" ? 3 : row.list_id === "web_direct" ? 5 : 6;
+    const group = `${rank}:${row.op}:${row.list_id}`;
+    const g = fresh.get(group);
+    if (g) g.rows.push(row);
+    else fresh.set(group, { rank, rows: [row] });
   }
 
   const batches: Batch[] = [];
   for (const [key, group] of resends) {
     const first = group[0]!;
-    batches.push({ op: first.op, listId: first.list_id, rows: sortById(group), key, resend: true });
+    const urgent = first.list_id === "urgent" || group.some((r) => urgentWaitsOn.has(r.id));
+    batches.push({ op: first.op, listId: first.list_id, rows: sortById(group), key, resend: true, urgent });
   }
-  const order = [...fresh.values()].sort((a, b) => {
-    const [x, y] = [a[0]!, b[0]!];
-    if (x.op !== y.op) return x.op === "remove" ? -1 : 1;
-    return listPriority(x.list_id, ctx.sortOf) - listPriority(y.list_id, ctx.sortOf);
-  });
-  for (const group of order) {
+  const order = [...fresh.values()].sort((a, b) => a.rank - b.rank || listPriority(a.rows[0]!.list_id, ctx.sortOf) - listPriority(b.rows[0]!.list_id, ctx.sortOf));
+  for (const { rank, rows: group } of order) {
     const sorted = sortById(group);
     for (let i = 0; i < sorted.length; i += BATCH_SIZE) {
       const part = sorted.slice(i, i + BATCH_SIZE);
       const first = part[0]!;
       const attempt = Math.max(...part.map((r) => r.attempts));
-      batches.push({ op: first.op, listId: first.list_id, rows: part, key: idempotencyKey(first.op, first.id, part.length, attempt), resend: false });
+      batches.push({
+        op: first.op,
+        listId: first.list_id,
+        rows: part,
+        key: idempotencyKey(first.op, first.id, part.length, attempt, ctx.keyPrefix),
+        resend: false,
+        urgent: rank <= 3,
+      });
     }
   }
   return { cancel, shared, batches };
@@ -161,20 +194,29 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 const sortById = (rows: OutboxRow[]) => [...rows].sort((a, b) => a.id - b.id);
 
-// --- The write counter (crm_sync_state 'engine-writes': { minute, used }) ---
+// --- The write counter (crm_sync_state 'engine-writes': { sent: [ISO times of the last 60 seconds' writes] }) ---
 
-export interface WriteCounter {
-  minute: string | null;
-  used: number;
-}
+/** Write slots only Urgent may use: everything else stops at WRITE_CAP - URGENT_RESERVE in any 60 seconds. */
+export const URGENT_RESERVE = 2;
+export const WINDOW_MS = 60_000;
+
+/** The most writes this batch may bring the last 60 seconds to. */
+export const slotLimit = (urgent: boolean) => (urgent ? WRITE_CAP : WRITE_CAP - URGENT_RESERVE);
 
 /**
- * One slot of the write counter: a new minute starts at 1, the same minute counts up to `cap`. Null: no slot left
- * this minute. engineSync.ts does the same in ONE conditional UPDATE, so two runs can't both take the last slot.
+ * One slot of the write counter, over a rolling 60-second window (two bursts either side of a minute boundary
+ * can't add up past the cap). Returns the window with this write added, or null when it is full. engineSync.ts
+ * does the same in ONE conditional UPDATE, so two runs can't both take the last slot.
  */
-export function takeSlot(counter: WriteCounter | null, minute: string, cap = WRITE_CAP): WriteCounter | null {
-  if (!counter || counter.minute !== minute) return { minute, used: 1 };
-  return counter.used < cap ? { minute, used: counter.used + 1 } : null;
+export function takeSlot(sent: readonly string[] | null | undefined, now: number, limit = WRITE_CAP): string[] | null {
+  const recent = (sent ?? []).filter((t) => Date.parse(t) > now - WINDOW_MS);
+  return recent.length < limit ? [...recent, new Date(now).toISOString()] : null;
+}
+
+/** The people of an add batch: on a resend, exactly those saved when it was first sent (review M3), never rebuilt. */
+export function addContacts<C>(rows: readonly { id: number }[], saved: ReadonlyMap<number, C | undefined>, fresh: ReadonlyMap<number, C>): C[] {
+  const all = rows.every((r) => saved.get(r.id) !== undefined);
+  return rows.map((r) => (all ? saved.get(r.id)! : fresh.get(r.id)!));
 }
 
 // --- Answers ---
@@ -292,3 +334,4 @@ export function contactFor(c: ContactInput) {
     fields,
   };
 }
+export type DialerContact = ReturnType<typeof contactFor>;

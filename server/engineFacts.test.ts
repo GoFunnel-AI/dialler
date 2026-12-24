@@ -127,11 +127,28 @@ test("webinar J, first look (go-live, §4.5): the Webinar Date, else date_create
   assert.equal(buildFacts(reg(iso(NOW + DAY)), null, NOW).facts.webinarJoinedAt, NOW - 5 * DAY);
 });
 
-test("webinar J, later looks: the saved J stays; a registration first seen now joins now", () => {
+test("webinar J, later looks: the saved J stays; a registration first seen after a look WITH the Close copy joins now", () => {
   const reg = rows({}, { close: close({ webinarPipeline: "🎫 | VIP Registered", webinarDate: iso(NOW - 2 * DAY) }) });
-  assert.equal(buildFacts(reg, seen({ webinar_joined_at: iso(NOW - 3 * DAY) }), NOW).facts.webinarJoinedAt, NOW - 3 * DAY);
-  assert.equal(buildFacts(reg, seen(), NOW).facts.webinarJoinedAt, NOW);
-  assert.equal(buildFacts(rows(), seen(), NOW).facts.webinarJoinedAt, null);
+  assert.equal(buildFacts(reg, seen({ webinar_joined_at: iso(NOW - 3 * DAY), close_seen_at: iso(NOW - 4 * DAY) }), NOW).facts.webinarJoinedAt, NOW - 3 * DAY);
+  assert.equal(buildFacts(reg, seen({ close_seen_at: iso(NOW - DAY) }), NOW).facts.webinarJoinedAt, NOW);
+  assert.equal(buildFacts(rows(), seen({ close_seen_at: iso(NOW - DAY) }), NOW).facts.webinarJoinedAt, null);
+});
+
+test("B1: a lead evaluated before its Close copy existed is read from history when the copy lands (no mass Urgent)", () => {
+  // Evaluated once with no copy: close_seen_at stays null.
+  const before = buildFacts(rows({}, { createdAt: iso(NOW - 20 * DAY), close: undefined }), null, NOW - DAY);
+  assert.equal(before.closeSeenAt, null);
+  // The copy lands: an old registration, Webinar Date 12 days ago.
+  const reg = rows({}, { createdAt: iso(NOW - 20 * DAY), close: close({ webinarPipeline: "🎟️ | Registered", webinarDate: iso(NOW - 12 * DAY) }) });
+  const after = buildFacts(reg, seen({ close_seen_at: null }), NOW);
+  assert.equal(after.facts.webinarJoinedAt, NOW - 12 * DAY);
+  assert.equal(after.closeSeenAt, NOW);
+  assert.deepEqual(evaluate(after.facts, [], NOW).target.map((h) => h.listId), ["organic7"]);
+});
+
+test("close_seen_at: set at the first evaluation that has the copy, then kept", () => {
+  assert.equal(buildFacts(rows(), null, NOW).closeSeenAt, NOW);
+  assert.equal(buildFacts(rows(), seen({ close_seen_at: iso(NOW - DAY) }), NOW).closeSeenAt, NOW - DAY);
 });
 
 test("an attendee counts as registered (Opt-In/NS includes attendees until Phase 2, §8.15)", () => {

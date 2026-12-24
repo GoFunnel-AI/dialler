@@ -5,10 +5,13 @@
  *
  * First look vs. later looks (plan §4.5): the first time the engine evaluates a lead (no `evaluated_at` yet, which
  * is every lead at go-live) it reads the lead from its history. After that, what the engine saw before is kept:
- * - J (webinar_joined_at): first look = Close "Webinar Date" (when it isn't in the future), else `date_created`
- *   (§4.5; Close keeps no dated registration). Later = the J already saved, or now for a registration first seen now.
+ * - J (webinar_joined_at): from history = Close "Webinar Date" (when it isn't in the future), else `date_created`
+ *   (§4.5; Close keeps no dated registration). Later = the J already saved. A registration first seen now joins
+ *   now ONLY when the engine already saw the lead's Close copy at an earlier evaluation (`close_seen_at`) and it
+ *   wasn't a registration then. A lead evaluated before its Close copy existed is read from history when the copy
+ *   lands, so a late copy never makes old registrants look brand new.
  * - Connections: every answered call the CRM has, plus the saved `connected_at` (which keeps the answered calls
- *   the go-live Close call-history pull found, scripts/engineCloseCalls.ts).
+ *   the go-live Close call-history import found: POST /api/engine/close-backfill?kind=calls, server/closeBackfill.ts).
  */
 
 import { isWebinarRegistration } from "../src/lib/engine/arrivals.js";
@@ -59,6 +62,8 @@ export interface CachedLead {
   webinar_joined_at: string | Date | null;
   connected_at: string | Date | null;
   claimed_by: string | null;
+  /** When the engine first evaluated the lead with its Close copy, or null. */
+  close_seen_at?: string | Date | null;
   /** The latest dated return the Close webhook recorded (a lead.created that matched this lead, §4.4). */
   returned_at?: string | Date | null;
 }
@@ -73,6 +78,8 @@ export interface BuiltFacts {
   phoneReason: string | null;
   /** No evaluation saved yet: J and connections come from the lead's history (§4.5). */
   firstLook: boolean;
+  /** `crm_engine_leads.close_seen_at` after this evaluation. */
+  closeSeenAt: number | null;
 }
 
 const OPP_STATUSES = new Set<SetFact["status"]>(["Demo Booked", "Demo Completed", "No Show", "Cancelled", "Rescheduled", "Won", "Lost"]);
@@ -174,7 +181,10 @@ function claimOf(lead: LeadRows["lead"]): LeadFacts["claim"] {
 /** J (see the header). Null when the lead never registered. */
 function webinarJoinedAt(close: CloseCopy | undefined, createdAt: number, cached: CachedLead | null, firstLook: boolean, now: number): number | null {
   if (!close || !webinarRegistered(close.webinarPipeline)) return null;
-  if (!firstLook) return ms(cached?.webinar_joined_at) ?? now;
+  const saved = firstLook ? null : ms(cached?.webinar_joined_at);
+  if (saved !== null) return saved;
+  // Seen with its Close copy before, not registered then: it registered since.
+  if (!firstLook && ms(cached?.close_seen_at) !== null) return now;
   const date = ms(text(close.webinarDate));
   // A Webinar Date still ahead is the session, not the registration: it would put the arrival in the future.
   return date !== null && date <= now ? Math.max(date, createdAt) : createdAt;
@@ -215,7 +225,8 @@ export function buildFacts(rows: LeadRows, cached: CachedLead | null, now: numbe
     wonAt: null,
     phone10: phone.phone10,
   };
-  return { facts, phoneState: phone.state, phoneReason: phone.reason, firstLook };
+  const closeSeenAt = (firstLook ? null : ms(cached?.close_seen_at)) ?? (close ? now : null);
+  return { facts, phoneState: phone.state, phoneReason: phone.reason, firstLook, closeSeenAt };
 }
 
 /** The crm_engine_leads row for this evaluation (column → value; times as ISO). */
@@ -253,6 +264,8 @@ export function engineLeadRow(built: BuiltFacts, evaluation: Evaluation, now: nu
     exit_status: facts.exitStatus?.slice(0, 100) ?? null,
     gone: facts.gone,
     frt7: c.frt7,
+    close_seen_at: iso(built.closeSeenAt),
+    fail_count: 0,
     evaluated_at: iso(now),
     next_due_at: iso(evaluation.nextDueAt),
   };

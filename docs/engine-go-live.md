@@ -6,13 +6,22 @@ before it. Nothing here reaches a lead until step 7, and step 7 is one list at a
 Env vars are set on Vercel (Production). `sync_enabled` is a column in `crm_engine_lists` (Supabase SQL editor).
 "Status" = `GET /api/engine/status` signed in as an admin; "dry-run report" = `GET /api/engine/bootstrap`.
 
+0. **Before anything.** Apply `supabase/migrations/20261224210000_crm_engine_sweep.sql` and
+   `20261224230000_crm_engine_fixes.sql` (the engine reads and writes `close_seen_at` / `fail_count`). Then fill every
+   lead's Close copy: an admin sends `POST /api/engine/close-backfill?kind=copy` (GET only to Close; `&dry=1` first to
+   see the counts) again and again until it answers `done: true`; `GET /api/engine/close-backfill` shows progress.
 1. **Shadow mode.** Set `CRM_ENGINE=shadow` and `GOFUNNEL_ENGINE_API_KEY` (the engine's own key, never
    `GOFUNNEL_API_KEY`). The tick works out the lists every minute and sends nothing.
    *Check:* status shows mode `shadow` and a recent tick with no error.
 2. **Bootstrap.** An admin sends `POST /api/engine/bootstrap`. Every lead is marked; the ticks place 300 a minute
-   from each lead's history. *Check:* the dry-run report's evaluated count stops growing.
+   from each lead's history. New arrivals and real changes go first; the go-live marks wait behind them.
+   *Check:* the dry-run report's `waitingToBeEvaluated` reaches 0.
+   Then the **Close call history** (§4.5): `POST /api/engine/close-backfill?kind=calls` (25 leads a call, `&batch=`
+   up to 100) until `done: true`. It raises `connected_at` for leads someone already spoke to in Close and marks
+   them; the next ticks re-place them.
 3. **Dry-run counts review.** Send the owner the per-list counts from the dry-run report (who is on each list, who
-   is held back and why). Urgent and Speed To Lead should hold only the last 3 minutes / 24 hours; past bookings
+   is held back and why), and the split by where leads came from (`byLeadSource`: `close`, `dialer`, `crm`):
+   a crowd of `dialer` leads on Urgent / Speed To Lead means bulk-imported dialer leads with recent dates. Urgent and Speed To Lead should hold only the last 3 minutes / 24 hours; past bookings
    with no outcome are on no list. **Owner OK before going on.**
 4. **Setup script.** `npx tsx --env-file=.env scripts/engineSetup.ts` (dry run: read-only, prints what it would
    create and the manual steps). Review it, get the **owner's OK**, then run it again with `--apply`. It creates
@@ -34,3 +43,18 @@ Env vars are set on Vercel (Production). `sync_enabled` is a column in `crm_engi
    (p50/p95 from Close event to first call). In the dialer: the list's count matches, the first live lead rings, an
    answered call takes the lead off every chain and webinar list, and nobody is dialed by two chain campaigns.
    Anything wrong: set that list's `sync_enabled` back to false and pause its campaign.
+
+## Rollback
+
+Sends need `CRM_ENGINE=live` and `CRM_DIALER_SENDS=1`. While both hold, the engine always sends its **removes**,
+whatever a list's `sync_enabled` says, so nobody is left in the dialer by a switch-off.
+
+- **Take one list back** (people off it, nothing new added): `update crm_engine_lists set sync_enabled = false where
+  list_id = '<id>'`, and pause its campaign. Within a few minutes the engine cancels that list's unsent adds and
+  removes everyone it put there. *Check:* status shows no `in_dialer` / `pending` members on that list and no open
+  removes. Switching it back on re-adds the current members.
+- **Take everything back:** do the above for every list, wait until status shows no `in_dialer` / `pending` members
+  and no open sends, then set `CRM_ENGINE=shadow` (or `off`).
+- **Stop all sends at once** (emergency): `CRM_ENGINE=shadow` or `CRM_DIALER_SENDS=0`. Nothing is sent, and people
+  already in the dialer STAY there; removes for leads that leave their lists queue up and go out when sends are
+  back on. Use the per-list steps above to empty the lists.

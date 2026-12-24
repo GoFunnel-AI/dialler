@@ -17,14 +17,18 @@ import { crmDb } from "./crmDb.js";
 import { text } from "./engineFacts.js";
 import { phoneKey, type EngineList } from "./engineRunPlan.js";
 import {
+  addContacts,
   alreadyOnListToRedo,
+  keyPrefix,
+  MAX_ATTEMPTS,
+  slotLimit,
   contactFor,
   decide,
   planSends,
   readAddAnswer,
   SEND_TIMEOUT_MS,
-  WRITE_CAP,
   type Batch,
+  type DialerContact,
   type OutboxRow,
   type OutboxState,
 } from "./engineSyncPlan.js";
@@ -90,28 +94,99 @@ async function reconcile(db: Db, sendable: ListId[]): Promise<number> {
   return queued.length;
 }
 
-/** One slot of the write counter, by the database's clock: one conditional UPDATE (engineSyncPlan.takeSlot). */
-async function takeWriteSlot(db: Db): Promise<boolean> {
+/**
+ * One slot of the write counter (engineSyncPlan.takeSlot): a rolling 60-second window, by the database's clock, in
+ * ONE conditional UPDATE. `limit` is 8 for Urgent and 6 for everything else (2 kept for Urgent).
+ */
+async function takeWriteSlot(db: Db, limit: number): Promise<boolean> {
   const rows = await db`
-    with m as (select to_char(date_trunc('minute', now() at time zone 'utc'), 'YYYY-MM-DD"T"HH24:MI:00"Z"') as minute)
     update crm_sync_state s set
-      data = jsonb_build_object('minute', m.minute, 'used',
-        case when s.data ->> 'minute' = m.minute then coalesce((s.data ->> 'used')::int, 0) + 1 else 1 end),
+      data = jsonb_build_object('sent',
+        coalesce((select jsonb_agg(t) from jsonb_array_elements_text(case when jsonb_typeof(s.data -> 'sent') = 'array' then s.data -> 'sent' else '[]'::jsonb end) t
+                  where t::timestamptz > now() - interval '60 seconds'), '[]'::jsonb)
+        || jsonb_build_array(to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))),
       updated_at = now()
-    from m
     where s.name = 'engine-writes'
-      and (s.data ->> 'minute' is distinct from m.minute or coalesce((s.data ->> 'used')::int, 0) < ${WRITE_CAP})
+      and (select count(*) from jsonb_array_elements_text(case when jsonb_typeof(s.data -> 'sent') = 'array' then s.data -> 'sent' else '[]'::jsonb end) t
+           where t::timestamptz > now() - interval '60 seconds') < ${limit}
     returning s.name`;
   return rows.length > 0;
 }
 
-async function openRows(db: Db): Promise<(OutboxRow & { readded: boolean; lead_id: string })[]> {
+/** Engine transactions give up rather than hang (a lock, a slow statement): the work is tried again later. */
+export async function setLocalTimeouts(tx: postgres.TransactionSql): Promise<void> {
+  await tx`select set_config('statement_timeout', '20s', true), set_config('lock_timeout', '10s', true)`;
+}
+
+/**
+ * Lists switched off (sync_enabled false) while live: the engine takes its people off them (a rollback never
+ * strands anyone in the dialer). Adds not sent yet are cancelled; everyone the dialer may have gets a remove.
+ */
+async function drain(db: Db, off: ListId[]): Promise<number> {
+  if (!off.length) return 0;
+  await db`
+    with c as (
+      update crm_engine_outbox o set state = 'cancelled', last_error = 'the list was switched off', updated_at = now()
+      from crm_engine_members m
+      where m.id = o.member_id and m.exited_at is null and m.list_id = any(${off}::text[])
+        and o.op = 'add' and o.state in ('pending', 'failed')
+      returning o.member_id, o.attempts
+    )
+    update crm_engine_members set dialer_status = null
+    where id in (select member_id from c where attempts = 0) and dialer_status = 'pending'`;
+  const queued = await db`
+    insert into crm_engine_outbox (member_id, op, phone10, after_outbox_id)
+    select m.id, 'remove', m.phone10,
+      (select o.id from crm_engine_outbox o where o.member_id = m.id and o.op = 'add' and o.state = 'sending' order by o.id desc limit 1)
+    from crm_engine_members m
+    where m.exited_at is null and m.list_id = any(${off}::text[]) and m.phone10 is not null
+      and m.dialer_status in ('in_dialer', 'pending', 'failed')
+      and not exists (select 1 from crm_engine_outbox r where r.member_id = m.id and r.op = 'remove' and r.state in ('pending', 'sending', 'failed'))
+    order by m.id limit ${RECONCILE_LIMIT}
+    returning id`;
+  return queued.length;
+}
+
+/** An add whose remove failed for good (out of tries) can never go: cancelled, and its member says why. */
+async function cancelBlockedAdds(db: Db): Promise<number> {
+  const rows = await db`
+    with c as (
+      update crm_engine_outbox o set state = 'cancelled', last_error = 'the remove it waited for failed', updated_at = now()
+      from crm_engine_outbox a
+      where a.id = o.after_outbox_id and a.state = 'failed' and a.attempts >= ${MAX_ATTEMPTS}
+        and o.op = 'add' and o.state in ('pending', 'failed')
+      returning o.member_id
+    )
+    update crm_engine_members m set dialer_status = 'failed',
+      dialer_reason = 'Could not take this number off the list before it, so it was not added. Tried again when the lead changes.'
+    where m.id in (select member_id from c) and m.exited_at is null
+    returning m.id`;
+  return rows.length;
+}
+
+/** `request`: the exact JSON this row's person was first sent as (text, so not even the key order changes). */
+type OpenRow = OutboxRow & { readded: boolean; lead_id: string; request: string | null };
+
+/**
+ * Rows that can go now (review M1): adds on sending lists, removes on lists with a GoFunnel list id, and only once
+ * the row they wait for is done or cancelled (or already in flight); plus stale adds, to cancel. Rows that can't
+ * go never fill the window, so they can't stall the ones that can.
+ */
+async function openRows(db: Db, sendable: ListId[], removable: ListId[]): Promise<OpenRow[]> {
   return db`
     select o.id::int as id, o.member_id::int as member_id, o.op, o.phone10, o.after_outbox_id::int as after_outbox_id, o.batch_key,
       o.state, o.attempts, m.list_id, m.lead_id, (m.exited_at is not null) as member_exited,
-      coalesce((o.result ->> 'readd')::boolean, false) as readded
+      coalesce((o.result ->> 'readd')::boolean, false) as readded, o.result ->> 'request' as request
     from crm_engine_outbox o join crm_engine_members m on m.id = o.member_id
     where o.state in ('pending', 'sending', 'failed') and o.next_attempt_at <= now()
+      and (
+        (o.op = 'add' and m.exited_at is not null and o.state <> 'sending')
+        or (
+          ((o.op = 'add' and m.list_id = any(${sendable}::text[])) or (o.op = 'remove' and m.list_id = any(${removable}::text[])))
+          and (o.after_outbox_id is null or o.state = 'sending'
+               or exists (select 1 from crm_engine_outbox a where a.id = o.after_outbox_id and a.state in ('done', 'cancelled')))
+        )
+      )
     order by o.id limit ${OPEN_ROWS_LIMIT}`;
 }
 
@@ -159,19 +234,38 @@ async function stalePhones(db: Db, listId: ListId, phones: string[], memberIds: 
 
 const short = (s: string) => s.slice(0, 2000);
 
-async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<number, OutboxRow & { readded: boolean }>, deadline: number): Promise<string> {
+function savedContact(text: string | null | undefined): DialerContact | undefined {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as DialerContact;
+  } catch {
+    return undefined;
+  }
+}
+
+async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<number, OpenRow>, deadline: number): Promise<string> {
   const ids = batch.rows.map((r) => r.id);
-  // Saved before the request: the key, the try, and "sending".
-  await db`
-    update crm_engine_outbox set state = 'sending', batch_key = ${batch.key}, attempts = attempts + 1, updated_at = now()
-    where id = any(${ids}::bigint[])`;
   const attempts = Math.max(...batch.rows.map((r) => r.attempts)) + 1;
   const path = `/lists/${encodeURIComponent(list.gf_list_id!)}/contacts${batch.op === "remove" ? "/remove" : ""}`;
-  const contacts = batch.op === "add" ? await contactsFor(db, ids) : null;
-  const body =
-    batch.op === "remove"
-      ? { phones: [...new Set(batch.rows.map((r) => `+1${r.phone10}`))] }
-      : { contacts: batch.rows.map((r) => contacts!.get(r.id)!) };
+  // An add resent with its key goes out EXACTLY as first sent (saved per row in result.request), never rebuilt from
+  // data that changed since: a different body would be a 422, a new key, and a second copy (review M3).
+  const contacts =
+    batch.op === "add"
+      ? addContacts(batch.rows, new Map(batch.rows.map((r) => [r.id, savedContact(rows.get(r.id)?.request)])), batch.resend ? new Map() : await contactsFor(db, ids))
+      : null;
+  const body = batch.op === "remove" ? { phones: [...new Set(batch.rows.map((r) => `+1${r.phone10}`))] } : { contacts: contacts! };
+  if (contacts?.some((c) => !c)) {
+    // A resend whose saved body is gone (sent before bodies were saved): rebuild, under a new key.
+    await db`update crm_engine_outbox set state = 'pending', batch_key = null, updated_at = now() where id = any(${ids}::bigint[])`;
+    return "re-forming (no saved body)";
+  }
+  // Saved before the request: the key, the try, "sending", and each person's exact request.
+  const saves = batch.rows.map((r, i) => ({ id: r.id, request: contacts ? JSON.stringify(contacts[i]) : null }));
+  await db`
+    update crm_engine_outbox o set state = 'sending', batch_key = ${batch.key}, attempts = o.attempts + 1, updated_at = now(),
+      result = case when x.request is null then o.result else coalesce(o.result, '{}'::jsonb) || jsonb_build_object('request', x.request) end
+    from jsonb_to_recordset(${db.json(saves as never)}::jsonb) as x(id bigint, request text)
+    where o.id = x.id`;
 
   let status: number | null = null;
   let retryAfter: number | null | undefined = null;
@@ -218,11 +312,17 @@ async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<numbe
 
   // Done.
   if (batch.op === "remove") {
+    const removed = batch.rows.map((r) => ({ member_id: r.member_id, phone10: r.phone10 }));
     await db.begin(async (tx) => {
+      await setLocalTimeouts(tx);
       await tx`update crm_engine_outbox set state = 'done', result = ${tx.json(answer as never)}, last_error = null, updated_at = now() where id = any(${ids}::bigint[])`;
+      // Left the list: removed. Still on it with that number (its list was switched off): not in the dialer any
+      // more, so it is added again if the list is switched back on. A member whose number changed keeps its status.
       await tx`
-        update crm_engine_members set dialer_status = 'removed'
-        where id = any(${batch.rows.map((r) => r.member_id)}::bigint[]) and exited_at is not null`;
+        update crm_engine_members m set dialer_status = case when m.exited_at is not null then 'removed' else null end
+        from jsonb_to_recordset(${tx.json(removed as never)}::jsonb) as x(member_id bigint, phone10 text)
+        where m.id = x.member_id and (m.exited_at is not null or m.phone10 = x.phone10)
+          and not exists (select 1 from crm_engine_outbox a where a.member_id = m.id and a.op = 'add' and a.state in ('pending', 'sending', 'failed'))`;
     });
     return "done";
   }
@@ -241,6 +341,7 @@ async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<numbe
   if (alreadyOnList && !redo.size) console.warn("[engine-sync]", batch.key, `${alreadyOnList} already on the list; can't tell which, left as they are`);
 
   await db.begin(async (tx) => {
+    await setLocalTimeouts(tx);
     for (const [i, p] of people.entries()) {
       const result = { status: p.outcome.status, reason: p.outcome.reason, ...(redo.has(i) ? { already_on_list: true } : {}) };
       await tx`update crm_engine_outbox set state = 'done', result = ${tx.json(result as never)}, last_error = null, updated_at = now() where id = ${p.row.id}`;
@@ -262,16 +363,24 @@ async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<numbe
 }
 
 /** Sends what is due, until `deadline` or the write counter runs out. */
-export async function sendOutbox(lists: ReadonlyMap<ListId, EngineList>, sendable: ReadonlySet<ListId>, deadline: number): Promise<SendResult> {
+export async function sendOutbox(
+  lists: ReadonlyMap<ListId, EngineList>,
+  sendable: ReadonlySet<ListId>,
+  removable: ReadonlySet<ListId>,
+  deadline: number,
+): Promise<SendResult> {
   const result: SendResult = { queued: 0, batches: [], cancelled: 0, shared: 0, capped: false };
   if (!env("GOFUNNEL_ENGINE_API_KEY")) return { ...result, skipped: "GOFUNNEL_ENGINE_API_KEY is not set" };
-  if (!sendable.size) return { ...result, skipped: "no list is sending" };
+  if (!removable.size) return { ...result, skipped: "no list has a GoFunnel list id" };
   const db = crmDb();
   result.queued = await reconcile(db, [...sendable]);
+  result.queued += await drain(db, [...removable].filter((l) => !sendable.has(l)));
+  result.cancelled += await cancelBlockedAdds(db);
   const sortOf = new Map([...lists.values()].map((l) => [l.list_id, l.sort]));
+  const prefix = keyPrefix(process.env.VERCEL_ENV);
 
   while (Date.now() < deadline - MIN_SEND_WINDOW_MS) {
-    const rows = await openRows(db);
+    const rows = await openRows(db, [...sendable], [...removable]);
     if (!rows.length) break;
     const afterIds = [...new Set(rows.map((r) => r.after_outbox_id).filter((x): x is number => x !== null))];
     const afterStates = new Map<number, OutboxState>();
@@ -290,7 +399,7 @@ export async function sendOutbox(lists: ReadonlyMap<ListId, EngineList>, sendabl
         activeInDialer.set(key, [...(activeInDialer.get(key) ?? []), r.id]);
       }
     }
-    const plan = planSends(rows, { afterStates, sendableLists: sendable, sortOf, activeInDialer });
+    const plan = planSends(rows, { afterStates, sendableLists: sendable, removableLists: removable, sortOf, activeInDialer, keyPrefix: prefix });
 
     if (plan.cancel.length) {
       const done = await db<{ member_id: number; op: string }[]>`
@@ -318,7 +427,7 @@ export async function sendOutbox(lists: ReadonlyMap<ListId, EngineList>, sendabl
     }
     const batch = plan.batches[0];
     if (!batch) break;
-    if (!(await takeWriteSlot(db))) {
+    if (!(await takeWriteSlot(db, slotLimit(batch.urgent)))) {
       result.capped = true;
       break;
     }

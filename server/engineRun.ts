@@ -26,7 +26,7 @@ import { crmDb } from "./crmDb.js";
 import { dialerSendsOn } from "./dialerSends.js";
 import { buildFacts, engineLeadRow, type CachedLead, type LeadRows } from "./engineFacts.js";
 import { engineMode, membersForEvaluate, phoneKey, planLeadWrites, sendable, type ActiveMember, type EngineList, type EngineMode, type OpenOutbox } from "./engineRunPlan.js";
-import { sendOutbox, type SendResult } from "./engineSync.js";
+import { sendOutbox, setLocalTimeouts, type SendResult } from "./engineSync.js";
 
 const STATE_NAME = "engine-tick";
 /** The advisory lock class of the engine's per-lead lock (plan §5.1). */
@@ -71,6 +71,13 @@ export interface TickResult {
   seconds: number;
 }
 
+const BACKOFF_BASE_S = 60;
+const MAX_BACKOFF_S = 3600;
+/** A lead whose evaluation failed `failures` times in a row is looked at again after this many seconds: 1, 2, 4 … 60 minutes. */
+export function failureBackoffSeconds(failures: number): number {
+  return Math.min(MAX_BACKOFF_S, BACKOFF_BASE_S * 2 ** Math.max(0, failures - 1));
+}
+
 export async function readLists(db: postgres.Sql | Tx): Promise<Map<ListId, EngineList>> {
   const rows = await db<EngineList[]>`select list_id, gf_campaign_id, gf_list_id, dialed, sync_enabled, sort from crm_engine_lists`;
   return new Map(rows.map((r) => [r.list_id, r]));
@@ -103,7 +110,7 @@ async function load(tx: Tx, leadId: string): Promise<Loaded> {
        from crm_opportunities where lead_id = ${leadId}), '[]'::jsonb) as sets,
       coalesce((select jsonb_agg(data ->> 'at')
        from crm_activities where lead_id = ${leadId} and data ->> 'kind' = 'call' and data ->> 'outcome' = 'answered'), '[]'::jsonb) as calls,
-      (select jsonb_build_object('evaluated_at', evaluated_at, 'webinar_joined_at', webinar_joined_at, 'connected_at', connected_at, 'claimed_by', claimed_by,
+      (select jsonb_build_object('evaluated_at', evaluated_at, 'webinar_joined_at', webinar_joined_at, 'connected_at', connected_at, 'claimed_by', claimed_by, 'close_seen_at', close_seen_at,
          'returned_at', returned_at)
        from crm_engine_leads where lead_id = ${leadId}) as cached,
       (select jsonb_build_object('total', count(*), 'live', count(*) filter (where lead_id = ${leadId} and deleted_at is null))
@@ -136,6 +143,7 @@ export interface EvalContext {
 /** Evaluates one lead and writes what changed. Returns how many memberships started and ended. */
 export async function evaluateLead(leadId: string, ctx: EvalContext): Promise<{ entered: number; exited: number }> {
   return crmDb().begin(async (tx) => {
+    await setLocalTimeouts(tx);
     await tx`select pg_advisory_xact_lock(${LEAD_LOCK}, hashtext(${leadId}))`;
     const data = await load(tx, leadId);
     // An id no lead, member or engine row has (e.g. an activity on a lead deleted long ago): nothing to do.
@@ -146,7 +154,8 @@ export async function evaluateLead(leadId: string, ctx: EvalContext): Promise<{ 
 
     const othersInDialer = new Set<string>();
     const phones = [...new Set([built.facts.phone10, ...data.members.map((m) => m.phone10)].filter((p): p is string => !!p))];
-    if (ctx.mode === "live" && (evaluation.enter.length || evaluation.exit.length) && phones.length) {
+    const phoneChanged = data.members.some((m) => m.phone10 !== built.facts.phone10);
+    if ((evaluation.enter.length || evaluation.exit.length || phoneChanged) && phones.length) {
       for (const r of await tx<{ list_id: string; phone10: string }[]>`
         select list_id, phone10 from crm_engine_members
         where exited_at is null and lead_id <> ${leadId} and phone10 = any(${phones}::text[]) and dialer_status in ('in_dialer', 'pending')`) {
@@ -219,16 +228,40 @@ export async function evaluateLead(leadId: string, ctx: EvalContext): Promise<{ 
       }
     }
 
+    for (const r of plan.rephones) {
+      await tx`
+        update crm_engine_members set phone10 = ${r.phone10}, dialer_status = ${r.dialerStatus}, dialer_reason = ${r.dialerReason}
+        where id = ${r.memberId} and exited_at is null`;
+      if (r.add) {
+        const after = r.afterOutboxId ?? (r.afterRemoveOfMember !== null ? (removeIdOf.get(r.afterRemoveOfMember) ?? null) : null);
+        await tx`insert into crm_engine_outbox (member_id, op, phone10, after_outbox_id) values (${r.memberId}, 'add', ${r.phone10}, ${after})`;
+      }
+    }
+
     const row = engineLeadRow(built, evaluation, now);
     await tx`
       insert into crm_engine_leads ${tx(row as never)}
       on conflict (lead_id) do update set ${tx(row as never, Object.keys(row).filter((k) => k !== "lead_id") as never)}, updated_at = now()`;
-    return { entered: plan.enters.length, exited: plan.exits.length };
+    return { entered: plan.enters.length + plan.rephones.length, exited: plan.exits.length };
   });
 }
 
 /** How long an instant send (the Close webhook's, §5.2) may hold the tick's lock. */
 const INSTANT_SEND_MS = 30_000;
+
+/**
+ * Which lists the sender may touch, for the tick and the webhook's instant send alike: adds only on sending lists
+ * (sync_enabled); removes on every dialed list with a GoFunnel list id, sync_enabled or not, so switching a list
+ * off (a rollback) never strands people in the dialer.
+ */
+export function sendSets(lists: ReadonlyMap<ListId, EngineList>, mode: EngineMode, sendsOn: boolean) {
+  const all = [...lists.values()];
+  const live = mode === "live" && sendsOn;
+  return {
+    on: new Set(all.filter((l) => sendable(l, mode, sendsOn)).map((l) => l.list_id)),
+    removable: new Set(live ? all.filter((l) => l.dialed && !!l.gf_list_id).map((l) => l.list_id) : []),
+  };
+}
 
 /**
  * Sends the outbox right away (live mode only), for the Close webhook's new leads (§5.2: "evaluated and sent straight
@@ -237,8 +270,8 @@ const INSTANT_SEND_MS = 30_000;
  */
 export async function sendOutboxNow(lists: Map<ListId, EngineList>, mode: EngineMode, sendsOn: boolean): Promise<SendResult | { busy: true } | null> {
   if (mode !== "live" || !sendsOn) return null;
-  const on = new Set([...lists.values()].filter((l) => sendable(l, mode, sendsOn)).map((l) => l.list_id));
-  if (!on.size) return null;
+  const { on, removable } = sendSets(lists, mode, sendsOn);
+  if (!removable.size) return null;
   const db = crmDb();
   const started = Date.now();
   const until = new Date(started + INSTANT_SEND_MS).toISOString();
@@ -248,7 +281,7 @@ export async function sendOutboxNow(lists: Map<ListId, EngineList>, mode: Engine
     returning name`;
   if (!held) return { busy: true };
   try {
-    return await sendOutbox(lists, on, started + INSTANT_SEND_MS - 2_000);
+    return await sendOutbox(lists, on, removable, started + INSTANT_SEND_MS - 2_000);
   } finally {
     await db`
       update crm_sync_state set data = data - 'busyUntil', updated_at = now()
@@ -310,10 +343,11 @@ export async function runEngineTick(): Promise<TickResult> {
     const lists = await readLists(db);
     const sendsOn = dialerSendsOn();
 
-    const drained = await db<{ lead_id: string }[]>`
+    // Oldest mark first; go-live marks sort last (marked_at = infinity), so new arrivals never wait behind them.
+    const drained = await db<{ lead_id: string; marked_at: string }[]>`
       delete from crm_engine_dirty where lead_id in (
         select lead_id from crm_engine_dirty order by marked_at limit ${DRAIN_LIMIT} for update skip locked
-      ) returning lead_id`;
+      ) returning lead_id, marked_at::text as marked_at`;
     const due = await db<{ lead_id: string }[]>`
       select lead_id from crm_engine_leads where next_due_at <= now() order by next_due_at limit ${DUE_LIMIT}`;
     const swept = await sweep(db, state.sweep);
@@ -336,20 +370,33 @@ export async function runEngineTick(): Promise<TickResult> {
         result.exited += r.exited;
       } catch (err) {
         result.failed++;
+        leftover.delete(leadId);
         console.error("[engine-tick]", leadId, "failed", (err as Error)?.message);
+        // Its transaction rolled back: push it back in its own statement, a little longer each time, so one bad
+        // lead never takes the due queue's first places every minute.
+        await db`
+          insert into crm_engine_leads as e (lead_id, fail_count, next_due_at) values (${leadId}, 1, now() + ${failureBackoffSeconds(1)}::int * interval '1 second')
+          on conflict (lead_id) do update set fail_count = e.fail_count + 1,
+            next_due_at = now() + least(${MAX_BACKOFF_S}::float8, ${BACKOFF_BASE_S}::float8 * power(2, e.fail_count)) * interval '1 second', updated_at = now()`.catch((e) =>
+          console.error("[engine-tick]", leadId, "back-off not saved", (e as Error)?.message),
+        );
       }
     });
-    // Not reached, or failed: looked at again next minute (a due lead stays due by itself).
+    // Not reached: looked at again next minute (a due lead stays due by itself). Failed ones wait out their back-off.
     if (leftover.size) {
+      // Each keeps its place: a go-live mark stays behind real changes.
+      const markedAt = new Map(drained.map((d) => [d.lead_id, d.marked_at]));
       const again = await db`
-        insert into crm_engine_dirty (lead_id) select unnest(${[...leftover]}::text[])
+        insert into crm_engine_dirty (lead_id, marked_at)
+        select x.lead_id, coalesce(x.marked_at::timestamptz, now())
+        from jsonb_to_recordset(${db.json([...leftover].map((id) => ({ lead_id: id, marked_at: markedAt.get(id) ?? null })) as never)}::jsonb) as x(lead_id text, marked_at text)
         on conflict (lead_id) do nothing returning lead_id`;
       result.remarked = again.length;
     }
 
     if (mode === "live" && sendsOn) {
-      const on = new Set([...lists.values()].filter((l) => sendable(l, mode, sendsOn)).map((l) => l.list_id));
-      result.sends = await sendOutbox(lists, on, started + RUN_BUDGET_MS);
+      const { on, removable } = sendSets(lists, mode, sendsOn);
+      result.sends = await sendOutbox(lists, on, removable, started + RUN_BUDGET_MS);
     }
     await db`delete from crm_engine_inbound_events where received_at < now() - ${INBOUND_EVENTS_KEEP}::interval`;
   } finally {
