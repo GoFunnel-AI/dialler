@@ -40,6 +40,7 @@ import {
   tzOffsetLabel,
 } from "../lib/listFormat";
 import { isMissedInbound } from "../lib/callLabels";
+import { isFutureSet, isTodaysSet, isUnconfirmedSet } from "../lib/sets";
 import { Pager, usePage } from "./Pager";
 import { SendToDialer } from "./SendToDialer";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
@@ -465,20 +466,16 @@ function colOppStatus(): ColumnDef {
   };
 }
 
-function colTimeEst(mode: "todays" | "future"): ColumnDef {
+function colTimeEst(mode: SetTimeMode): ColumnDef {
   return {
     id: "time-est",
     header: "Time (EST)",
     sortKey: "demo",
     cellClass: "px-4 py-2.5 tabular-nums text-slate-700",
-    renderCell: ({ lead, state }) => {
-      const opp =
-        mode === "future"
-          ? futureSetOpp(lead.id, state.opportunities)
-          : todaysSetOpp(lead.id, state.opportunities);
-      // The day too ("Today · …" / "Dec 23 · …"): a set booked today is often
-      // for another day, and every future set is.
-      return <>{opp ? formatDayAndTimeEst(opp.demoAt) : "—"}</>;
+    renderCell: ({ lead, state, now }) => {
+      const opp = setOppForView(mode, lead.id, state.opportunities, now);
+      // The day too ("Today · …" / "Dec 23 · …"): every future and unconfirmed set is on another day.
+      return <>{opp ? formatDayAndTimeEst(opp.demoAt, now) : "—"}</>;
     },
   };
 }
@@ -538,7 +535,7 @@ function colTimeOfBooking(): ColumnDef {
     sortKey: "booking",
     cellClass: "px-4 py-2.5 tabular-nums text-slate-200",
     renderCell: ({ lead, state, now }) => {
-      const at = timeOfBookingFor(lead.id, state.opportunities);
+      const at = timeOfBookingFor(lead.id, state.opportunities, now);
       return <>{at ? formatDayAndTimeEst(at, now) : "—"}</>;
     },
   };
@@ -586,11 +583,11 @@ function colChannel(): ColumnDef {
     id: "channel",
     header: "Channel",
     sortKey: "channel",
-    renderCell: ({ lead, state }) => {
+    renderCell: ({ lead, state, now }) => {
       // For the main Inbox view, surface "Needs Confirming" when the lead
       // has an unconfirmed booked opportunity (preserves the Dec 2026
       // behaviour — Raff only wanted Channel added for Positive EM/TXT).
-      if (leadIsUnconfirmedSet(state, lead.id)) {
+      if (leadIsUnconfirmedSet(state, lead.id, now)) {
         return (
           <span
             className={`${PILL_BASE} ${pillToneClass("amber")} inline-flex items-center gap-1`}
@@ -637,7 +634,8 @@ function columnsForView(args: { viewId: string | undefined; listKey: string }): 
   // Three "sets" views share the simplified Dec 2026 layout — no more
   // Confirmed / Unconfirmed cell, no more Post-Call Disposition dropdown.
   if (viewId === "todays-sets" || viewId === "my-future-sets" || viewId === "unconfirmed-sets") {
-    const mode = viewId === "my-future-sets" ? "future" : "todays";
+    const mode: SetTimeMode =
+      viewId === "my-future-sets" ? "future" : viewId === "unconfirmed-sets" ? "unconfirmed" : "todays";
     return [colName(), colTimeEst(mode), colBookingType(), colCloser(), colSource(), colDetail()];
   }
 
@@ -931,37 +929,17 @@ function UrgentCountdown({ lead, state }: { lead: Lead; state: ReturnType<typeof
   );
 }
 
-function sameEtDay(iso: string, now = new Date()): boolean {
-  const fmt = (d: Date) =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/New_York",
-      year: "numeric", month: "2-digit", day: "2-digit",
-    }).format(d);
-  return fmt(new Date(iso)) === fmt(now);
-}
+type SetTimeMode = "todays" | "future" | "unconfirmed";
 
-function todaysSetOpp(
+/** The set whose call time a sets view shows: the soonest one that puts the lead in that view. */
+function setOppForView(
+  mode: SetTimeMode,
   leadId: string,
   opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
+  now: Date,
 ) {
-  const now = new Date();
+  const inView = mode === "todays" ? isTodaysSet : mode === "future" ? isFutureSet : isUnconfirmedSet;
   return forLead(opportunities, leadId)
-    .filter((o) => sameEtDay(o.setAt, now))
-    .sort((a, b) => +new Date(b.setAt) - +new Date(a.setAt))[0];
-}
-
-/** My Future Sets row helper: the next upcoming Demo Booked opportunity
- *  on this lead. Mirrors `todaysSetOpp` but keyed on demoAt in the future. */
-function futureSetOpp(
-  leadId: string,
-  opportunities: ReturnType<typeof useCrm>["state"]["opportunities"],
-) {
-  const nowMs = Date.now();
-  return forLead(opportunities, leadId)
-    .filter(
-      (o) =>
-        o.status === "Demo Booked" &&
-        new Date(o.demoAt).getTime() > nowMs,
-    )
+    .filter((o) => inView(o, now))
     .sort((a, b) => +new Date(a.demoAt) - +new Date(b.demoAt))[0];
 }

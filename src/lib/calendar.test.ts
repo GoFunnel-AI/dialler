@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildCalendarEvents, etDayLabel, etWeekRangeLabel, eventsInWeek, matchesFilter, withGoogleCalls } from "./calendar";
 import { emptyEntities } from "./crmRecords";
+import { confirmationPatch } from "./sets";
 import type { CrmState, Lead, Opportunity } from "../types";
 
 const state = (leads: Partial<Lead>[], opportunities: Partial<Opportunity>[]) =>
@@ -43,6 +44,30 @@ test("a closed (Won) set stays on the calendar, greyed like any held call; a Los
     ),
   );
   assert.deepEqual(events.map((e) => [e.oppId, e.type, e.edge, e.oppStatus]), [["won", "booking-closed", "edge-closed", "Won"]]);
+});
+
+test("the confirmed / unconfirmed edge reads confirmationStatus first, so a confirmed Calendly booking turns green", () => {
+  const calendly = { leadId: "l1", status: "Demo Booked", demoAt: "2026-12-28T16:00:00.000Z", setAt: "2026-12-22T15:00:00Z", bookedVia: "calendly", confirmed: false, confirmationStatus: "Unconfirmed" } as const;
+  const edges = (opps: Partial<Opportunity>[]) =>
+    buildCalendarEvents(state([{ id: "l1", name: "Dana Ortiz", setter: "", closer: "" }], opps)).map((e) => [e.oppId, e.edge, e.confirmed]);
+  assert.deepEqual(
+    edges([
+      { id: "new", ...calendly },
+      // What the old Confirm button saved: still Unconfirmed, as the Unconfirmed view sees it.
+      { id: "old-confirm", ...calendly, confirmed: true },
+      { id: "confirmed", ...calendly, ...confirmationPatch() },
+      // An older set with only the boolean.
+      { id: "bool-only", ...calendly, confirmed: false, confirmationStatus: undefined },
+      { id: "no-fields", ...calendly, confirmed: undefined, confirmationStatus: undefined },
+    ]),
+    [
+      ["new", "edge-unconfirmed", false],
+      ["old-confirm", "edge-unconfirmed", false],
+      ["confirmed", "edge-confirmed", true],
+      ["bool-only", "edge-unconfirmed", false],
+      ["no-fields", "edge-confirmed", true],
+    ],
+  );
 });
 
 test("the day and week labels show the same date whatever time zone the viewer is in", () => {
