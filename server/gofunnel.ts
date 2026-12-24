@@ -114,9 +114,14 @@ export async function gofunnelRest<T = unknown>(
 /**
  * One tool on the dialer MCP endpoint. Returns the tool's JSON answer.
  * A refusal (isError) becomes an HttpError 409 carrying the dialer's own words.
+ * `options.key` picks the key, as for `gofunnelRest` (the engine setup script uses `engine`).
  */
-export async function gofunnelTool<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {
-  const { key, base } = config();
+export async function gofunnelTool<T = unknown>(
+  name: string,
+  args: Record<string, unknown>,
+  options: { key?: GofunnelKey } = {},
+): Promise<T> {
+  const { key, base } = config(options.key);
   let res: Response;
   try {
     res = await fetch(`${base}/api/mcp/dialer`, {
