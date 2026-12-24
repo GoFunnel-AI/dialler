@@ -106,6 +106,7 @@ B package-lock.json
 B pnpm-lock.yaml
 B yarn.lock
 B scripts/
+B src/lib/engine/
 B keyword:.test.
 B keyword:.spec.
 
