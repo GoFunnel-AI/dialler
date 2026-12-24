@@ -4,13 +4,11 @@
  */
 
 import { createHash } from "node:crypto";
+import { national10 } from "../src/lib/callable.js";
 
-/** A US number as the dialer wants it: 10 digits, no +1. Null when it isn't one. */
+/** A US number as the dialer wants it: 10 digits, no +1. Null when it isn't one (the shared rule in src/lib/callable.ts). */
 export function usPhone10(input: unknown): string | null {
-  if (typeof input !== "string") return null;
-  let digits = input.replace(/\D+/g, "");
-  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
-  return digits.length === 10 ? digits : null;
+  return national10(input);
 }
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -43,6 +43,8 @@ import { AddReferralModal } from "./AddReferralModal";
 import { DialerBar } from "./DialerBar";
 import { CallBookedPill } from "./CallBookedPill";
 import { ClickToCallPanel } from "./ClickToCallPanel";
+import { UncallablePill } from "./UncallableWarning";
+import { callableReason, uncallableText } from "../lib/callable";
 import { useActiveSession } from "../hooks/useActiveSession";
 import { isCallLive, isInSession, startSession } from "../lib/powerDialerStore";
 import { canMark, markCall } from "../lib/clickToCall";
@@ -311,7 +313,7 @@ export function LeadPage() {
               second-dial gap was lifted — someone else manages that cadence
               externally, so Dial is always clickable here. Daily cap and
               the mandatory-pickup lock still live inside InlineDialControls. */}
-          <InlineDialControls lead={lead} listKey={listKey} />
+          <InlineDialControls lead={lead} phone={contacts[0]?.phone} listKey={listKey} />
           <button
             type="button"
             className={actionBtnCompact}
@@ -512,6 +514,7 @@ function LeadHeaderBlock({
   const source = leadSource(lead);
   const detail = leadDetail(lead);
   const tz = tzForPhone(primaryContact?.phone);
+  const uncallable = primaryContact?.phone ? callableReason(primaryContact.phone, lead) : null;
   const localTime = localTimeString(tz, new Date());
   const resource = lead.optInResource;
   const firstDialLock = lead.firstDialUntil ? Math.max(0, new Date(lead.firstDialUntil).getTime() - Date.now()) : 0;
@@ -572,6 +575,7 @@ function LeadHeaderBlock({
               <Phone size={13} className="text-sky-300" />
               {primaryContact?.phone || "No phone on file"}
               {primaryContact?.phone && <WhatsAppLinkButton phone={primaryContact.phone} />}
+              {uncallable && <UncallablePill reason={uncallable} />}
             </span>
             <span className="inline-flex items-center gap-1.5 text-slate-200">
               <Mail size={13} className="text-emerald-300" />
@@ -665,7 +669,15 @@ function AboutRow({ icon, children }: { icon: ReactNode; children: ReactNode }) 
  *   auto-advance and applies the first-dial SMS + 30-min lock on brand-new
  *   leads with no prior outbound.
  */
-function InlineDialControls({ lead, listKey }: { lead: { id: string; name: string; optInResource?: string }; listKey: string }) {
+function InlineDialControls({
+  lead,
+  phone,
+  listKey,
+}: {
+  lead: { id: string; name: string; optInResource?: string; dnc?: boolean };
+  phone: string | undefined;
+  listKey: string;
+}) {
   const { touchDial, flash } = useCrm();
   const session = useActiveSession();
   const call = session?.call ?? null;
@@ -720,14 +732,18 @@ function InlineDialControls({ lead, listKey }: { lead: { id: string; name: strin
   }
 
   const inOtherSession = isInSession(lead.id) && !isActiveHere;
+  // The dialer would refuse this number: say why instead of dialing.
+  const uncallable = callableReason(phone, lead);
   const title = inOtherSession
     ? "Dial in progress — see the bar at the top"
-    : "Dial — calls this lead through the dialer";
+    : uncallable
+      ? `${uncallableText(uncallable)}. ${uncallable.message}`
+      : "Dial — calls this lead through the dialer";
   return (
     <button
       type="button"
       onClick={onDial}
-      disabled={inOtherSession}
+      disabled={inOtherSession || !!uncallable}
       title={title}
       className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
     >

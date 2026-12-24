@@ -43,6 +43,8 @@ import { isMissedInbound } from "../lib/callLabels";
 import { isFutureSet, isTodaysSet, isUnconfirmedSet } from "../lib/sets";
 import { Pager, usePage } from "./Pager";
 import { SendToDialer } from "./SendToDialer";
+import { UncallableMarker } from "./UncallableWarning";
+import { callableReason } from "../lib/callable";
 import { Menu, MenuItem, OppChip, PageHeader, PILL_BASE, leadStatusClass, pillToneClass } from "./ui";
 
 const SORT_KEYS = [
@@ -369,6 +371,7 @@ export function LeadList({ listKey }: { listKey?: string }) {
                       {col.id === "name" ? (
                         <NameCell
                           lead={lead}
+                          phone={forLead(state.contacts, lead.id)[0]?.phone}
                           onCall={() => startSingleLeadDialer(lead.id)}
                         />
                       ) : (
@@ -772,11 +775,14 @@ function compareLeads(
 // Cell components
 // -------------------------------------------------------------------------
 
-function NameCell({ lead, onCall }: { lead: Lead; onCall: () => void }) {
+function NameCell({ lead, phone, onCall }: { lead: Lead; phone: string | undefined; onCall: () => void }) {
+  // A number the dialer won't call gets a warning; DNC has its own badge, no phone needs none.
+  const uncallable = phone ? callableReason(phone, lead) : null;
   return (
     <span className="flex items-center gap-2">
       <span>{lead.name}</span>
       <InlineCallButton leadName={lead.name} onCall={onCall} />
+      {uncallable && uncallable.code !== "do_not_call" && <UncallableMarker reason={uncallable} />}
       {lead.dnc && (
         <span
           title="Do Not Call"
