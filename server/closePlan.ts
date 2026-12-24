@@ -10,9 +10,12 @@
  * time it was read, so an edit made in the CRM stays until Close itself changes
  * that field. An empty field in Close never empties the CRM's. Do Not Call is
  * only ever added.
+ *
+ * The lead's `close` copy is the exception: it holds Close's raw values, which
+ * the CRM never edits, so it is refreshed on every read (plan §5.3).
  */
 
-import type { Contact, Lead, LeadStatus, Opportunity, OppStatus } from "../src/types.js";
+import type { CloseCopy, CloseValue, Contact, Lead, LeadStatus, Opportunity, OppStatus } from "../src/types.js";
 import { formatPhone, phone10 } from "./leadSyncMap.js";
 
 export interface CloseContact {
@@ -30,6 +33,7 @@ export interface CloseOpportunity {
   date_won: string | null;
   date_updated: string;
   user_name: string | null;
+  pipeline_name?: string | null;
 }
 export interface CloseLead {
   id: string;
@@ -57,6 +61,8 @@ export interface CloseSnapshot {
   phones: string[];
   /** Close opportunity id → its stage. */
   deals: Record<string, string>;
+  /** Close's raw values (snapshots saved before plan §5.3 have none). */
+  close?: CloseCopy;
 }
 
 // The database refuses a NUL in JSON and half a surrogate pair.
@@ -140,6 +146,66 @@ export function leftOut(l: CloseLead): string | null {
   return null;
 }
 
+/**
+ * Close custom fields the copy keeps, read by name like every other field here
+ * (the lead's `custom`). Their Close ids, for the Close export and API filters:
+ * Source cf_00k8X8WSbXtI05Uf5kGTRPSbtjuj8QQNMJvL9Zpxe3g,
+ * Campaign Name cf_sClgV5E7p1IxcPlyJZiQWrA1dmlQjv6d4hUem4c5h1e,
+ * SK - Campaign Name cf_HFuMlimGiy8EOljgcCMaWSkZlgvysMuMtUAGLxMDvUo,
+ * Funnels Entered cf_tMGmso3vHyMipvMC7gHGyBZsG9APye7i6HDb8pMBx2M,
+ * Current Funnel cf_pf573NifWbYcagwYWLv4PrROlOumeki9Y6OL611glpE,
+ * Tags cf_d3vy5h0FF7uZdrXIrBmR48LpRtRDTuArHJEr7De6cDQ,
+ * Webinar Evergreen Pipeline (Amplivert) cf_dX9dKdzSivlA8Ce1etWJfFYVyFWdjUB4HTTFnriUyc2,
+ * Webinar Date (Amplivert) cf_1dUAT3wbD9qIdQ2eZe8sQaTmuGwqDYJZW7dZ81eAVlO,
+ * Current Webinar cf_7PGvk0f461wd3sojpjtRK8Tsv1HLaXn7EbGQuN4VyD5.
+ */
+export const CLOSE_COPY_FIELDS = {
+  source: "Source",
+  campaignName: "Campaign Name",
+  skCampaignName: "SK - Campaign Name",
+  funnelsEntered: "Funnels Entered",
+  currentFunnel: "Current Funnel",
+  tags: "Tags",
+  webinarPipeline: "Webinar Evergreen Pipeline (Amplivert)",
+  webinarDate: "Webinar Date (Amplivert)",
+  currentWebinar: "Current Webinar",
+} as const;
+
+/** A value as Close has it: a list stays a list, and nothing is cut short but runaway text. */
+function rawValue(value: unknown): CloseValue {
+  if (Array.isArray(value)) return value.map((v) => clean(v, 500)).filter(Boolean);
+  return clean(value, 2000);
+}
+
+/** Close's raw values for the list engine (plan §5.3). */
+export function closeCopyOf(l: CloseLead): CloseCopy {
+  const custom = Object.fromEntries(
+    Object.entries(CLOSE_COPY_FIELDS).map(([key, name]) => [key, rawValue(l.custom[name])]),
+  ) as Record<keyof typeof CLOSE_COPY_FIELDS, CloseValue>;
+  return {
+    id: l.id,
+    ...custom,
+    status: clean(l.status_label, 120),
+    deals: l.opportunities.map((o) => ({
+      id: o.id,
+      status: clean(o.status_label, 120),
+      type: clean(o.status_type, 40),
+      pipeline: clean(o.pipeline_name, 120),
+      updatedAt: clean(o.date_updated, 40),
+    })),
+  };
+}
+
+/** The same value, whatever order the database gave the keys back in. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+export const sameCopy = (a: CloseCopy | undefined, b: CloseCopy | undefined) => canonical(a) === canonical(b);
+
 export function snapshotOf(l: CloseLead, users: ReadonlyMap<string, string>): CloseSnapshot {
   const cf = (k: string, max?: number) => clean(l.custom[k], max);
   const lost = cf("Lost Reason", 121).replace(/^\W+/, "").slice(0, 120);
@@ -162,6 +228,7 @@ export function snapshotOf(l: CloseLead, users: ReadonlyMap<string, string>): Cl
     emails: unique(l.contacts.flatMap(contactEmails)).filter((e) => !STAFF.test(e)),
     phones: unique(l.contacts.flatMap(contactPhones)),
     deals: Object.fromEntries(l.opportunities.map((o) => [o.id, o.status_label])),
+    close: closeCopyOf(l),
   };
 }
 
@@ -184,6 +251,8 @@ export function leadChanges(lead: Lead, now: CloseSnapshot, before: CloseSnapsho
     if (take) changes[field] = value;
   }
   if (now.dnc && !lead.dnc && !before?.dnc) changes.dnc = true;
+  // Close's raw values: Close owns them, so they follow Close on every read.
+  if (now.close && !sameCopy(now.close, lead.close)) changes.close = now.close;
   return changes as Partial<Lead>;
 }
 
@@ -302,6 +371,7 @@ export function newLead(l: CloseLead, now: CloseSnapshot): { lead: Lead; contact
     .map(([k, v]) => ({ label: clean(k.replace(/^SK - \([^)]*\)\s*/, "").replace(/^[" ]+|[" ]+$/g, ""), 200), value: clean(v, 500) }));
   if (answers.length) lead.optInFields = answers;
   if (now.dnc) lead.dnc = true;
+  if (now.close) lead.close = now.close;
   return { lead, contacts };
 }
 
@@ -316,7 +386,12 @@ export function sameLead(l: CloseLead, now: CloseSnapshot, candidates: readonly 
   return candidates.find((c) => c.phone && phones.has(phoneKey(c.phone)) && [...words(c.name)].some((w) => mine.has(w)))?.leadId ?? null;
 }
 
-const STAGE_RESULT: Record<string, OppStatus> = { "Demo Completed": "Demo Completed", "Demo Not Completed": "No Show", Lost: "Lost" };
+const STAGE_RESULT: Record<string, OppStatus> = {
+  "Demo Completed": "Demo Completed",
+  "Demo Not Completed": "No Show",
+  "Demo Cancelled": "Cancelled",
+  Lost: "Lost",
+};
 const DAY_MS = 24 * 3600_000;
 
 /**
@@ -325,7 +400,7 @@ const DAY_MS = 24 * 3600_000;
  * - Won: the call that won it (that day's, or the last one in the month before)
  *   becomes Won with the deal's value; with no such call, a Won set is added. A
  *   deal the CRM already has as Won is left alone.
- * - Demo Completed / Not Completed / Lost: the last past call still marked Demo
+ * - Demo Completed / Not Completed / Cancelled / Lost: the last past call still marked Demo
  *   Booked gets that result, if the deal moved after the call. A set the team
  *   has already closed is never changed.
  */

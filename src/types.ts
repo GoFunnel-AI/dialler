@@ -166,6 +166,35 @@ export interface Lead {
   postCallDisposition?: string;
   /** ISO timestamp of the latest Post-Call Disposition tag at the lead level. */
   postCallDispositionAt?: string;
+  /** Close's own values for this lead, copied on every Close read (server/closePlan.ts). Close owns them: the CRM never edits them. */
+  close?: CloseCopy;
+}
+
+/** A Close value as Close gives it: one string, or a list for a multi-choice field. "" when empty. */
+export type CloseValue = string | string[];
+
+/**
+ * The raw Close values the list engine reads (plan §5.3), from the Close lead
+ * the CRM read most recently for this lead.
+ */
+export interface CloseCopy {
+  /** The Close lead these came from. */
+  id: string;
+  source: CloseValue;
+  campaignName: CloseValue;
+  skCampaignName: CloseValue;
+  funnelsEntered: CloseValue;
+  currentFunnel: CloseValue;
+  tags: CloseValue;
+  /** "Webinar Evergreen Pipeline (Amplivert)", e.g. Registered / VIP Registered. */
+  webinarPipeline: CloseValue;
+  /** "Webinar Date (Amplivert)". */
+  webinarDate: CloseValue;
+  currentWebinar: CloseValue;
+  /** The lead's Close status, one of Close's 12 (the CRM's `status` is the 4 they map to). */
+  status: string;
+  /** Each Close deal: its stage (`status`), the stage's kind (active / won / lost) and pipeline. */
+  deals: { id: string; status: string; type: string; pipeline: string; updatedAt: string }[];
 }
 
 export interface Contact {
