@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { namesWithRole, parseTeam, withNames } from "./team";
+import { isAdminName, namesWithRole, parseTeam, withNames } from "./team";
 
 test("parseTeam keeps named people with a known role, each once, sorted by name", () => {
   const team = parseTeam([
@@ -41,4 +41,16 @@ test("withNames adds names seen on records after the team's, each once, skipping
     "Raff Talbot",
   ]);
   assert.deepEqual(withNames([], []), []);
+});
+
+test("isAdminName: only a named admin", () => {
+  const team = parseTeam([
+    { display_name: "Raff Talbot", role: "admin" },
+    { display_name: "Dana Ortiz", role: "setter" },
+  ]);
+  assert.equal(isAdminName(team, "Raff Talbot"), true);
+  assert.equal(isAdminName(team, "Dana Ortiz"), false);
+  assert.equal(isAdminName(team, "Someone Else"), false);
+  assert.equal(isAdminName(team, ""), false);
+  assert.equal(isAdminName([], "Raff Talbot"), false);
 });

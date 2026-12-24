@@ -6,6 +6,7 @@ import { LeadPage } from "./components/LeadPage";
 import { Reports } from "./components/Reports";
 import { AllViewsPage, ContactsPage, HelpPage, SettingsPage } from "./components/Pages";
 import { TasksPage } from "./components/TasksPage";
+import { AllClaimsPage } from "./components/AllClaimsPage";
 import { CalendarPage } from "./components/CalendarPage";
 import { PowerDialerPage } from "./components/PowerDialerPage";
 import { SignIn } from "./components/SignIn";
@@ -58,6 +59,7 @@ function Gate() {
         <Route path="conversations" element={<Navigate to="/calendar" replace />} />
         <Route path="workflows" element={<Navigate to="/calendar" replace />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="claims" element={<AllClaimsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="help" element={<HelpPage />} />
         <Route path="*" element={<Navigate to="/calendar" replace />} />

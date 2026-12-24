@@ -46,6 +46,10 @@ import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
 import { callCadence } from "../lib/callCadence";
 import { callableReason, uncallableText } from "../lib/callable";
 import { formatCountdown } from "../lib/format";
+import { claimDialRefusal } from "../lib/claims";
+import { leadHolder } from "../lib/leadHolder";
+import { isAdminName } from "../lib/team";
+import { useTeam } from "../state/TeamContext";
 import {
   PRE_CALL_DISPOSITIONS,
   preCallPillClass,
@@ -79,9 +83,12 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     state,
     touchDial,
     setOnCall,
-    canClaimNow,
     applyPreCallDisposition,
   } = useCrm();
+  const team = useTeam();
+  const me = state.session.signedInAs ?? "";
+  // An admin can dial a lead someone else claimed (plan §8.13 default: allowed).
+  const isAdmin = isAdminName(team.members, me);
   const call = session?.call ?? null;
   const live = isCallLive(call);
   // The setter stays on this lead while the call is live, and after it ends
@@ -158,6 +165,13 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       skipLead("Do Not Call");
       return;
     }
+    // Someone else's claim is hard too: no "Dial anyway" for other setters
+    // (plan §4.2 Claims). An admin goes through (§8.13).
+    const claimRefused = claimDialRefusal(targetLead, me, isAdmin);
+    if (claimRefused) {
+      skipLead(claimRefused);
+      return;
+    }
     // Cooldown is hard too, even for a lead overridden earlier: the CRM refuses
     // to log a dial to a lead on cooldown, so a real call would go unrecorded.
     if (cooldownLeft > 0) {
@@ -180,12 +194,11 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
       return;
     }
-    if (!canClaimNow(targetId)) {
-      const firstDial = !!targetLead.firstDialBy;
-      const lockedTo = targetLead.firstDialBy ?? targetLead.nurtureClaimedBy ?? "another setter";
-      const window_ = firstDial ? "30 min" : "24 hr";
+    // Someone else's 30-min first-dial lock (claims were handled above).
+    const firstDialHolder = leadHolder({ firstDialBy: targetLead.firstDialBy, firstDialUntil: targetLead.firstDialUntil }, me);
+    if (firstDialHolder) {
       setPhase("skipped");
-      setSkipReason(`Locked to ${lockedTo} · exclusive for ${window_}`);
+      setSkipReason(`Locked to ${firstDialHolder} · exclusive for 30 min`);
       if (!session.paused) window.setTimeout(advance, SKIP_MS);
       return;
     }
@@ -221,7 +234,7 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // leadIdInView: after advance() the first run only moves the URL to the
     // next lead; the rules (and the call) run once the page is on it.
-  }, [session?.index, session?.phase, session?.id, session?.paused, session?.call, leadIdInView, inWindow, cooldownLeft]);
+  }, [session?.index, session?.phase, session?.id, session?.paused, session?.call, leadIdInView, inWindow, cooldownLeft, isAdmin]);
 
   // Countdown → advance. Waits for a live call to end (a disposition can be
   // picked while still talking).
@@ -377,7 +390,7 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
           <LockChip label={`${lead.firstDialBy ?? "Setter"} · ${formatCountdown(+new Date(lead.firstDialUntil) - Date.now())} left`} tone="amber" />
         )}
         {lead.nurtureClaimedUntil && Date.now() < +new Date(lead.nurtureClaimedUntil) && (
-          <LockChip label={`${lead.nurtureClaimedBy ?? "Setter"} · ${formatCountdown(+new Date(lead.nurtureClaimedUntil) - Date.now())} left`} tone="emerald" />
+          <LockChip label={`Claimed by ${lead.nurtureClaimedBy === me ? "you" : (lead.nurtureClaimedBy ?? "a setter")} · ${formatCountdown(+new Date(lead.nurtureClaimedUntil) - Date.now())} left`} tone="emerald" />
         )}
         <div className="ml-auto flex items-center gap-1.5">
           <SessionButton

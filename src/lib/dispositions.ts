@@ -12,8 +12,8 @@ import type { OppStatus } from "../types";
  * Pre-Call dispositions are what SETTERS tag after a dial (before a booked
  * call lands): Bad Fit, Financially Disqualified, Funnelhack, Invalid
  * Number, DNC, plus the three yellow booking tags (Direct, Triage, Outbound).
- * Nurture / Callback / WhatsApp is the only amber Pre-Call entry and flips
- * the lead to the 24-hour nurture lock when it's picked.
+ * Nurture / Callback / WhatsApp is the only amber Pre-Call entry and
+ * claims the lead for 48 hours when it's picked.
  *
  * Post-Call dispositions are what CLOSERS tag after the booked call. The
  * six emerald `Call Showed // ...` entries + three orange booking outcomes.
@@ -35,7 +35,7 @@ export interface PreCallDisposition {
   tone: PreCallTone;
   /** Keyboard shortcut used by the DialerBar wrap row (after Pickup). */
   shortcut?: string;
-  /** Flips the lead into the 24-hr nurture lock for the current setter. */
+  /** Claims the lead for the current setter for 48 hours (plan §8.12: a second way into a claim, kept). */
   isNurture?: boolean;
   /** Counts as a set in the Power Dialer shift's own counter (the CRM counts a set once it is booked). */
   isSet?: boolean;

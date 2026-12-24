@@ -34,7 +34,7 @@ import {
   leadSourcePillTone,
   sourceLabel,
 } from "../lib/labels";
-import { LEAD_STATUSES, SOURCES } from "../types";
+import { LEAD_STATUSES, SOURCES, type Lead } from "../types";
 import { useCrm } from "../state/CrmContext";
 import { ActivityFeed } from "./Timeline";
 import { Composer, type ComposerMode } from "./Composer";
@@ -43,7 +43,12 @@ import { AddReferralModal } from "./AddReferralModal";
 import { DialerBar } from "./DialerBar";
 import { CallBookedPill } from "./CallBookedPill";
 import { ClickToCallPanel } from "./ClickToCallPanel";
-import { UncallablePill } from "./UncallableWarning";
+import { NotInDialerPill, UncallablePill } from "./UncallableWarning";
+import { ClaimBadge } from "./ClaimBadge";
+import { claimDialRefusal } from "../lib/claims";
+import { isAdminName } from "../lib/team";
+import { useNotInDialer } from "../lib/notInDialer";
+import { useTeam } from "../state/TeamContext";
 import { callableReason, uncallableText } from "../lib/callable";
 import { useActiveSession } from "../hooks/useActiveSession";
 import { isCallLive, isInSession, startSession } from "../lib/powerDialerStore";
@@ -336,7 +341,7 @@ export function LeadPage() {
             type="button"
             className={actionBtnCompact}
             onClick={() => markNurture(lead.id)}
-            title="Tag as nurture / callback / WhatsApp (24-hr lock to you)"
+            title="Claim this lead for 48 hours: it goes on your Nurture / Callback / WhatsApp list and nobody else can call it"
           >
             <BookmarkPlus size={13} /> Nurture / Callback / WhatsApp
           </button>
@@ -518,13 +523,10 @@ function LeadHeaderBlock({
   const localTime = localTimeString(tz, new Date());
   const resource = lead.optInResource;
   const firstDialLock = lead.firstDialUntil ? Math.max(0, new Date(lead.firstDialUntil).getTime() - Date.now()) : 0;
-  const nurtureLock = lead.nurtureClaimedUntil ? Math.max(0, new Date(lead.nurtureClaimedUntil).getTime() - Date.now()) : 0;
-  const activeLock =
-    firstDialLock > 0
-      ? { kind: "first-dial" as const, by: lead.firstDialBy, msLeft: firstDialLock }
-      : nurtureLock > 0
-        ? { kind: "nurture" as const, by: lead.nurtureClaimedBy, msLeft: nurtureLock }
-        : null;
+  const activeLock = firstDialLock > 0 ? { by: lead.firstDialBy, msLeft: firstDialLock } : null;
+  const { state } = useCrm();
+  const me = state.session.signedInAs ?? "";
+  const notInDialer = useNotInDialer(lead.id);
   return (
     <div className="border-b border-white/10 bg-[#141416] px-4 pt-4 pb-3">
       <div className="flex items-start gap-3.5">
@@ -549,13 +551,14 @@ function LeadHeaderBlock({
             {statusMenu}
             {activeLock && (
               <span
-                className={`${PILL_BASE} ${pillToneClass(activeLock.kind === "first-dial" ? "amber" : "emerald")} inline-flex items-center gap-1`}
-                title={activeLock.kind === "first-dial" ? "30-min first-dial exclusive" : "24-hr nurture lock"}
+                className={`${PILL_BASE} ${pillToneClass("amber")} inline-flex items-center gap-1`}
+                title="30-min first-dial exclusive"
               >
                 <Lock size={11} />
                 {activeLock.by ?? "Setter"} · {formatCountdown(activeLock.msLeft)} left
               </span>
             )}
+            {firstDialLock <= 0 && <ClaimBadge lead={lead} me={me} />}
           </div>
           <p className="mt-1 text-[13px] font-medium text-slate-200">
             <span className="text-slate-500">
@@ -576,6 +579,7 @@ function LeadHeaderBlock({
               {primaryContact?.phone || "No phone on file"}
               {primaryContact?.phone && <WhatsAppLinkButton phone={primaryContact.phone} />}
               {uncallable && <UncallablePill reason={uncallable} />}
+              {!uncallable && notInDialer && <NotInDialerPill reason={notInDialer.reason} />}
             </span>
             <span className="inline-flex items-center gap-1.5 text-slate-200">
               <Mail size={13} className="text-emerald-300" />
@@ -674,11 +678,15 @@ function InlineDialControls({
   phone,
   listKey,
 }: {
-  lead: { id: string; name: string; optInResource?: string; dnc?: boolean };
+  lead: Pick<Lead, "id" | "name" | "optInResource" | "dnc" | "nurtureClaimedBy" | "nurtureClaimedUntil">;
   phone: string | undefined;
   listKey: string;
 }) {
-  const { touchDial, flash } = useCrm();
+  const { state, touchDial, flash } = useCrm();
+  const team = useTeam();
+  const me = state.session.signedInAs ?? "";
+  // Someone else's claim: no dial (an admin can, plan §8.13). The dial bar checks it again.
+  const claimRefused = claimDialRefusal(lead, me, isAdminName(team.members, me));
   const session = useActiveSession();
   const call = session?.call ?? null;
   const isActiveHere =
@@ -736,14 +744,16 @@ function InlineDialControls({
   const uncallable = callableReason(phone, lead);
   const title = inOtherSession
     ? "Dial in progress — see the bar at the top"
-    : uncallable
+    : claimRefused
+      ? claimRefused
+      : uncallable
       ? `${uncallableText(uncallable)}. ${uncallable.message}`
       : "Dial — calls this lead through the dialer";
   return (
     <button
       type="button"
       onClick={onDial}
-      disabled={inOtherSession || !!uncallable}
+      disabled={inOtherSession || !!uncallable || !!claimRefused}
       title={title}
       className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.65)] transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
     >
