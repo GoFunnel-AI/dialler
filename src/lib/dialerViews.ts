@@ -3,20 +3,19 @@
  * lists show "Send to dialer") and the server (server/listSyncPlan.ts).
  *
  * Left out: lists that depend on who is looking (My …), lists of booked or won
- * leads (the auto-dialer never calls those), the 3-minute urgent list, and
- * Time Zone Relevant (the dialer keeps to each lead's own calling hours).
+ * leads (the auto-dialer never calls those), the 3-minute urgent list, and the
+ * parked lists Shared Nurture and Positive EM/TXT (PARKED_VIEWS in views.ts):
+ * add them back here when they are un-parked.
  */
 export const DIALER_VIEWS: Readonly<Record<string, string>> = {
   leads: "All callable leads",
   "speed-to-lead-all": "Speed To Lead (<24 Hr)",
   "opt-in-leads": "Resource Opt-Ins",
-  "shared-nurture": "Shared Nurture",
   "organic-under-7": "Organic Leads (<7 Days)",
   "paid-under-7": "Paid Leads (<7 Days)",
   "organic-paid-7-30": "Organic / Paid (7–30 Days)",
   "ns-ca-rs": "NS / CA / RS",
   "seven-frt-lifetime": "7FRT Lifetime",
-  "positive-em-txt": "Positive EM/TXT",
   "webinar-nb": "Webinar [Show/NB]",
   "webinar-optin-ns": "Webinar [Opt-In/NS]",
 };

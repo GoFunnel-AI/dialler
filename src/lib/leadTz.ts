@@ -127,13 +127,11 @@ export function withinCallWindow(tz: TzName, now = new Date()): boolean {
 }
 
 /**
- * The "Time Zone Relevant" smart list uses a tighter window than the dial
- * guardrail — it surfaces leads whose local clock is in business hours
- * (9am–8pm) so the setter only sees people they can productively reach.
+ * Business hours in the lead's own time zone (8 AM–7 PM): every calling
+ * smart list shows a lead only inside them (leadLocallyCallable in views.ts).
  */
 export function withinBusinessHours(tz: TzName, now = new Date()): boolean {
-  // 17 Dec update: unified to 8 AM–7 PM across every smart list and
-  // Time Zone Relevant (was 9 AM–8 PM).
+  // 17 Dec update: unified to 8 AM–7 PM across every smart list (was 9 AM–8 PM).
   const hour = localHour(tz, now);
   return hour >= 8 && hour < 19;
 }

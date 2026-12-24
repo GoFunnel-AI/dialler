@@ -21,8 +21,24 @@ test("every sendable list exists, and lists that depend on the viewer or on book
   for (const id of Object.keys(DIALER_VIEWS)) if (id !== "leads") assert.ok(findView(id), id);
   assert.equal(dialerViewId("leads"), "leads");
   assert.equal(dialerViewId("view:paid-under-7"), "paid-under-7");
-  for (const key of ["inbox", "view:todays-sets", "view:rga-signed-clients", "view:tz-relevant", "view:constructor", "single:leads"]) {
+  for (const key of ["inbox", "view:todays-sets", "view:rga-signed-clients", "view:unconfirmed-sets", "view:constructor", "single:leads"]) {
     assert.equal(dialerViewId(key), null, key);
+  }
+});
+
+test("removed and parked lists can't be sent to the dialer", () => {
+  for (const id of ["my-non-dispositioned", "tz-relevant", "shared-nurture", "positive-em-txt"]) {
+    assert.equal(dialerViewId(`view:${id}`), null, id);
+    assert.equal(Object.hasOwn(DIALER_VIEWS, id), false, id);
+  }
+});
+
+test("no sendable list needs activities: the sync no longer loads them", () => {
+  // A lead who only texted back (what Positive EM/TXT went by) is wanted the same with or without activities.
+  const base = { leads: [lead("a"), lead("b", { channel: "organic", source: "organic" })], contacts: [contact("a", "2125550101"), contact("b", "2125550102")] };
+  const withReplies = records({ ...base, activities: [{ id: "t", leadId: "a", kind: "sms", direction: "inbound", at: daysAgo(1) }] });
+  for (const id of Object.keys(DIALER_VIEWS)) {
+    assert.deepEqual([...wantedFor(id, withReplies, none, NOW).wanted.keys()], [...wantedFor(id, records(base), none, NOW).wanted.keys()], id);
   }
 });
 
