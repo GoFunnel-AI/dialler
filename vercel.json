@@ -12,6 +12,7 @@
     "api/push/lists.ts": { "maxDuration": 120 },
     "api/push/lists-sync.ts": { "maxDuration": 120 },
     "api/engine/tick.ts": { "maxDuration": 120 },
+    "api/engine/close-backfill.ts": { "maxDuration": 120 },
     "api/webhooks/close.ts": { "maxDuration": 60 }
   },
   "schedules": {

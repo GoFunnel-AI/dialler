@@ -20,3 +20,19 @@ test("M7: the dry run splits leads by where they came from (their id)", () => {
     { close: { leads: 2, lists: { urgent: 2 } }, dialer: { leads: 1, lists: { stl: 1 } } },
   );
 });
+
+test("send sets: adds only on sending lists; removes on every dialed list with a GoFunnel id while live (rollback)", async () => {
+  const { sendSets } = await import("./engineRun.js");
+  const l = (list_id: string, over: object = {}) => ({ list_id, gf_campaign_id: "c", gf_list_id: `gf-${list_id}`, dialed: true, sync_enabled: true, sort: 1, ...over });
+  const lists = new Map([
+    ["urgent", l("urgent")],
+    ["organic7", l("organic7", { sync_enabled: false })],
+    ["frt7", l("frt7", { gf_list_id: null })],
+    ["nurture", l("nurture", { dialed: false, gf_list_id: null, sync_enabled: false })],
+  ] as never) as never;
+  const live = sendSets(lists, "live", true);
+  assert.deepEqual([...live.on], ["urgent"]);
+  assert.deepEqual([...live.removable].sort(), ["organic7", "urgent"]);
+  assert.equal(sendSets(lists, "shadow", true).removable.size, 0);
+  assert.equal(sendSets(lists, "live", false).removable.size, 0);
+});

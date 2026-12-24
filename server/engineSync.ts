@@ -164,7 +164,8 @@ async function cancelBlockedAdds(db: Db): Promise<number> {
   return rows.length;
 }
 
-type OpenRow = OutboxRow & { readded: boolean; lead_id: string; request: unknown };
+/** `request`: the exact JSON this row's person was first sent as (text, so not even the key order changes). */
+type OpenRow = OutboxRow & { readded: boolean; lead_id: string; request: string | null };
 
 /**
  * Rows that can go now (review M1): adds on sending lists, removes on lists with a GoFunnel list id, and only once
@@ -175,7 +176,7 @@ async function openRows(db: Db, sendable: ListId[], removable: ListId[]): Promis
   return db`
     select o.id::int as id, o.member_id::int as member_id, o.op, o.phone10, o.after_outbox_id::int as after_outbox_id, o.batch_key,
       o.state, o.attempts, m.list_id, m.lead_id, (m.exited_at is not null) as member_exited,
-      coalesce((o.result ->> 'readd')::boolean, false) as readded, o.result -> 'request' as request
+      coalesce((o.result ->> 'readd')::boolean, false) as readded, o.result ->> 'request' as request
     from crm_engine_outbox o join crm_engine_members m on m.id = o.member_id
     where o.state in ('pending', 'sending', 'failed') and o.next_attempt_at <= now()
       and (
@@ -233,6 +234,15 @@ async function stalePhones(db: Db, listId: ListId, phones: string[], memberIds: 
 
 const short = (s: string) => s.slice(0, 2000);
 
+function savedContact(text: string | null | undefined): DialerContact | undefined {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as DialerContact;
+  } catch {
+    return undefined;
+  }
+}
+
 async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<number, OpenRow>, deadline: number): Promise<string> {
   const ids = batch.rows.map((r) => r.id);
   const attempts = Math.max(...batch.rows.map((r) => r.attempts)) + 1;
@@ -241,7 +251,7 @@ async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<numbe
   // data that changed since: a different body would be a 422, a new key, and a second copy (review M3).
   const contacts =
     batch.op === "add"
-      ? addContacts(batch.rows, new Map(batch.rows.map((r) => [r.id, (rows.get(r.id)?.request ?? undefined) as DialerContact | undefined])), batch.resend ? new Map() : await contactsFor(db, ids))
+      ? addContacts(batch.rows, new Map(batch.rows.map((r) => [r.id, savedContact(rows.get(r.id)?.request)])), batch.resend ? new Map() : await contactsFor(db, ids))
       : null;
   const body = batch.op === "remove" ? { phones: [...new Set(batch.rows.map((r) => `+1${r.phone10}`))] } : { contacts: contacts! };
   if (contacts?.some((c) => !c)) {
@@ -250,11 +260,11 @@ async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<numbe
     return "re-forming (no saved body)";
   }
   // Saved before the request: the key, the try, "sending", and each person's exact request.
-  const saves = batch.rows.map((r, i) => ({ id: r.id, request: contacts ? contacts[i] : null }));
+  const saves = batch.rows.map((r, i) => ({ id: r.id, request: contacts ? JSON.stringify(contacts[i]) : null }));
   await db`
     update crm_engine_outbox o set state = 'sending', batch_key = ${batch.key}, attempts = o.attempts + 1, updated_at = now(),
       result = case when x.request is null then o.result else coalesce(o.result, '{}'::jsonb) || jsonb_build_object('request', x.request) end
-    from jsonb_to_recordset(${db.json(saves as never)}::jsonb) as x(id bigint, request jsonb)
+    from jsonb_to_recordset(${db.json(saves as never)}::jsonb) as x(id bigint, request text)
     where o.id = x.id`;
 
   let status: number | null = null;
@@ -311,7 +321,8 @@ async function sendBatch(db: Db, batch: Batch, list: EngineList, rows: Map<numbe
       await tx`
         update crm_engine_members m set dialer_status = case when m.exited_at is not null then 'removed' else null end
         from jsonb_to_recordset(${tx.json(removed as never)}::jsonb) as x(member_id bigint, phone10 text)
-        where m.id = x.member_id and (m.exited_at is not null or m.phone10 = x.phone10)`;
+        where m.id = x.member_id and (m.exited_at is not null or m.phone10 = x.phone10)
+          and not exists (select 1 from crm_engine_outbox a where a.member_id = m.id and a.op = 'add' and a.state in ('pending', 'sending', 'failed'))`;
     });
     return "done";
   }
