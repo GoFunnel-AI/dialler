@@ -130,7 +130,7 @@ export type ResolvedDisposition =
  * Resolve the latest disposition tagged on this lead, looking across the
  * lead's own Pre-/Post-Call fields and any opportunity-level Post-Call
  * tags. Dec 2026 (Raff): drives the Disposition column shown on
- * My Non-Dispositioned / My Nurture / Shared Nurture.
+ * My Nurture (and the parked Shared Nurture).
  */
 export function latestDispositionFor(
   lead: Pick<Lead, "id" | "preCallDisposition" | "preCallDispositionAt" | "postCallDisposition" | "postCallDispositionAt">,
@@ -177,7 +177,7 @@ export function dispositionText(resolved: ResolvedDisposition | null, placeholde
 export { findAnyDisposition };
 
 /**
- * Resolve the most recent inbound channel for Positive EM/TXT: `"sms"` or
+ * Resolve the most recent inbound channel (Inbox, and the parked Positive EM/TXT): `"sms"` or
  * `"email"`, falling back to `null` when no inbound reply exists (then the
  * Channel cell shows a muted fallback).
  */

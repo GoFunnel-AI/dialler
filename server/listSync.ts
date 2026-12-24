@@ -69,18 +69,14 @@ async function readRecords(db: postgres.Sql | Tx): Promise<SyncRecords> {
     select jsonb_build_object('id', id, 'leadId', lead_id, 'status', data -> 'status', 'demoAt', data -> 'demoAt',
       'setAt', data -> 'setAt', 'bookedVia', data -> 'bookedVia') as data
     from crm_opportunities where lead_id is not null`;
-  // The only activity a list here goes by: replies by text or email, and opened emails (Positive EM/TXT).
-  const activities = await db<{ data: unknown }[]>`
-    select jsonb_build_object('id', id, 'leadId', lead_id, 'kind', data -> 'kind', 'direction', data -> 'direction',
-      'signal', data -> 'signal', 'at', data -> 'at') as data
-    from crm_activities
-    where lead_id is not null
-      and ((data ->> 'direction' = 'inbound' and data ->> 'kind' in ('sms', 'email')) or data ->> 'signal' = 'email-open')`;
+  // No sendable list reads activities: the only one that did, Positive EM/TXT, is parked (PARKED_VIEWS in
+  // src/lib/views.ts). Un-parking it means loading its replies (inbound sms/email) and email opens here again,
+  // and putting crm_activities back in the change mark in runListSync.
   return {
     leads: pick(leads),
     contacts: pick(contacts),
     opportunities: pick(opportunities),
-    activities: pick(activities),
+    activities: [],
   } as unknown as SyncRecords;
 }
 
@@ -166,7 +162,7 @@ export async function runListSync(options: { force?: boolean } = {}): Promise<Li
     const [mark] = await tx<{ mark: string }[]>`
       select concat_ws('|',
         (select max(updated_at) || '/' || count(*) from crm_leads), (select max(updated_at) || '/' || count(*) from crm_contacts),
-        (select max(updated_at) || '/' || count(*) from crm_opportunities), (select max(updated_at) || '/' || count(*) from crm_activities)) as mark`;
+        (select max(updated_at) || '/' || count(*) from crm_opportunities)) as mark`;
     const [saved] = await tx<{ data: { mark?: string; at?: string } }[]>`select data from crm_sync_state where name = ${STATE_NAME}`;
     // A list sent or taken off counts as a change too.
     const seen = `${mark.mark}|${links.map((l) => `${l.view_id}:${l.active}`).join(",")}`;

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, CircleSlash, Mail, MessageSquare, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
 import { useLockAwareNavigate } from "../lib/navigationLock";
-import { localTimeString, tzForPhone } from "../lib/leadTz";
 import {
   findView,
   getList,
@@ -37,7 +36,6 @@ import {
   latestDispositionFor,
   latestInboundChannel,
   timeOfBookingFor,
-  tzOffsetLabel,
 } from "../lib/listFormat";
 import { isMissedInbound } from "../lib/callLabels";
 import { isFutureSet, isTodaysSet, isUnconfirmedSet } from "../lib/sets";
@@ -107,15 +105,6 @@ export function LeadList({ listKey }: { listKey?: string }) {
   const view = viewId ? findView(viewId) : undefined;
   const key = listKey ?? (viewId ? `view:${viewId}` : "leads");
   const isUrgent = viewId === "urgent-dials-3m";
-  const isTzRelevant = viewId === "tz-relevant";
-
-  // Keep tz-relevant ticking so the Local Time column stays current.
-  const [, setTzTick] = useState(0);
-  useEffect(() => {
-    if (!isTzRelevant) return;
-    const t = window.setInterval(() => setTzTick((v) => (v + 1) % 1000), 30_000);
-    return () => window.clearInterval(t);
-  }, [isTzRelevant]);
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [phoneMenu, setPhoneMenu] = useState(false);
@@ -557,30 +546,6 @@ function colClosedDate(): ColumnDef {
   };
 }
 
-function colTimeZone(): ColumnDef {
-  return {
-    id: "time-zone",
-    header: "Time Zone",
-    cellClass: "px-4 py-2.5 text-slate-300",
-    renderCell: ({ lead, state }) => {
-      const contact = forLead(state.contacts, lead.id)[0];
-      return <>{tzOffsetLabel(contact?.phone)}</>;
-    },
-  };
-}
-
-function colLocalTime(): ColumnDef {
-  return {
-    id: "local-time",
-    header: "Local Time",
-    cellClass: "px-4 py-2.5 tabular-nums text-slate-200",
-    renderCell: ({ lead, state }) => {
-      const contact = forLead(state.contacts, lead.id)[0];
-      return <>{localTimeString(tzForPhone(contact?.phone))}</>;
-    },
-  };
-}
-
 function colChannel(): ColumnDef {
   return {
     id: "channel",
@@ -642,10 +607,6 @@ function columnsForView(args: { viewId: string | undefined; listKey: string }): 
     return [colName(), colTimeEst(mode), colBookingType(), colCloser(), colSource(), colDetail()];
   }
 
-  if (viewId === "my-non-dispositioned") {
-    return [colName(), colStatus(), colOwner(), colSource(), colDetail(), colDisposition()];
-  }
-
   if (viewId === "urgent-dials-3m") {
     return [colName(), colCountdown(), colTimeOfOptIn("time"), colSource(), colDetail()];
   }
@@ -669,6 +630,7 @@ function columnsForView(args: { viewId: string | undefined; listKey: string }): 
     ];
   }
 
+  // shared-nurture is parked (PARKED_VIEWS in views.ts); its columns stay for when it returns.
   if (viewId === "my-callback-nurture" || viewId === "shared-nurture") {
     return [colName(), colLastActivity(), colSource(), colDetail(), colDisposition()];
   }
@@ -690,14 +652,11 @@ function columnsForView(args: { viewId: string | undefined; listKey: string }): 
     return [colName(), colSource(), colDetail(), colLastActivity()];
   }
 
-  if (viewId === "tz-relevant") {
-    return [colName(), colSource(), colDetail(), colTimeZone(), colLocalTime(), colLastActivity()];
-  }
-
   if (viewId === "ns-ca-rs" || viewId === "show-no-close-14") {
     return [colName(), colSource(), colDetail(), colLastActivity()];
   }
 
+  // Parked (PARKED_VIEWS in views.ts); its columns stay for when it returns.
   if (viewId === "positive-em-txt") {
     return [colName(), colChannel(), colSource(), colDetail(), colLastActivity()];
   }

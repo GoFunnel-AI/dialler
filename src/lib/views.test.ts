@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findView, inboxLeads, leadIsUnconfirmedSet, leadsInView } from "./views";
+import { GROUPS, PARKED_VIEWS, SMART_VIEWS, findView, getList, inboxLeads, leadIsUnconfirmedSet, leadsInView } from "./views";
 import { timeOfBookingFor } from "./listFormat";
 import { confirmationPatch } from "./sets";
 import type { CrmState, Lead, Opportunity } from "../types";
@@ -148,4 +148,33 @@ test("Time of Booking shows the next call still to come, never one already past"
   ];
   assert.equal(timeOfBookingFor("a", opps, NOW), AT.laterToday);
   assert.equal(timeOfBookingFor("a", [opps[0]], NOW), undefined);
+});
+
+test("My Non-Dispositioned and Time Zone Relevant are gone; Shared Nurture and Positive EM/TXT are parked off the sidebar", () => {
+  const shown = SMART_VIEWS.map((v) => v.id);
+  for (const id of ["my-non-dispositioned", "tz-relevant", "shared-nurture", "positive-em-txt"]) {
+    assert.ok(!shown.includes(id), id);
+    assert.equal(findView(id), undefined, id);
+    // Opening the old URL gives an empty list, not the parked one.
+    assert.deepEqual(getList(`view:${id}`, state([lead("a", "Dana Ortiz")], []), NOW, ME).leads, []);
+  }
+  assert.deepEqual(PARKED_VIEWS.map((v) => v.id).sort(), ["positive-em-txt", "shared-nurture"]);
+  for (const id of ["my-non-dispositioned", "tz-relevant"]) assert.ok(!PARKED_VIEWS.some((v) => v.id === id), id);
+  // Every sidebar heading still has a list under it (no empty "Text & Email").
+  for (const g of GROUPS) assert.ok(SMART_VIEWS.some((v) => v.group === g.id), g.id);
+  // Every shown list sits under a heading.
+  for (const v of SMART_VIEWS) assert.ok(GROUPS.some((g) => g.id === v.group), v.id);
+});
+
+test("Parked Shared Nurture still works when brought back: nurtured 7+ days ago, nobody else holding it", () => {
+  const shared = PARKED_VIEWS.find((v) => v.id === "shared-nurture")!;
+  const s = state(
+    [
+      lead("a", "Dana Ortiz", { nurtureTaggedAt: "2026-12-10T15:00:00Z" }),
+      lead("b", "Marcus Bell", { nurtureTaggedAt: "2026-12-22T15:00:00Z" }),
+      lead("c", "Priya Shah", { nurtureTaggedAt: "2026-12-10T15:00:00Z", nurtureClaimedBy: "Other Setter", nurtureClaimedUntil: "2026-12-25T15:00:00Z" }),
+    ],
+    [],
+  );
+  assert.deepEqual(leadsInView(shared, s, NOW, ME).map((l) => l.name), ["Dana Ortiz"]);
 });

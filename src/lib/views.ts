@@ -54,7 +54,7 @@ export const GROUPS: SmartGroup[] = [
   { id: "webinar", label: "Webinar Intensive" },
   { id: "working", label: "Working Lists" },
   { id: "rebooking", label: "Rebooking" },
-  { id: "textEmail", label: "Text & Email" },
+  // "Text & Email" is off the sidebar while Positive EM/TXT is parked (PARKED_VIEWS).
   { id: "rga", label: "RGA · Signed Clients" },
 ];
 
@@ -123,18 +123,6 @@ export const SMART_VIEWS: SmartView[] = [
       // The call is on a day after today (ET); today's calls are in Today's Sets.
       return leadOpps(lead.id, state).some((opp) => isFutureSet(opp, now));
     },
-  },
-  {
-    id: "my-non-dispositioned",
-    name: "My Non-Dispositioned",
-    dot: "warn",
-    group: "setter",
-    sortBy: "last",
-    sortDir: "desc",
-    match: (lead, state, _now, me) =>
-      forLead(state.activities, lead.id).some(
-        (a) => a.kind === "call" && a.user === me && (!a.outcome || a.outcome === "attempted"),
-      ),
   },
   {
     id: "unconfirmed-sets",
@@ -218,28 +206,6 @@ export const SMART_VIEWS: SmartView[] = [
     },
   },
   {
-    id: "shared-nurture",
-    name: "Shared Nurture",
-    dot: "neutral",
-    group: "nurture",
-    sortBy: "last",
-    sortDir: "asc",
-    match: (lead, _state, now, me) => {
-      if (!lead.nurtureTaggedAt) return false;
-      // Hide from Shared while someone else still holds the 24-hr lock.
-      if (
-        lead.nurtureClaimedBy &&
-        lead.nurtureClaimedBy !== me &&
-        lead.nurtureClaimedUntil &&
-        new Date(lead.nurtureClaimedUntil).getTime() > now.getTime()
-      ) {
-        return false;
-      }
-      return hoursSince(lead.nurtureTaggedAt, now) >= 7 * 24;
-    },
-  },
-
-  {
     id: "direct-bookings-no-triage",
     name: "Direct Bookings (No Triage)",
     dot: "red",
@@ -301,19 +267,6 @@ export const SMART_VIEWS: SmartView[] = [
     },
   },
   {
-    id: "tz-relevant",
-    name: "Time Zone Relevant",
-    dot: "green",
-    group: "working",
-    sortBy: "created",
-    sortDir: "desc",
-    match: (lead, state, now) => {
-      const contact = forLead(state.contacts, lead.id)[0];
-      if (!contact?.phone) return false;
-      return withinBusinessHours(tzForPhone(contact.phone), now);
-    },
-  },
-  {
     id: "seven-frt-lifetime",
     name: "7FRT Lifetime",
     dot: "neutral",
@@ -337,25 +290,6 @@ export const SMART_VIEWS: SmartView[] = [
       ) && leadLocallyCallable(lead.id, state, now);
     },
   },
-  // Dec 2026 consolidation (Raff): the two separate Text / Email Response
-  // and Text / Email Opened views were merged into a single Positive EM/TXT
-  // list. One smart list for anything positive on text or email so the
-  // setter doesn't miss warm signals split across two lists.
-  {
-    id: "positive-em-txt",
-    name: "Positive EM/TXT",
-    dot: "green",
-    group: "textEmail",
-    sortBy: "last",
-    sortDir: "desc",
-    match: (lead, state, now) =>
-      forLead(state.activities, lead.id).some(
-        (a) =>
-          (a.direction === "inbound" && (a.kind === "sms" || a.kind === "email") && hoursSince(a.at, now) <= 7 * 24) ||
-          a.signal === "email-open",
-      ) && leadLocallyCallable(lead.id, state, now),
-  },
-
   {
     id: "webinar-direct-bookings",
     name: "Webinar [Direct Bookings]",
@@ -409,6 +343,59 @@ export const SMART_VIEWS: SmartView[] = [
 ];
 
 /**
+ * Parked smart lists: kept, but in no sidebar group, not on the Smart Views
+ * page, not reachable by URL (findView only reads SMART_VIEWS) and not
+ * offered to "Send to dialer" (src/lib/dialerViews.ts). To bring one back,
+ * move it into SMART_VIEWS (and the "Text & Email" group into GROUPS for
+ * Positive EM/TXT). Their LeadList column sets stay in place.
+ * - Shared Nurture: parked "for now" (call with Raff, 24 Dec, [@10:23]).
+ * - Positive EM/TXT: parked until they set it up ([@26:34]). The dialer sync
+ *   stopped loading activities with it (server/listSync.ts readRecords).
+ */
+export const PARKED_VIEWS: SmartView[] = [
+  {
+    id: "shared-nurture",
+    name: "Shared Nurture",
+    dot: "neutral",
+    group: "nurture",
+    sortBy: "last",
+    sortDir: "asc",
+    match: (lead, _state, now, me) => {
+      if (!lead.nurtureTaggedAt) return false;
+      // Hide from Shared while someone else still holds the 24-hr lock.
+      if (
+        lead.nurtureClaimedBy &&
+        lead.nurtureClaimedBy !== me &&
+        lead.nurtureClaimedUntil &&
+        new Date(lead.nurtureClaimedUntil).getTime() > now.getTime()
+      ) {
+        return false;
+      }
+      return hoursSince(lead.nurtureTaggedAt, now) >= 7 * 24;
+    },
+  },
+
+  // Dec 2026 consolidation (Raff): the two separate Text / Email Response
+  // and Text / Email Opened views were merged into a single Positive EM/TXT
+  // list. One smart list for anything positive on text or email so the
+  // setter doesn't miss warm signals split across two lists.
+  {
+    id: "positive-em-txt",
+    name: "Positive EM/TXT",
+    dot: "green",
+    group: "textEmail",
+    sortBy: "last",
+    sortDir: "desc",
+    match: (lead, state, now) =>
+      forLead(state.activities, lead.id).some(
+        (a) =>
+          (a.direction === "inbound" && (a.kind === "sms" || a.kind === "email") && hoursSince(a.at, now) <= 7 * 24) ||
+          a.signal === "email-open",
+      ) && leadLocallyCallable(lead.id, state, now),
+  },
+];
+
+/**
  * Smart lists hidden from everyone except the nurture lock owner during the
  * 24-hr hold. Keep My Callback / Nurture visible to the owner (and Shared
  * Nurture takes its own lock check), but keep shared speed / working lists
@@ -422,11 +409,10 @@ const NURTURE_SHARED_VIEWS = new Set<string>([
   "organic-under-7",
   "paid-under-7",
   "organic-paid-7-30",
-  "tz-relevant",
   "seven-frt-lifetime",
   "ns-ca-rs",
   "show-no-close-14",
-  "positive-em-txt",
+  "positive-em-txt", // parked (PARKED_VIEWS): kept so un-parking it needs no change here
   "webinar-direct-bookings",
   "webinar-nb",
   "webinar-optin-ns",
