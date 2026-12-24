@@ -49,11 +49,16 @@ export function contextOf(facts: LeadFacts, now: number, webinarCalendar: string
   const arrivals = arrivalsOf(facts);
   const latest = latestArrival(arrivals);
   const A = latest.at;
-  const path = pathOf(arrivals, facts, webinarCalendar);
-  const J = path === "webinar" ? A : path === "webinar_direct" ? (facts.webinarJoinedAt ?? A) : null;
 
   const liveBookings = facts.sets.filter((s) => isLiveBooking(s, now));
   const untriagedFutureDirect = liveBookings.find(isUntriagedSelfBooking) ?? null;
+
+  // A lead that returns while its own self-booking is still live and untriaged keeps that booking's path, so it
+  // still heads for Direct Bookings (or Webinar Direct) after the return's Urgent / Speed To Lead, instead of an
+  // opt-in or standard path whose lists a live booking keeps it off (which would leave it on no list).
+  const bookingArrival = untriagedFutureDirect && latest.kind === "return" ? arrivals.findIndex((a) => a.set === untriagedFutureDirect) : -1;
+  const path = bookingArrival >= 0 ? pathOf(arrivals.slice(0, bookingArrival + 1), facts, webinarCalendar) : pathOf(arrivals, facts, webinarCalendar);
+  const J = path === "webinar" ? A : path === "webinar_direct" ? (facts.webinarJoinedAt ?? A) : null;
   const setterLiveBooking = liveBookings.some((s) => !isUntriagedSelfBooking(s));
   const latestSet = facts.sets.reduce<SetFact | null>((m, s) => (m === null || s.setAt >= m.setAt ? s : m), null);
   const wonSets = facts.sets.filter((s) => s.status === "Won");

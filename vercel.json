@@ -10,7 +10,8 @@
     "api/push/dnc.ts": { "maxDuration": 90 },
     "api/push/leads.ts": { "maxDuration": 90 },
     "api/push/lists.ts": { "maxDuration": 120 },
-    "api/push/lists-sync.ts": { "maxDuration": 120 }
+    "api/push/lists-sync.ts": { "maxDuration": 120 },
+    "api/engine/tick.ts": { "maxDuration": 120 }
   },
   "schedules": {
     "lead-sync": { "schedule": "* * * * *", "path": "/api/sync/leads", "requestMethod": "GET" },
@@ -19,6 +20,7 @@
     "push-stops": { "schedule": "* * * * *", "path": "/api/push/stops", "requestMethod": "GET" },
     "push-dnc": { "schedule": "* * * * *", "path": "/api/push/dnc", "requestMethod": "GET" },
     "push-leads": { "schedule": "* * * * *", "path": "/api/push/leads", "requestMethod": "GET" },
-    "list-sync": { "schedule": "*/5 * * * *", "path": "/api/push/lists-sync", "requestMethod": "GET" }
+    "list-sync": { "schedule": "*/5 * * * *", "path": "/api/push/lists-sync", "requestMethod": "GET" },
+    "engine-tick": { "schedule": "* * * * *", "path": "/api/engine/tick", "requestMethod": "GET" }
   }
 }

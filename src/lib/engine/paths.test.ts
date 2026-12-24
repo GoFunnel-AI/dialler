@@ -214,3 +214,21 @@ test("webinar self-booker: off Webinar Direct when triaged, or when the call tim
   assert.deepEqual(lists(soon, S + day(3)), []);
   assert.equal(evaluate(soon, [], S + day(2)).enter[0].dueExitAt, S + day(3));
 });
+
+test("a return while the lead's own self-booking is live and untriaged keeps path direct: Urgent → STL → Direct Bookings", () => {
+  const booking = set({ bookedVia: "calendly", setAt: T0 + hr(1), demoAt: T0 + day(5) });
+  const facts = lead({ sets: [booking], returns: [T0 + day(2)] });
+  assert.equal(evaluate(facts, [], T0 + day(2) + min(1)).derived.path, "direct");
+  walk("return with a live self-booking", facts, [
+    [T0 + day(2) + min(1), ["urgent"]],
+    [T0 + day(2) + hr(1), ["stl"]],
+    [T0 + day(3) + min(1), ["direct"]],
+    [T0 + day(5) + min(1), []],
+  ]);
+});
+
+test("a return after the self-booking was triaged follows the return's own path", () => {
+  const booking = set({ bookedVia: "calendly", triaged: true, setAt: T0 + hr(1), demoAt: T0 + day(5) });
+  const facts = lead({ sets: [booking], returns: [T0 + day(2)] });
+  assert.equal(evaluate(facts, [], T0 + day(2) + min(1)).derived.path, "standard");
+});

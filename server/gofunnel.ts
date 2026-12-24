@@ -23,10 +23,18 @@ function networkError(err: unknown, what: string): HttpError {
   return new HttpError(502, "dialer_unreachable", "Could not reach the dialer. Try again in a moment.");
 }
 
-function config() {
-  const key = env("GOFUNNEL_API_KEY");
+/**
+ * Which key a request uses. `engine` is the list engine's own key (GOFUNNEL_ENGINE_API_KEY, plan §1): GoFunnel
+ * counts requests and writes per key, so the engine's sends never eat the click-to-call and sync budget.
+ */
+export type GofunnelKey = "main" | "engine";
+const KEY_ENV: Record<GofunnelKey, string> = { main: "GOFUNNEL_API_KEY", engine: "GOFUNNEL_ENGINE_API_KEY" };
+
+function config(which: GofunnelKey = "main") {
+  const keyEnv = KEY_ENV[which];
+  const key = env(keyEnv);
   if (!key) {
-    console.error("[gofunnel] GOFUNNEL_API_KEY is not set on this server");
+    console.error(`[gofunnel] ${keyEnv} is not set on this server`);
     throw new HttpError(503, "dialer_not_configured", "The dialer isn't connected yet. Ask an admin.");
   }
   return { key, base: (env("GOFUNNEL_BASE_URL") ?? "https://app.gofunnel.ai").replace(/\/$/, "") };
@@ -41,6 +49,17 @@ export interface GofunnelAnswer<T> {
   status: number;
   /** The parsed JSON body (success shape, or `{ error: { code, message, about } }`). */
   body: T;
+  /** The Retry-After header in seconds (on 409 "still running" and 429), or null. */
+  retryAfter?: number | null;
+}
+
+/** Retry-After as seconds: a number, or an HTTP date. */
+export function retryAfterSeconds(header: string | null, now = Date.now()): number | null {
+  if (!header) return null;
+  const n = Number(header);
+  if (Number.isFinite(n) && n >= 0) return n;
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, Math.ceil((at - now) / 1000)) : null;
 }
 
 /**
@@ -54,9 +73,9 @@ export async function gofunnelRest<T = unknown>(
   method: "GET" | "POST",
   path: string,
   body?: unknown,
-  options: { idempotencyKey?: string } = {},
+  options: { idempotencyKey?: string; key?: GofunnelKey; timeoutMs?: number } = {},
 ): Promise<GofunnelAnswer<T>> {
-  const { key, base } = config();
+  const { key, base } = config(options.key);
   const headers: Record<string, string> = { Authorization: `Bearer ${key}`, Accept: "application/json" };
   if (method === "POST") {
     headers["Content-Type"] = "application/json";
@@ -68,7 +87,7 @@ export async function gofunnelRest<T = unknown>(
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
     throw networkError(err, path);
@@ -89,7 +108,7 @@ export async function gofunnelRest<T = unknown>(
       message: res.status === 429 ? "The dialer is busy. Try again in a minute." : `The dialer answered ${res.status}.`,
     };
   }
-  return { status: res.status, body: parsed };
+  return { status: res.status, body: parsed, retryAfter: retryAfterSeconds(res.headers.get("retry-after")) };
 }
 
 /**
