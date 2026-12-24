@@ -14,6 +14,7 @@
  */
 
 import type { LeadStatus, OppStatus } from "../src/types.js";
+import { nanpPhone10 } from "../src/lib/callable.js";
 
 /** A set in one of these means the lead is booked: stop dialing. Most advanced first (it names the reason). */
 export const STOP_SET_STATUSES: readonly OppStatus[] = ["Won", "Demo Completed", "Rescheduled", "Demo Booked"];
@@ -34,9 +35,7 @@ export function stopReason(leadStatus: string, setStatuses: readonly string[]): 
  * Anything else (a foreign number, a short one, an empty field) is null.
  */
 export function dialablePhone(raw: string | null | undefined): string | null {
-  let digits = (raw ?? "").replace(/\D+/g, "");
-  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
-  return /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? digits : null;
+  return nanpPhone10(raw);
 }
 
 export interface CrmLeadRow {

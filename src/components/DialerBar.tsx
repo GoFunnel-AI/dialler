@@ -44,6 +44,7 @@ import {
 import { setCallActive } from "../lib/notificationSounds";
 import { localTimeString, tzForPhone, withinCallWindow } from "../lib/leadTz";
 import { callCadence } from "../lib/callCadence";
+import { callableReason, uncallableText } from "../lib/callable";
 import { formatCountdown } from "../lib/format";
 import {
   PRE_CALL_DISPOSITIONS,
@@ -202,10 +203,17 @@ export function DialerBar({ leadIdInView }: { leadIdInView: string }) {
 
     // Every rule passed (or the setter pressed Dial anyway): place the real
     // call, unless the session is paused (Resume places it).
-    function dialNow(target: { id: string; name: string }) {
+    function dialNow(target: { id: string; name: string; dnc?: boolean }) {
       if (!session || session.paused) return;
       if (!contact?.phone) {
         skipLead("No phone on file");
+        return;
+      }
+      // A number the dialer would refuse (abroad, toll-free, …): skip with the
+      // reason now rather than after the dialer says no.
+      const refused = callableReason(contact.phone, target);
+      if (refused) {
+        skipLead(`${uncallableText(refused)}. ${refused.message}`);
         return;
       }
       void placeCall({ leadId: target.id, phone: contact.phone, name: target.name, email: contact.email });
