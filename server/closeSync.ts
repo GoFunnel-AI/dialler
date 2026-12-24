@@ -187,6 +187,58 @@ async function saveLead(
   return counts;
 }
 
+// ---------------------------------------------------------------------------
+// One lead, now (the Close webhook, server/closeWebhookStore.ts)
+
+const USERS_TTL_MS = 10 * 60_000;
+let usersCache: { users: Map<string, string>; until: number } | null = null;
+
+/** Close's users (id → name), for the "Owner"-style fields; cached ten minutes. */
+async function closeUsers(): Promise<Map<string, string>> {
+  if (usersCache && usersCache.until > Date.now()) return usersCache.users;
+  const list = await closeGet<{ data: { id: string; first_name: string | null; last_name: string | null }[] }>("user/", { _limit: "200", _fields: "id,first_name,last_name" });
+  const users = new Map(list.data.map((u) => [u.id, [u.first_name, u.last_name].filter(Boolean).join(" ")]));
+  usersCache = { users, until: Date.now() + USERS_TTL_MS };
+  return users;
+}
+
+/** One Close lead, read now (GET only). Null when Close no longer has it (deleted or merged away). */
+export async function fetchCloseLead(closeId: string): Promise<CloseLead | null> {
+  try {
+    return await closeGet<CloseLead>(`lead/${encodeURIComponent(closeId)}/`, { _fields: FIELDS });
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+/**
+ * Saves one Close lead through the same path as the minute sync (saveLead), at its own `date_updated`, so the next
+ * sync run skips it. Answers the CRM lead it is (null when it is left out: test, staff, no email or phone).
+ */
+export async function mirrorCloseLead(close: CloseLead): Promise<{ leadId: string | null; counts: Record<string, number> }> {
+  const users = await closeUsers();
+  const db = crmDb();
+  const counts = await db.begin((tx) => saveLead(tx, close, close.date_updated, users, new Date(), {}));
+  const [row] = await db<{ lead_id: string }[]>`select lead_id from crm_close_leads where close_id = ${close.id}`;
+  return { leadId: row?.lead_id ?? null, counts: counts as Record<string, number> };
+}
+
+// ---------------------------------------------------------------------------
+// Refresh marks from the Close webhook (crm_sync_state 'close-refresh': data.refresh = { closeId: version })
+
+const REFRESH_STATE = "close-refresh";
+/** Marked leads read per run (plan §5.2: up to 50 a minute). */
+export const REFRESH_PER_RUN = 50;
+
+/** The oldest marks first, at most `limit`. */
+export function takeRefresh(marks: Record<string, string> | undefined, limit = REFRESH_PER_RUN): [string, string][] {
+  return Object.entries(marks ?? {})
+    .filter(([id, at]) => typeof at === "string" && id)
+    .sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))
+    .slice(0, limit);
+}
+
 class DryRun extends Error {}
 
 /** One run. `dry`: does everything, then undoes it, so an admin can see the numbers first. */
@@ -211,6 +263,10 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
   const changed = await changedLeads(state.since ?? IMPORTED_AT);
   const retry: Record<string, string> = { ...state.retry };
   for (const [id, at] of Object.entries(retry)) if (!changed.has(id)) changed.set(id, at);
+  // Leads the Close webhook asked to read again (a contact or deal changed): read whatever version we last saw.
+  const [marked] = await db<{ data: { refresh?: Record<string, string> } }[]>`select data from crm_sync_state where name = ${REFRESH_STATE}`;
+  const refresh = new Map(takeRefresh(marked?.data.refresh));
+  for (const [id, at] of refresh) if (!changed.has(id) || changed.get(id)! < at) changed.set(id, at);
   const seen = new Map(
     (
       await db<{ close_id: string; at: Date | null }[]>`
@@ -220,7 +276,7 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
   );
   const left: Record<string, string> = {};
   const todo = [...changed]
-    .filter(([id, at]) => Date.parse(at) > (seen.get(id) ?? 0) && state.left?.[id] !== at)
+    .filter(([id, at]) => refresh.has(id) || (Date.parse(at) > (seen.get(id) ?? 0) && state.left?.[id] !== at))
     .sort((a, b) => Number(a[0] in retry) - Number(b[0] in retry) || a[1].localeCompare(b[1]));
   const open = new Set(todo.map(([id]) => id));
   for (const id of Object.keys(retry)) if (!open.has(id)) delete retry[id];
@@ -234,6 +290,7 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
   }
 
   const totals: Partial<Counts> = {};
+  const refreshed: string[] = [];
   let handled = 0;
   let failed = 0;
   const now = new Date();
@@ -255,6 +312,7 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
             handled++;
             delete retry[id];
             left[id] = at;
+            if (refresh.has(id)) refreshed.push(id);
             return;
           }
           throw answer.reason;
@@ -278,6 +336,7 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
         if (counts.leftOut) left[id] = at;
         handled++;
         delete retry[id];
+        if (refresh.has(id)) refreshed.push(id);
       } catch (err) {
         failed++;
         retry[id] = at;
@@ -292,7 +351,7 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
   }
 
   const complete = handled + failed === todo.length;
-  const result = { dry: !!options.dry, changed: changed.size, toDo: todo.length, handled, failed, retrying: Object.keys(retry).length, complete, seconds: Math.round((Date.now() - started) / 1000), ...totals, fields };
+  const result = { dry: !!options.dry, changed: changed.size, refreshed: refreshed.length, toDo: todo.length, handled, failed, retrying: Object.keys(retry).length, complete, seconds: Math.round((Date.now() - started) / 1000), ...totals, fields };
   if (!options.dry) {
     const next: State = {
       since: complete ? new Date(started - OVERLAP_MS).toISOString() : (state.since ?? IMPORTED_AT),
@@ -304,6 +363,15 @@ export async function syncClose(options: { dry?: boolean; max?: number } = {}) {
       insert into crm_sync_state (name, data, updated_at) values (${STATE_NAME}, ${db.json(next as never)}, now())
       on conflict (name) do update set data = excluded.data, updated_at = now()
     `;
+    if (refreshed.length) {
+      // Only the marks read here, and only if the webhook hasn't marked them again since (a newer version).
+      const done = Object.fromEntries(refreshed.map((id) => [id, refresh.get(id)!]));
+      await db`
+        update crm_sync_state set updated_at = now(), data = jsonb_set(data, '{refresh}', (
+          select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(data -> 'refresh') e
+          where not (${db.json(done)}::jsonb ? e.key and ${db.json(done)}::jsonb -> e.key = e.value)))
+        where name = ${REFRESH_STATE}`;
+    }
   }
   if (failed && !handled) throw new HttpError(502, "close_sync_failed", "No Close lead could be read or saved. See the log.");
   return result;

@@ -26,6 +26,7 @@ const {
   findClickLog,
   formatPhone,
   HANDLED_EVENTS,
+  engineCallEffect,
 } = await import("./dialerEvents.js");
 type DialerEvent = import("./dialerEvents.js").DialerEvent;
 type EventContext = import("./dialerEvents.js").EventContext;
@@ -509,4 +510,37 @@ test("the webhook says it isn't set up when the secret is missing", async () => 
   const body = JSON.stringify(callEnvelope("call.ended"));
   assert.equal((await post(body, sign(body, Date.now()))).status, 503);
   process.env.GOFUNNEL_WEBHOOK_SECRET = SECRET;
+});
+
+// ---------------------------------------------------------------------------
+// The list engine (plan §5.4, §8a.3, §5.6)
+
+test("a call carries the dialer's campaign and list ids (call.campaign.id, call.list.id)", () => {
+  const e = parsed(callEnvelope("call.ended", { campaign: { id: "camp-stl", name: "Speed To Lead" }, list: { id: "gf-urgent", name: "Urgent Dials 3m" } }));
+  assert.ok(e.kind === "call");
+  if (e.kind !== "call") return;
+  assert.deepEqual([e.call.campaignId, e.call.listId], ["camp-stl", "gf-urgent"]);
+  const none = parsed(callEnvelope("call.ended", { campaign: null, list: null }));
+  assert.ok(none.kind === "call" && none.call.listId === null && none.call.campaignId === null);
+});
+
+test("engine: an answered call on a chain list connects the lead; a miss only marks it dirty", () => {
+  const flow = { flowListIds: ["gf-urgent", "gf-stl", "gf-organic7", "gf-web_optin"], onFlowList: false, urgentEnteredAt: null };
+  const answered = { kind: "call" as const, outcome: "answered" as const, at: "2026-12-22T14:00:00.000Z", direction: "outbound" as const };
+  assert.deepEqual(engineCallEffect(answered, { listId: "gf-organic7" }, flow), { dirty: true, connectedAt: "2026-12-22T14:00:00.000Z", firstCallAt: null });
+  // Not answered: no connection, still dirty.
+  assert.deepEqual(engineCallEffect({ ...answered, outcome: "attempted" }, { listId: "gf-organic7" }, flow), { dirty: true, connectedAt: null, firstCallAt: null });
+  // Answered from 7FRT / a post-booking list, while not on any chain or webinar list: those lists keep the lead.
+  assert.equal(engineCallEffect(answered, { listId: "gf-frt7" }, flow).connectedAt, null);
+  // Click-to-call (no list) answered while the lead is on a chain or webinar list: connected.
+  assert.equal(engineCallEffect(answered, { listId: null }, { ...flow, onFlowList: true }).connectedAt, "2026-12-22T14:00:00.000Z");
+});
+
+test("engine: the first outbound call while the lead is on Urgent is its first_call_at", () => {
+  const ctx = { flowListIds: ["gf-urgent"], onFlowList: true, urgentEnteredAt: "2026-12-22T13:59:30.000Z" };
+  const call = { kind: "call" as const, outcome: "attempted" as const, at: "2026-12-22T14:00:00.000Z", direction: "outbound" as const };
+  assert.equal(engineCallEffect(call, { listId: "gf-urgent" }, ctx).firstCallAt, "2026-12-22T14:00:00.000Z");
+  assert.equal(engineCallEffect(call, { listId: "gf-urgent" }, { ...ctx, urgentEnteredAt: null }).firstCallAt, null, "not on Urgent");
+  assert.equal(engineCallEffect({ ...call, direction: "inbound" }, { listId: null }, ctx).firstCallAt, null, "they called us");
+  assert.equal(engineCallEffect({ ...call, at: "2026-12-22T13:50:00.000Z" }, { listId: null }, ctx).firstCallAt, null, "before joining Urgent");
 });

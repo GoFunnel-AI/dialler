@@ -12,7 +12,7 @@
  */
 
 import { isWebinarRegistration } from "../src/lib/engine/arrivals.js";
-import { CLAIM_HOLD_MS } from "../src/lib/engine/constants.js";
+import { CLAIM_HOLD_MS, RETURN_GAP_MS } from "../src/lib/engine/constants.js";
 import type { Evaluation } from "../src/lib/engine/evaluate.js";
 import type { FunnelEntry, LeadFacts, SetFact } from "../src/lib/engine/facts.js";
 import { contextOf } from "../src/lib/engine/rules/context.js";
@@ -45,6 +45,12 @@ export interface LeadRows {
   sets: Partial<Pick<Opportunity, "id" | "status" | "bookedVia" | "setAt" | "demoAt">>[];
   /** `at` of every call activity with outcome "answered" (dialer webhooks and click-to-call logs, §4.5). */
   answeredCalls: (string | null)[];
+  /**
+   * The lead's rows in crm_close_leads (its own, plus rows merged away from it to another CRM lead), and how many of
+   * its own Close hasn't deleted or merged away. A lead that had Close leads and has none left is gone (§5.2). Leads
+   * that never came from Close (total 0) are never gone this way.
+   */
+  closeLinks?: { total: number; live: number };
 }
 
 /** What the engine saved about the lead last time (crm_engine_leads), or null for a lead it has never seen. */
@@ -53,6 +59,8 @@ export interface CachedLead {
   webinar_joined_at: string | Date | null;
   connected_at: string | Date | null;
   claimed_by: string | null;
+  /** The latest dated return the Close webhook recorded (a lead.created that matched this lead, §4.4). */
+  returned_at?: string | Date | null;
 }
 
 /** Why the lead's phone can't go to the dialer (`not_in_dialer`), or "ok". */
@@ -142,6 +150,20 @@ function setsOf(rows: LeadRows): SetFact[] {
   return out;
 }
 
+/**
+ * The dated return the Close webhook recorded (§4.4), as the rules' `returns`. A return within 30 minutes of the
+ * lead's first arrival or of a booking is part of that arrival, the same 30-minute rule Funnels Entered returns follow
+ * (§4.4): e.g. a Calendly booking makes the CRM lead and Close creates its own lead for the same person a minute
+ * later. Counting that as a return would turn a self-booker into a standard lead.
+ */
+export function datedReturns(cached: CachedLead | null, createdAt: number, sets: readonly SetFact[]): number[] {
+  const at = ms(cached?.returned_at);
+  if (at === null) return [];
+  const near = (t: number) => Math.abs(at - t) <= RETURN_GAP_MS;
+  if (near(createdAt) || sets.some((s) => near(s.setAt))) return [];
+  return [at];
+}
+
 function claimOf(lead: LeadRows["lead"]): LeadFacts["claim"] {
   const by = (lead?.nurtureClaimedBy ?? "").trim();
   const until = ms(lead?.nurtureClaimedUntil);
@@ -170,23 +192,26 @@ export function buildFacts(rows: LeadRows, cached: CachedLead | null, now: numbe
   const savedConnection = ms(cached?.connected_at);
   if (savedConnection !== null) connections.push(savedConnection);
 
+  const sets = setsOf(rows);
+  const links = rows.closeLinks;
   const facts: LeadFacts = {
     leadId: rows.leadId,
     createdAt,
-    // Dated returns (a Close lead.created that matches this lead) come from the Close webhook (plan §5.2, PR 5).
-    // Funnels Entered carries no dates, so it gives none either.
-    returns: [],
+    // Dated returns (a Close lead.created that matches this lead) come from the Close webhook (plan §5.2, §4.4).
+    // Funnels Entered carries no dates, so it gives none.
+    returns: datedReturns(cached, createdAt, sets),
     funnelsEntered: funnelEntries(close?.funnelsEntered),
     currentFunnel: text(close?.currentFunnel) || null,
     source: text(close?.source) || (lead?.sourceDetail ?? "").trim() || null,
     campaignName: text(close?.campaignName) || text(close?.skCampaignName) || (lead?.campaignName ?? "").trim() || null,
     webinarJoinedAt: webinarJoinedAt(close, createdAt, cached, firstLook, now),
-    sets: setsOf(rows),
+    sets,
     connections,
     claim: claimOf(lead),
     dnc: lead?.dnc === true,
     exitStatus: lead?.status ?? null,
-    gone: lead === null,
+    // Deleted in the CRM, or every Close lead it came from was deleted or merged away in Close (§5.2).
+    gone: lead === null || (!!links && links.total > 0 && links.live === 0),
     wonAt: null,
     phone10: phone.phone10,
   };
