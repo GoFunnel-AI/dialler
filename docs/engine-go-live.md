@@ -7,7 +7,7 @@ Env vars are set on Vercel (Production). `sync_enabled` is a column in `crm_engi
 "Status" = `GET /api/engine/status` signed in as an admin; "dry-run report" = `GET /api/engine/bootstrap`.
 
 0. **Before anything.** Apply `supabase/migrations/20261224210000_crm_engine_sweep.sql` and
-   `20261224220000_crm_engine_fixes.sql` (the engine reads and writes `close_seen_at` / `fail_count`). Then fill every
+   `20261224230000_crm_engine_fixes.sql` (the engine reads and writes `close_seen_at` / `fail_count`). Then fill every
    lead's Close copy: an admin sends `POST /api/engine/close-backfill?kind=copy` (GET only to Close; `&dry=1` first to
    see the counts) again and again until it answers `done: true`; `GET /api/engine/close-backfill` shows progress.
 1. **Shadow mode.** Set `CRM_ENGINE=shadow` and `GOFUNNEL_ENGINE_API_KEY` (the engine's own key, never
