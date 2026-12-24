@@ -148,6 +148,7 @@ export async function evaluateLead(leadId: string, ctx: EvalContext): Promise<{ 
       sendsOn: ctx.sendsOn,
       phone10: built.facts.phone10,
       phoneState: built.phoneState,
+      phoneReason: built.phoneReason,
       othersInDialer,
     });
 

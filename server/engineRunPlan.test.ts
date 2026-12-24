@@ -37,6 +37,7 @@ const input = (over: Partial<PlanInput> = {}): PlanInput => ({
   sendsOn: true,
   phone10: "2125550123",
   phoneState: "ok",
+  phoneReason: null,
   othersInDialer: new Set(),
   ...over,
 });
@@ -90,8 +91,8 @@ test("an add waits for an open remove from an earlier tick on the same campaign"
 
 test("no US/Canada phone: not_in_dialer with the reason, nothing sent (shadow too)", () => {
   for (const mode of ["live", "shadow"] as const) {
-    const plan = planLeadWrites(input({ mode, phone10: null, phoneState: "outside_region", evaluation: evaluation(["urgent"]) }));
-    assert.deepEqual(plan.enters.map((e) => [e.dialerStatus, e.dialerReason, e.add]), [["not_in_dialer", "outside_region", false]], mode);
+    const plan = planLeadWrites(input({ mode, phone10: null, phoneState: "outside_region", phoneReason: "This number is outside the US and Canada.", evaluation: evaluation(["urgent"]) }));
+    assert.deepEqual(plan.enters.map((e) => [e.dialerStatus, e.dialerReason, e.add]), [["not_in_dialer", "This number is outside the US and Canada.", false]], mode);
   }
 });
 

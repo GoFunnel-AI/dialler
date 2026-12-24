@@ -34,6 +34,11 @@ export function namesWithRole(team: readonly TeamMember[], role: TeamRole): stri
   return team.filter((m) => m.role === role).map((m) => m.name);
 }
 
+/** True when this display name belongs to an admin (profiles.role). The database checks it again on every write. */
+export function isAdminName(team: readonly TeamMember[], name: string | null | undefined): boolean {
+  return !!name && team.some((m) => m.name === name && m.role === "admin");
+}
+
 /**
  * `names`, then every other non-empty name in `more` (people who appear on
  * saved records, such as the setter on a set), each once, in that order.

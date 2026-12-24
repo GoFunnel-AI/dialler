@@ -71,6 +71,8 @@ export interface PlanInput {
   sendsOn: boolean;
   phone10: string | null;
   phoneState: PhoneState;
+  /** The phone's reason in words, for the "Not in dialer" chip. */
+  phoneReason: string | null;
   /**
    * `phoneKey(list, phone10)` for every phone that ANOTHER lead's active member has in the dialer (or on its way)
    * on that list: an add there would be a second contact, and a remove would take the other lead off too.
@@ -153,7 +155,7 @@ export function planLeadWrites(input: PlanInput): LeadWritePlan {
       plan.enters.push({ ...base, dialerStatus: null, dialerReason: null, add: false });
     } else if (!input.phone10) {
       // No US/Canada phone: not in the dialer, and nothing is sent (§5.5). Safe in shadow too.
-      plan.enters.push({ ...base, phone10: null, dialerStatus: "not_in_dialer", dialerReason: input.phoneState === "ok" ? "no_phone" : input.phoneState, add: false });
+      plan.enters.push({ ...base, phone10: null, dialerStatus: "not_in_dialer", dialerReason: input.phoneReason ?? input.phoneState, add: false });
     } else if (!sendable(list, mode, sendsOn)) {
       plan.enters.push({ ...base, dialerStatus: null, dialerReason: null, add: false });
     } else if (input.othersInDialer.has(phoneKey(enter.listId, input.phone10))) {

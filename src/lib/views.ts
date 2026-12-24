@@ -3,6 +3,7 @@ import { tzForPhone, withinBusinessHours } from "./leadTz.js";
 import type { Activity, CrmState, Lead, Opportunity } from "../types";
 import { isMissedInbound } from "./callLabels.js";
 import { isFutureSet, isTodaysSet, isUnconfirmedSet } from "./sets.js";
+import { liveClaim } from "./claims.js";
 
 export type DotKind = "neutral" | "red" | "green" | "warn";
 export type ViewGroup =
@@ -193,17 +194,10 @@ export const SMART_VIEWS: SmartView[] = [
     group: "nurture",
     sortBy: "last",
     sortDir: "desc",
-    match: (lead, _state, now, me) => {
-      if (!lead.nurtureTaggedAt) return false;
-      // Mine: either I nurtured it, or the 24-hr lock still points at me.
-      const lockedToMe =
-        lead.nurtureClaimedBy === me &&
-        !!lead.nurtureClaimedUntil &&
-        new Date(lead.nurtureClaimedUntil).getTime() > now.getTime();
-      if (lockedToMe) return true;
-      if (lead.owner !== me && lead.setter !== me) return false;
-      return hoursSince(lead.nurtureTaggedAt, now) < 7 * 24;
-    },
+    // Only the signed-in setter's live claims (plan §4.2 Nurture row). Ways in:
+    // the claim button and the pre-call disposition of the same name (both
+    // kept, plan §8.12 default). Worked by hand with click-to-call; no campaign.
+    match: (lead, _state, now, me) => !!me && liveClaim(lead, now.getTime())?.by === me,
   },
   {
     id: "direct-bookings-no-triage",
@@ -362,7 +356,7 @@ export const PARKED_VIEWS: SmartView[] = [
     sortDir: "asc",
     match: (lead, _state, now, me) => {
       if (!lead.nurtureTaggedAt) return false;
-      // Hide from Shared while someone else still holds the 24-hr lock.
+      // Hide from Shared while someone else still holds the claim.
       if (
         lead.nurtureClaimedBy &&
         lead.nurtureClaimedBy !== me &&
@@ -396,38 +390,21 @@ export const PARKED_VIEWS: SmartView[] = [
 ];
 
 /**
- * Smart lists hidden from everyone except the nurture lock owner during the
- * 24-hr hold. Keep My Callback / Nurture visible to the owner (and Shared
- * Nurture takes its own lock check), but keep shared speed / working lists
- * clear so no two setters race onto the same lead.
+ * A live claim takes the lead off every list, for everyone, the claimant
+ * included (plan §4.2 global exits: "an active claim, except on the
+ * claimant's own Nurture list"). It stays on the claimant's Nurture list
+ * (whose own rule shows only their claims) and on the setter views, which
+ * are about sets, not dialing (§8a.17).
  */
-const NURTURE_SHARED_VIEWS = new Set<string>([
-  "urgent-dials-3m",
-  "speed-to-lead-all",
-  "opt-in-leads",
-  "direct-bookings-no-triage",
-  "organic-under-7",
-  "paid-under-7",
-  "organic-paid-7-30",
-  "seven-frt-lifetime",
-  "ns-ca-rs",
-  "show-no-close-14",
-  "positive-em-txt", // parked (PARKED_VIEWS): kept so un-parking it needs no change here
-  "webinar-direct-bookings",
-  "webinar-nb",
-  "webinar-optin-ns",
-]);
+const CLAIM_VISIBLE_VIEWS = new Set<string>(["my-callback-nurture", "todays-sets", "my-future-sets", "unconfirmed-sets"]);
 
-function nurtureLockHidesFromMe(lead: Lead, now: Date, me: string, viewId: string): boolean {
-  if (!NURTURE_SHARED_VIEWS.has(viewId)) return false;
-  if (!lead.nurtureClaimedBy || !lead.nurtureClaimedUntil) return false;
-  if (new Date(lead.nurtureClaimedUntil).getTime() <= now.getTime()) return false;
-  return lead.nurtureClaimedBy !== me;
+function claimHides(lead: Lead, now: Date, viewId: string): boolean {
+  return !CLAIM_VISIBLE_VIEWS.has(viewId) && liveClaim(lead, now.getTime()) !== null;
 }
 
 export function leadsInView(view: SmartView, state: CrmState, now = new Date(), me = ""): Lead[] {
   return state.leads.filter(
-    (lead) => view.match(lead, state, now, me) && !nurtureLockHidesFromMe(lead, now, me, view.id),
+    (lead) => view.match(lead, state, now, me) && !claimHides(lead, now, view.id),
   );
 }
 

@@ -72,10 +72,12 @@ test("Funnels Entered: ' | '-separated, multi-value lists too, blanks dropped", 
 });
 
 test("phones: the first callable one wins; otherwise the first phone's reason; none at all = no_phone", () => {
-  assert.deepEqual(dialablePhone([{ phone: "+44 20 7946 0958" }, { phone: "212-555-0187" }]), { phone10: "2125550187", state: "ok" });
-  assert.deepEqual(dialablePhone([{ phone: "+44 20 7946 0958" }, { phone: "800-555-0100" }]), { phone10: null, state: "outside_region" });
-  assert.deepEqual(dialablePhone([{ phone: "" }]), { phone10: null, state: "no_phone" });
-  assert.deepEqual(dialablePhone([]), { phone10: null, state: "no_phone" });
+  assert.deepEqual(dialablePhone([{ phone: "+44 20 7946 0958" }, { phone: "212-555-0187" }]), { phone10: "2125550187", state: "ok", reason: null });
+  const abroad = dialablePhone([{ phone: "+44 20 7946 0958" }, { phone: "800-555-0100" }]);
+  assert.equal(abroad.state, "outside_region");
+  assert.equal(abroad.reason, "This number is outside the US and Canada. The dialer only calls numbers there.");
+  assert.deepEqual(dialablePhone([{ phone: "" }]), { phone10: null, state: "no_phone", reason: "There's no phone number on file." });
+  assert.equal(dialablePhone([]).state, "no_phone");
 });
 
 test("sets: CRM statuses kept, bad rows dropped, Triage Completed triages the sets booked before it", () => {

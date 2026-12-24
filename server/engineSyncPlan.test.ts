@@ -146,7 +146,7 @@ test("add answer: suppressed and rejected people are not_in_dialer with their re
     3,
   );
   assert.deepEqual(outcomes, [
-    { index: 0, status: "not_in_dialer", reason: "do_not_call" },
+    { index: 0, status: "not_in_dialer", reason: "On DNC" },
     { index: 1, status: "in_dialer", reason: null },
     { index: 2, status: "not_in_dialer", reason: "invalid phone" },
   ]);

@@ -61,6 +61,8 @@ export type PhoneState = "ok" | UncallableCode;
 export interface BuiltFacts {
   facts: LeadFacts;
   phoneState: PhoneState;
+  /** Why the phone can't go to the dialer, in words (shown on the "Not in dialer" chip), or null when it can. */
+  phoneReason: string | null;
   /** No evaluation saved yet: J and connections come from the lead's history (§4.5). */
   firstLook: boolean;
 }
@@ -103,17 +105,18 @@ export function webinarRegistered(pipeline: CloseValue | null | undefined): bool
 }
 
 /** The first phone the dialer can call (oldest contact first), else why the first phone can't be called. */
-export function dialablePhone(contacts: LeadRows["contacts"]): { phone10: string | null; state: PhoneState } {
-  let first: PhoneState | null = null;
+export function dialablePhone(contacts: LeadRows["contacts"]): { phone10: string | null; state: PhoneState; reason: string | null } {
+  let first: { code: UncallableCode; message: string } | null = null;
   for (const c of contacts) {
     const phone = typeof c.phone === "string" ? c.phone : "";
     if (!phone.trim()) continue;
     // Do Not Call is the lead's own exit (facts.dnc), not a phone state.
     const reason = callableReason(phone);
-    if (!reason) return { phone10: national10(phone), state: "ok" };
-    first ??= reason.code;
+    if (!reason) return { phone10: national10(phone), state: "ok", reason: null };
+    first ??= reason;
   }
-  return { phone10: null, state: first ?? "no_phone" };
+  const none = callableReason(null)!;
+  return { phone10: null, state: (first ?? none).code, reason: (first ?? none).message };
 }
 
 function setsOf(rows: LeadRows): SetFact[] {
@@ -187,7 +190,7 @@ export function buildFacts(rows: LeadRows, cached: CachedLead | null, now: numbe
     wonAt: null,
     phone10: phone.phone10,
   };
-  return { facts, phoneState: phone.state, firstLook };
+  return { facts, phoneState: phone.state, phoneReason: phone.reason, firstLook };
 }
 
 /** The crm_engine_leads row for this evaluation (column → value; times as ISO). */

@@ -3,7 +3,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OPP_STATUSES, LEAD_STATUSES } from "../src/types.js";
-import { dialablePhone, planStops, stopReason, type CrmContactRow, type CrmLeadRow, type CrmSetRow, type SentStop } from "./pushStopsPlan.js";
+import {
+  dialablePhone,
+  engineListsLive,
+  MAX_SCOPE_LISTS,
+  planStops,
+  readDialerListIds,
+  stopBodies,
+  stopReason,
+  stopScopes,
+  type CrmContactRow,
+  type CrmLeadRow,
+  type CrmSetRow,
+  type SentStop,
+  type StopsRest,
+} from "./pushStopsPlan.js";
 
 test("the rule: booked, won or a bad fit stops; anything else doesn't", () => {
   const bySet = Object.fromEntries(OPP_STATUSES.map((s) => [s, stopReason("Potential", [s])]));
@@ -136,4 +150,90 @@ test("over the per-run cap, the rest wait for the next run", () => {
   assert.equal(plan.release.length, 2);
   assert.equal(plan.waiting, 3 + 1);
   assert.equal(plan.wanted, 5);
+});
+
+// ---- Scope: stops reach every dialer list except the engine's (plan §6, Phase 1 PR 6) ----
+
+const OLD_SMART = "0b5a2c1e-7d3f-4a8b-9c6d-1e2f3a4b5c01";
+const OLD_REFERRALS = "0b5a2c1e-7d3f-4a8b-9c6d-1e2f3a4b5c02";
+const ENGINE_DIRECT = "0b5a2c1e-7d3f-4a8b-9c6d-1e2f3a4b5c03";
+const ENGINE_WEB_DIRECT = "0b5a2c1e-7d3f-4a8b-9c6d-1e2f3a4b5c04";
+
+test("scope: every dialer list except the engine's lists", () => {
+  const scopes = stopScopes([OLD_SMART, ENGINE_DIRECT, OLD_REFERRALS, ENGINE_WEB_DIRECT], [ENGINE_DIRECT, null, ENGINE_WEB_DIRECT]);
+  assert.deepEqual(scopes, [{ list_ids: [OLD_SMART, OLD_REFERRALS] }]);
+});
+
+test("scope never names an engine list, whatever the letter case", () => {
+  const scopes = stopScopes([OLD_SMART, ENGINE_DIRECT.toUpperCase()], [ENGINE_DIRECT]);
+  const named = scopes.flatMap((s) => s.list_ids);
+  assert.ok(!named.includes(ENGINE_DIRECT) && !named.includes(ENGINE_DIRECT.toUpperCase()));
+  assert.deepEqual(named, [OLD_SMART]);
+});
+
+test("stopScopes with no engine ids keeps every list (not used while the engine is not live: the stop is unscoped then)", () => {
+  assert.deepEqual(stopScopes([OLD_SMART, OLD_REFERRALS], [null, null, null]), [{ list_ids: [OLD_SMART, OLD_REFERRALS] }]);
+  assert.deepEqual(stopScopes([OLD_SMART, OLD_REFERRALS], []), [{ list_ids: [OLD_SMART, OLD_REFERRALS] }]);
+});
+
+test("scope: nothing left (only engine lists, or no lists) means no scope at all", () => {
+  assert.deepEqual(stopScopes([ENGINE_DIRECT], [ENGINE_DIRECT]), []);
+  assert.deepEqual(stopScopes([], []), []);
+});
+
+test("scope over 100 lists is split into requests of at most 100", () => {
+  const ids = Array.from({ length: 205 }, (_, i) => `0b5a2c1e-7d3f-4a8b-9c6d-${String(i).padStart(12, "0")}`);
+  const scopes = stopScopes(ids, [ids[7]]);
+  assert.deepEqual(scopes.map((s) => s.list_ids.length), [MAX_SCOPE_LISTS, MAX_SCOPE_LISTS, 4]);
+  assert.ok(!scopes.some((s) => s.list_ids.includes(ids[7])));
+});
+
+const STOP = { phone: "+12125550130", reason: "CRM: booked: Demo Booked" };
+
+test("empty scope: no stop request at all (never an unscoped stop)", () => {
+  assert.deepEqual(stopBodies([STOP], []), []);
+  assert.deepEqual(stopBodies([STOP], [{ list_ids: [] }]), []);
+});
+
+test("every stop request carries a scope of list ids; nothing to stop sends nothing", () => {
+  const bodies = stopBodies([STOP], stopScopes([OLD_SMART, ENGINE_DIRECT], [ENGINE_DIRECT]));
+  assert.deepEqual(bodies, [{ stops: [STOP], scope: { list_ids: [OLD_SMART] } }]);
+  for (const b of bodies) assert.ok(Array.isArray(b.scope.list_ids) && b.scope.list_ids.length > 0);
+  assert.deepEqual(stopBodies([], [{ list_ids: [OLD_SMART] }]), []);
+});
+
+test("reading the dialer's lists follows every page", async () => {
+  const calls: string[] = [];
+  const rest: StopsRest = async (method, path) => {
+    calls.push(`${method} ${path}`);
+    if (!path.includes("after=")) return { status: 200, body: { data: [{ id: OLD_SMART }], has_more: true, next_after: OLD_SMART } };
+    return { status: 200, body: { data: [{ id: OLD_REFERRALS }, { id: ENGINE_DIRECT }], has_more: false, next_after: null } };
+  };
+  assert.deepEqual(await readDialerListIds(rest), [OLD_SMART, OLD_REFERRALS, ENGINE_DIRECT]);
+  assert.deepEqual(calls, ["GET /lists?limit=100", `GET /lists?limit=100&after=${OLD_SMART}`]);
+});
+
+test("the dialer's lists can't be read: it throws, so no stop goes out with a partial scope", async () => {
+  const refused: StopsRest = async () => ({ status: 403, body: { error: { code: "forbidden", message: "Actions are off" } } });
+  await assert.rejects(readDialerListIds(refused), /lists: 403 forbidden/);
+  let page = 0;
+  const brokenSecondPage: StopsRest = async () =>
+    ++page === 1 ? { status: 200, body: { data: [{ id: OLD_SMART }], has_more: true, next_after: OLD_SMART } } : { status: 429, body: {} };
+  await assert.rejects(readDialerListIds(brokenSecondPage), /lists: 429/);
+});
+
+test("engine not live (no gf_list_id anywhere, today): the stop goes out unscoped, exactly as before", () => {
+  assert.equal(engineListsLive([]), false);
+  assert.equal(engineListsLive([null, null, null]), false);
+  const bodies = stopBodies([STOP], "unscoped");
+  assert.deepEqual(bodies, [{ stops: [STOP] }]);
+  assert.ok(!("scope" in bodies[0]), "no scope key at all: every list, hidden hand-dial and inbound lists included");
+});
+
+test("engine live (one gf_list_id set): the stop is scoped to every list but the engine's", () => {
+  const engine = [null, ENGINE_DIRECT, null];
+  assert.equal(engineListsLive(engine), true);
+  const bodies = stopBodies([STOP], stopScopes([OLD_SMART, OLD_REFERRALS, ENGINE_DIRECT], engine));
+  assert.deepEqual(bodies, [{ stops: [STOP], scope: { list_ids: [OLD_SMART, OLD_REFERRALS] } }]);
+  assert.deepEqual(stopBodies([STOP], stopScopes([ENGINE_DIRECT], engine)), [], "only engine lists: nothing sent, never unscoped");
 });

@@ -213,7 +213,7 @@ export function decide(status: number | null, retryAfter: number | null | undefi
 export interface AddOutcome {
   index: number;
   status: Extract<DialerStatus, "in_dialer" | "not_in_dialer">;
-  /** The suppressed / rejected reason code (do_not_call, outside_region, toll_free, us_territory, not_a_real_number, …). */
+  /** The dialer's words for why it held the person back (its message, else its reason code), shown on the chip. */
   reason: string | null;
 }
 
@@ -223,9 +223,10 @@ export function readAddAnswer(answer: unknown, size: number): { outcomes: AddOut
   const held = new Map<number, string>();
   for (const rows of [a.suppressed_contacts, a.rejected]) {
     for (const raw of Array.isArray(rows) ? rows : []) {
-      const r = (raw ?? {}) as { index?: unknown; reason?: unknown };
+      const r = (raw ?? {}) as { index?: unknown; reason?: unknown; message?: unknown };
       if (typeof r.index !== "number" || r.index < 0 || r.index >= size || held.has(r.index)) continue;
-      held.set(r.index, (typeof r.reason === "string" && r.reason ? r.reason : "held_back").slice(0, 200));
+      const words = typeof r.message === "string" && r.message.trim() ? r.message : typeof r.reason === "string" && r.reason ? r.reason : "The dialer didn't take this number.";
+      held.set(r.index, words.trim().slice(0, 500));
     }
   }
   const outcomes: AddOutcome[] = [];
