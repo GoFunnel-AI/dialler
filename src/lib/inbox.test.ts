@@ -56,14 +56,16 @@ test("a missed call counts as unread; a call we picked up doesn't", () => {
 });
 
 test("the Channel column names the latest way they reached us", () => {
-  const s = state([lead("l-dana", "Dana Ortiz")], [
+  // Like the app: a new activity makes a new list, never a change to the old one.
+  let s = state([lead("l-dana", "Dana Ortiz")], [
     act("a1", "l-dana", { kind: "sms", direction: "inbound", at: hoursAgo(5) }),
     act("a2", "l-dana", { direction: "inbound", outcome: "attempted", at: hoursAgo(2) }),
   ]);
+  const add = (a: Activity) => (s = { ...s, activities: [...s.activities, a] });
   assert.equal(latestInboundChannel("l-dana", s), "missed");
-  s.activities.push(act("a3", "l-dana", { direction: "inbound", outcome: "answered", at: hoursAgo(1) }));
+  add(act("a3", "l-dana", { direction: "inbound", outcome: "answered", at: hoursAgo(1) }));
   assert.equal(latestInboundChannel("l-dana", s), "call");
-  s.activities.push(act("a4", "l-dana", { kind: "sms", direction: "inbound", at: hoursAgo(0.5) }));
+  add(act("a4", "l-dana", { kind: "sms", direction: "inbound", at: hoursAgo(0.5) }));
   assert.equal(latestInboundChannel("l-dana", s), "sms");
   assert.equal(latestInboundChannel("l-nobody", s), null);
 });

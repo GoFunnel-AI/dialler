@@ -101,18 +101,18 @@ test("byHour is 24 hours of dials; an hour the dialer did not send is not_observ
 test("agents: people figures the row leaves out are not_observed; idle agents' activity is recorded zeros", () => {
   const r = trimReport("today", overview, agents);
   assert.equal(r.agents.length, 3);
-  const [sam, kareem] = r.agents;
+  const [sam, kim] = r.agents;
   assert.equal(sam!.agentDials, 2.6);
   assert.equal(sam!.uniqueDials, NOT_OBSERVED);
   assert.equal(sam!.uniqueConnects, NOT_OBSERVED);
   assert.equal(sam!.idle, false);
-  assert.equal(kareem!.name, "Kim");
-  assert.equal(kareem!.idle, true);
-  assert.equal(kareem!.agentDials, 0);
-  assert.equal(kareem!.conversations, 0);
+  assert.equal(kim!.name, "Kim");
+  assert.equal(kim!.idle, true);
+  assert.equal(kim!.agentDials, 0);
+  assert.equal(kim!.conversations, 0);
   // The dialer says nothing about an idle agent's people: not 0, not recorded.
-  assert.equal(kareem!.uniqueConnects, NOT_OBSERVED);
-  assert.equal(kareem!.agentDialsPerHour, NOT_OBSERVED);
+  assert.equal(kim!.uniqueConnects, NOT_OBSERVED);
+  assert.equal(kim!.agentDialsPerHour, NOT_OBSERVED);
   // Per agent there is no connect rate: none is sent to the page.
   assert.equal("uniqueConnectRate" in sam!, false);
 });
