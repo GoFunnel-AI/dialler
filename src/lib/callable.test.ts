@@ -3,8 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { callableReason, nanpPhone10, national10, uncallableText } from "./callable.js";
-import { dialablePhone } from "../../server/pushStopsPlan.js";
-import { usPhone10 } from "../../server/inputs.js";
 
 const code = (phone: string | null | undefined, lead?: { dnc?: boolean }) => callableReason(phone, lead)?.code ?? null;
 
@@ -59,8 +57,7 @@ test("the words name the place and never a vendor", () => {
   }
 });
 
-// The server's two phone rules now come from callable.ts. Same answers as the
-// code they replaced, on every shape.
+// The two phone rules give the same answers as the code they replaced, on every shape.
 const oldUsPhone10 = (input: unknown) => {
   if (typeof input !== "string") return null;
   let digits = input.replace(/\D+/g, "");
@@ -73,17 +70,15 @@ const oldDialablePhone = (raw: string | null | undefined) => {
   return /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? digits : null;
 };
 
-test("the server's phone rules answer exactly as before", () => {
+test("the phone rules answer exactly as before", () => {
   const samples: unknown[] = [
     "(212) 555-0130", "+1 212 555 0131", "12125550132", "22125550132", "(123) 555-0100", "(212) 123-4567",
     "+44 20 7946 0958", "555-0100", "", "   ", "(800) 555-0100", "+1 (876) 555-0100", "1 1 2125550100",
     null, undefined, 2125550130, {},
   ];
   for (const s of samples) {
-    assert.equal(usPhone10(s), oldUsPhone10(s), String(s));
     assert.equal(national10(s), oldUsPhone10(s), String(s));
     if (typeof s === "string" || s == null) {
-      assert.equal(dialablePhone(s as string | null | undefined), oldDialablePhone(s as string | null | undefined), String(s));
       assert.equal(nanpPhone10(s), oldDialablePhone(s as string | null | undefined), String(s));
     }
   }

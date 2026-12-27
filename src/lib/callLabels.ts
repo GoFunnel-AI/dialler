@@ -1,6 +1,6 @@
 /**
  * How the timeline names calls and texts that came from the dialer
- * (api/webhooks/gofunnel.ts). Pure, so the rules are tested in one place.
+ * (/api/webhooks/gofunnel). Pure, so the rules are tested in one place.
  */
 
 import type { Activity } from "../types";
@@ -17,7 +17,7 @@ export function isOurAttempt(a: Activity): boolean {
 
 /**
  * Dialer statuses that say nothing about how the call went (the rep hadn't
- * filed an outcome). Same list as UNFILED_CODES in server/dialerEvents.ts.
+ * filed an outcome). Same list as UNFILED_CODES in the backend.
  */
 const UNFILED_STATUS_CODES = new Set(["GFSKIP", "DISPO", "DONEM", "INCALL", "QUEUE", "NEW"]);
 

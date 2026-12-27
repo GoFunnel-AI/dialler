@@ -1,6 +1,6 @@
 /**
  * The CRM's records live in Supabase (one table per kind, see
- * supabase/migrations/20261221210000_crm_records.sql); this keeps the
+ * in the backend repo); this keeps the
  * browser's copy and the database in step.
  *
  * - `loadEntities()` reads every record once at sign-in.

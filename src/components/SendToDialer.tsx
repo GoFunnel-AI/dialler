@@ -1,7 +1,7 @@
 /**
  * "Send to dialer" on a smart list: puts the list's leads on a dialer campaign
  * so the auto-dialer can call them, and keeps the two the same from then on
- * (server/listSync.ts). Admins send and take off; everyone else sees whether
+ * (the backend). Admins send and take off; everyone else sees whether
  * the list is on the dialer. It never starts a campaign.
  */
 

@@ -38,7 +38,7 @@ const state = (leads: Lead[], opportunities: Opportunity[]) =>
 
 const names = (key: string, s: CrmState, me = ME) => leadsInView(findView(key)!, s, NOW, me).map((l) => l.name).sort();
 
-/** What a Calendly self-booking looks like when it lands (server/calendlyPlan.ts). */
+/** What a Calendly self-booking looks like when it lands (the backend). */
 const calendlyBooking = (id: string, leadId: string, demoAt: string) =>
   opp(id, leadId, { demoAt, bookedVia: "calendly", confirmed: false, confirmationStatus: "Unconfirmed" });
 

@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import type { Activity } from "../types";
 import { serverApi } from "./serverApi";
 
-/** The server's own words while texting is off (server/texts.ts). */
+/** The server's own words while texting is off (the backend). */
 export const TEXTING_OFF_MESSAGE = "Texting isn't switched on yet. Ask an admin.";
 
 /** The dialer's limit for one text. */

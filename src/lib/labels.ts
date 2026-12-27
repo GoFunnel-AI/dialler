@@ -63,7 +63,7 @@ export function leadSource(
     return "Cold Outbound";
   }
   if (detail === "dm setter" || detail.includes("dm outreach")) return "Outbound DM";
-  // Someone not in the CRM who called or texted the dialer (api/webhooks/gofunnel.ts).
+  // Someone not in the CRM who called or texted the dialer (/api/webhooks/gofunnel).
   if (detail === "called in" || detail === "texted in") return "Inbound";
 
   switch (lead.source) {

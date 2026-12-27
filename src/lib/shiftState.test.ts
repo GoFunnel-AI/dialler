@@ -1,6 +1,6 @@
 /**
  * The Power Dialer's shift rules: what the page shows from the dialer frame's
- * messages, and which campaigns a shift can start on.
+ * messages.
  * Run: `npx tsx --test src/lib/shiftState.test.ts`
  */
 
@@ -16,7 +16,6 @@ import {
   type FrameMessage,
   type ShiftState,
 } from "./shiftState";
-import { shiftCampaignRow } from "../../api/dialer/campaigns";
 
 function run(messages: FrameMessage[], start: ShiftState = SHIFT_START): ShiftState {
   return messages.reduce((s, m, i) => shiftReducer(s, m, 1_000 + i), start);
@@ -91,17 +90,6 @@ test("sign-in, unknown statuses, and the end", () => {
   assert.equal(s.status, null, "nothing changes after the shift ended");
   assert.equal(shiftEndReason("ended"), null);
   assert.equal(shiftEndReason("Your session ended in the dialer."), "Your session ended in the dialer.");
-});
-
-test("only active campaigns that dial by themselves can run a shift", () => {
-  assert.equal(shiftCampaignRow({ id: "a", name: "Fresh leads", status: "active", dial_method: "RATIO" }).canShift, true);
-  const paused = shiftCampaignRow({ id: "b", name: "Webinar", status: "paused", dial_method: "RATIO" });
-  assert.equal(paused.canShift, false);
-  assert.match(paused.why ?? "", /Paused/);
-  const manual = shiftCampaignRow({ id: "c", name: "Callbacks", status: "active", dial_method: "MANUAL" });
-  assert.equal(manual.canShift, false);
-  assert.match(manual.why ?? "", /Click-to-dial/);
-  assert.equal(shiftCampaignRow({ id: "d", name: "Inbound", status: "active", dial_method: "inbound_man" }).canShift, false);
 });
 
 test("the bar on the other pages says what the shift is doing", () => {

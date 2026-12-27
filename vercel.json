@@ -1,28 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
-  "functions": {
-    "api/sync/leads.ts": { "maxDuration": 90 },
-    "api/sync/calendly.ts": { "maxDuration": 120 },
-    "api/sync/close.ts": { "maxDuration": 120 },
-    "api/calendly/booking.ts": { "maxDuration": 90 },
-    "api/push/stops.ts": { "maxDuration": 120 },
-    "api/push/dnc.ts": { "maxDuration": 90 },
-    "api/push/leads.ts": { "maxDuration": 90 },
-    "api/push/lists.ts": { "maxDuration": 120 },
-    "api/push/lists-sync.ts": { "maxDuration": 120 },
-    "api/engine/tick.ts": { "maxDuration": 120 },
-    "api/engine/close-backfill.ts": { "maxDuration": 120 },
-    "api/webhooks/close.ts": { "maxDuration": 60 }
-  },
-  "schedules": {
-    "lead-sync": { "schedule": "* * * * *", "path": "/api/sync/leads", "requestMethod": "GET" },
-    "calendly-sync": { "schedule": "* * * * *", "path": "/api/sync/calendly", "requestMethod": "GET" },
-    "close-sync": { "schedule": "* * * * *", "path": "/api/sync/close", "requestMethod": "GET" },
-    "push-stops": { "schedule": "* * * * *", "path": "/api/push/stops", "requestMethod": "GET" },
-    "push-dnc": { "schedule": "* * * * *", "path": "/api/push/dnc", "requestMethod": "GET" },
-    "push-leads": { "schedule": "* * * * *", "path": "/api/push/leads", "requestMethod": "GET" },
-    "list-sync": { "schedule": "*/5 * * * *", "path": "/api/push/lists-sync", "requestMethod": "GET" },
-    "engine-tick": { "schedule": "* * * * *", "path": "/api/engine/tick", "requestMethod": "GET" }
-  }
+  "framework": "vite",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://dialler-client.vercel.app/api/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
 }

@@ -1,6 +1,6 @@
 /**
  * The Power Dialer's two server calls: the campaigns a shift can run on, and a
- * fresh shift link (`api/dialer/campaigns.ts`, `api/dialer/shift.ts`).
+ * fresh shift link (`/api/dialer/campaigns`, `/api/dialer/shift`).
  * Errors come back as `ServerApiError` (showable `message`, `code`, `about`).
  */
 
