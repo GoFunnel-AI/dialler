@@ -141,7 +141,7 @@ export function SettingsPage() {
   );
 }
 
-/** The /api/push/leads-settings answer (server/pushLeads.ts). */
+/** The /api/push/leads-settings answer (the backend). */
 interface PushLeadsStatus {
   setting: { listId: string; listName: string; chosenAt: string; chosenBy: string } | null;
   lastRun: { at: string; on: boolean; error?: string } | null;

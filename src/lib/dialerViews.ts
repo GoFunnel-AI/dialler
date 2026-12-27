@@ -1,6 +1,6 @@
 /**
  * The smart lists that can feed the auto-dialer, used by the browser (which
- * lists show "Send to dialer") and the server (server/listSyncPlan.ts).
+ * lists show "Send to dialer") and the server (the backend).
  *
  * Left out: lists that depend on who is looking (My …), lists of booked or won
  * leads (the auto-dialer never calls those), the 3-minute urgent list, and the
@@ -26,7 +26,7 @@ export function dialerViewId(listKey: string): string | null {
   return Object.hasOwn(DIALER_VIEWS, id) ? id : null;
 }
 
-/** GET/POST /api/push/lists (api/push/lists.ts). */
+/** GET/POST /api/push/lists (/api/push/lists). */
 export interface DialerListLink {
   viewId: string;
   name: string;

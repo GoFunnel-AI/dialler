@@ -166,7 +166,7 @@ export interface Lead {
   postCallDisposition?: string;
   /** ISO timestamp of the latest Post-Call Disposition tag at the lead level. */
   postCallDispositionAt?: string;
-  /** Close's own values for this lead, copied on every Close read (server/closePlan.ts). Close owns them: the CRM never edits them. */
+  /** Close's own values for this lead, copied on every Close read (the backend). Close owns them: the CRM never edits them. */
   close?: CloseCopy;
 }
 
@@ -286,7 +286,7 @@ export interface Activity {
 
 /**
  * The dialer's side of a call or text: written by its webhooks
- * (`api/webhooks/gofunnel.ts`, records `gf-call-<callId>` / `gf-text-<textId>`),
+ * (`/api/webhooks/gofunnel`, records `gf-call-<callId>` / `gf-text-<textId>`),
  * and by click-to-call when the setter logs the call in the CRM.
  */
 export interface DialerFacts {

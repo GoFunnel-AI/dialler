@@ -1,5 +1,5 @@
 /**
- * Book Them In through Calendly (server: api/calendly/booking.ts): whether it
+ * Book Them In through Calendly (backend: /api/calendly/booking): whether it
  * is on, who can be picked, and one week's open times.
  */
 

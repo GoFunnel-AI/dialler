@@ -344,7 +344,7 @@ export const SMART_VIEWS: SmartView[] = [
  * Positive EM/TXT). Their LeadList column sets stay in place.
  * - Shared Nurture: parked "for now" (call with Raff, 24 Dec, [@10:23]).
  * - Positive EM/TXT: parked until they set it up ([@26:34]). The dialer sync
- *   stopped loading activities with it (server/listSync.ts readRecords).
+ *   stopped loading activities with it (the backend).
  */
 export const PARKED_VIEWS: SmartView[] = [
   {

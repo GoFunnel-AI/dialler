@@ -1,4 +1,4 @@
-/** The calls typed into the closers' Google Calendars, for one week (server: api/calendar/google.ts). */
+/** The calls typed into the closers' Google Calendars, for one week (backend: /api/calendar/google). */
 
 import { useEffect, useState } from "react";
 import type { GoogleCall } from "./calendar";

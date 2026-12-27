@@ -3,7 +3,7 @@
  * the trimming that builds it from the dialer's `report` tool answers, and the
  * small helpers the page reads it with. Also the caller's own dials (`myDials`),
  * which the top bar shows. No imports on purpose: the server
- * function (`api/dialer/report.ts`) and the browser both use this file.
+ * function (`/api/dialer/report`) and the browser both use this file.
  *
  * The dialer's own rules (its `report` tool description), kept here:
  * - Connect rate is ALWAYS `uniqueConnectRate`: people reached ÷ people

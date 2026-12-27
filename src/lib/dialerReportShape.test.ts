@@ -55,7 +55,7 @@ const agents = {
   rows: [
     {
       dialerUserId: "35484d57-2d37-45f8-89cf-bc85c4c9398b",
-      name: "eyad shawky",
+      name: "sam reyes",
       active: true,
       campaignName: null,
       agentDials: 2.6,
@@ -68,7 +68,7 @@ const agents = {
       hoursDialed: 0,
     },
   ],
-  idle: ["Kareem", "QA-Agent-2"],
+  idle: ["Kim", "QA-Agent-2"],
   unassignedCallsTaken: 0,
   unassigned: { agentDials: 0.4, handled: 0, conversations: 0 },
   provenance: overview.provenance,
@@ -101,12 +101,12 @@ test("byHour is 24 hours of dials; an hour the dialer did not send is not_observ
 test("agents: people figures the row leaves out are not_observed; idle agents' activity is recorded zeros", () => {
   const r = trimReport("today", overview, agents);
   assert.equal(r.agents.length, 3);
-  const [eyad, kareem] = r.agents;
-  assert.equal(eyad!.agentDials, 2.6);
-  assert.equal(eyad!.uniqueDials, NOT_OBSERVED);
-  assert.equal(eyad!.uniqueConnects, NOT_OBSERVED);
-  assert.equal(eyad!.idle, false);
-  assert.equal(kareem!.name, "Kareem");
+  const [sam, kareem] = r.agents;
+  assert.equal(sam!.agentDials, 2.6);
+  assert.equal(sam!.uniqueDials, NOT_OBSERVED);
+  assert.equal(sam!.uniqueConnects, NOT_OBSERVED);
+  assert.equal(sam!.idle, false);
+  assert.equal(kareem!.name, "Kim");
   assert.equal(kareem!.idle, true);
   assert.equal(kareem!.agentDials, 0);
   assert.equal(kareem!.conversations, 0);
@@ -114,7 +114,7 @@ test("agents: people figures the row leaves out are not_observed; idle agents' a
   assert.equal(kareem!.uniqueConnects, NOT_OBSERVED);
   assert.equal(kareem!.agentDialsPerHour, NOT_OBSERVED);
   // Per agent there is no connect rate: none is sent to the page.
-  assert.equal("uniqueConnectRate" in eyad!, false);
+  assert.equal("uniqueConnectRate" in sam!, false);
 });
 
 test("a missing or unreadable answer gives not_observed everywhere, never 0", () => {
@@ -138,13 +138,13 @@ test("ratio, sums and the team's dials per hour respect not_observed", () => {
 
 test("leaderboard: agents joined to CRM people by name, idle last, unmatched people after", () => {
   const r = trimReport("today", overview, agents);
-  const people = [{ name: "Dana Ortiz" }, { name: "Eyad  Shawky" }];
+  const people = [{ name: "Dana Ortiz" }, { name: "Sam  Reyes" }];
   const rows = leaderboardRows(r.agents, people);
   assert.deepEqual(
     rows.map((row) => [row.name, row.dialer?.idle ?? null, row.crm?.name ?? null]),
     [
-      ["eyad shawky", false, "Eyad  Shawky"],
-      ["Kareem", true, null],
+      ["sam reyes", false, "Sam  Reyes"],
+      ["Kim", true, null],
       ["QA-Agent-2", true, null],
       ["Dana Ortiz", null, "Dana Ortiz"],
     ],
@@ -153,7 +153,7 @@ test("leaderboard: agents joined to CRM people by name, idle last, unmatched peo
     leaderboardRows(null, people).map((row) => [row.name, row.dialer]),
     [
       ["Dana Ortiz", null],
-      ["Eyad  Shawky", null],
+      ["Sam  Reyes", null],
     ],
   );
 });
@@ -165,9 +165,9 @@ test("a timezone the browser can't format drops the window instead of breaking t
 
 // The dialer's directory as `GET /api/v1/dialer/agents` sends it (gofunnel-test, 2026-12-21), trimmed.
 const directory = [
-  { id: "35484d57-2d37-45f8-89cf-bc85c4c9398b", name: "eyad shawky", email: "es+agent@gofunnel.ai" },
-  { id: "0408212f-a1a8-4b2f-9771-1d3d11fa6908", name: "Eyad Shawky", email: "es@gofunnel.ai" },
-  { id: "04c1dd4c-0cf8-47d3-9608-87b03aad7726", name: "Kareem", email: "ka@gofunnel.ai" },
+  { id: "35484d57-2d37-45f8-89cf-bc85c4c9398b", name: "sam reyes", email: "sam+agent@example.com" },
+  { id: "0408212f-a1a8-4b2f-9771-1d3d11fa6908", name: "Sam Reyes", email: "sam@example.com" },
+  { id: "04c1dd4c-0cf8-47d3-9608-87b03aad7726", name: "Kim", email: "kim@example.com" },
   { id: "ce699c96-32ec-4df1-966b-5c9f8ba189e2", name: "QA-Agent-2", email: null },
   { id: "65998ada-88c4-4450-8c94-1d64eeace4a9", name: "QA-Agent-2", email: null },
 ];
@@ -175,17 +175,17 @@ const directory = [
 test("myDials: the caller's own row, by their seat's id or email, never by display name", () => {
   const r = trimReport("today", overview, agents);
   assert.deepEqual(myDials(r.agents, directory, "35484d57-2d37-45f8-89cf-bc85c4c9398b"), { dials: 2.6, why: null });
-  assert.deepEqual(myDials(r.agents, directory, " ES+Agent@gofunnel.ai "), { dials: 2.6, why: null });
+  assert.deepEqual(myDials(r.agents, directory, " Sam+Agent@example.com "), { dials: 2.6, why: null });
   assert.deepEqual(myDials(r.agents, directory, "35484D57-2D37-45F8-89CF-BC85C4C9398B"), { dials: 2.6, why: null });
 });
 
 test("myDials: an idle agent is a recorded 0, matched by the dialer's exact, unique name", () => {
   const r = trimReport("today", overview, agents);
-  assert.deepEqual(myDials(r.agents, directory, "ka@gofunnel.ai"), { dials: 0, why: null });
-  // "Eyad Shawky" is not in the report; "eyad shawky" (another agent) is. Case counts: no number.
-  const eyadAdmin = myDials(r.agents, directory, "es@gofunnel.ai");
-  assert.equal(eyadAdmin.dials, NOT_OBSERVED);
-  assert.match(eyadAdmin.why ?? "", /no row/);
+  assert.deepEqual(myDials(r.agents, directory, "kim@example.com"), { dials: 0, why: null });
+  // "Sam Reyes" is not in the report; "sam reyes" (another agent) is. Case counts: no number.
+  const samAdmin = myDials(r.agents, directory, "sam@example.com");
+  assert.equal(samAdmin.dials, NOT_OBSERVED);
+  assert.match(samAdmin.why ?? "", /no row/);
   // Two agents share the idle name "QA-Agent-2": we can't tell which one is idle.
   assert.equal(myDials(r.agents, directory, "ce699c96-32ec-4df1-966b-5c9f8ba189e2").dials, NOT_OBSERVED);
 });
@@ -201,9 +201,9 @@ test("myDials: absent is not zero (no seat, unknown seat, a dial count the diale
     ...agents,
     rows: [{ ...agents.rows[0], agentDials: "not_observed" }],
   });
-  const eyad = myDials(notCounted.agents, directory, "es+agent@gofunnel.ai");
-  assert.equal(eyad.dials, NOT_OBSERVED);
-  assert.match(eyad.why ?? "", /not counted/);
+  const sam = myDials(notCounted.agents, directory, "sam+agent@example.com");
+  assert.equal(sam.dials, NOT_OBSERVED);
+  assert.match(sam.why ?? "", /not counted/);
 });
 
 test("gaps in the dialer's data read in plain words, never key names", () => {

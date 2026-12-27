@@ -235,7 +235,7 @@ export function buildCalendarEvents(state: CrmState): CalEvent[] {
   return events;
 }
 
-/** A call someone typed into a closer's Google Calendar (server/googleCalls.ts). */
+/** A call someone typed into a closer's Google Calendar (the backend). */
 export interface GoogleCall {
   id: string;
   closer: string;

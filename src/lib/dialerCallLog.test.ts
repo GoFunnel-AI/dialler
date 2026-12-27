@@ -49,7 +49,7 @@ test("the newest of two dialer records is the one", () => {
 
 test("the setter's outcome and name go on the dialer's record; the dialer's facts stay", () => {
   const merged = setterLogOnto(
-    fromDialer({ user: "eyad shawky" }),
+    fromDialer({ user: "sam reyes" }),
     { user: "Dana Setter", outcome: "attempted", durationSec: 0, mode: "triage", fromMole: false, voicemailDrop: true },
     "req-1",
   );

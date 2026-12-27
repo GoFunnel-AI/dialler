@@ -3,7 +3,7 @@
  *
  * The setter logs a click-to-call call when it has ended and they marked it
  * (ClickToCallPanel → logDial). The dialer's own record of the same call
- * arrives through its webhook (`gf-call-<callId>`, api/webhooks/gofunnel.ts),
+ * arrives through its webhook (`gf-call-<callId>`, /api/webhooks/gofunnel),
  * one to several minutes after hangup. When the webhook got here first, the
  * setter's log goes onto that record instead of making a second one (and when
  * the setter was first, the webhook adds itself to the setter's log).
